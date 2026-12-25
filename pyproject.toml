@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "obo"
+version = "0.1.0"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+description = "Review corrections from local Codex conversations"
+requires-python = ">=3.11"
+dependencies = ["pywebview==6.2.1", "PyYAML>=6.0.2,<7"]
+
+[project.gui-scripts]
+obo = "obo.desktop:main"
+
+[tool.setuptools]
+packages = ["obo"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+obo = ["assets/*"]
+
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+extend-select = ["I","B","UP"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.rules]
+all = "error"
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10", "playwright>=1.55,<2", "ruff==0.17.8", "ty==1.5.0"]

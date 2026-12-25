@@ -1,0 +1,156 @@
+"""Packaged, offline GTK WebView. Only the native chooser can introduce paths."""
+
+import os
+import secrets
+import sqlite3
+import subprocess
+import threading
+from pathlib import Path
+
+import webview
+
+from .app import App
+from .common import Problem, require
+
+ACTIONS = frozenset(
+    [
+        "info",
+        "settings",
+        "configure",
+        "switch",
+        "refresh",
+        "search",
+        "context",
+        "evidence",
+        "catalog",
+        "skill",
+        "preview",
+        "discard",
+        "analyse",
+        "reviews",
+        "inspect",
+        "decide",
+        "change",
+        "follow",
+        "delete",
+    ]
+)
+
+
+class Bridge:
+    def __init__(self, app, pick):
+        self._lock = threading.Lock()
+        self._app = app
+        self._pick = pick
+
+    def invoke(self, action, args):
+        # pywebview runs JS API calls in worker threads. Serialize DB/checkout operations
+        # while keeping cancellation and progress independent of a slow search.
+        try:
+            if action == "progress":
+                return {"value": self._app.progress.copy()}
+            if action == "cancel":
+                self._app.cancel.set()
+                return {"value": None}
+            with self._lock:
+                require(isinstance(args, list), "Invalid arguments.")
+                if action == "choose":
+                    require(len(args) == 1, "Choose a folder using the native dialog.")
+                    folder = self._pick()
+                    result = self._app.choose(args[0], Path(folder)) if folder else None
+                else:
+                    require(action in ACTIONS, "Unknown action.")
+                    result = getattr(self._app, action)(*args)
+                return {"value": result}
+        except Problem as exc:
+            return {"error": str(exc)}
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            return {"error": "File or Git operation failed. Check paths, encoding and permissions."}
+        except (KeyError, TypeError, ValueError, AttributeError, sqlite3.Error, RecursionError):
+            return {
+                "error": "Could not complete this action. Refresh and check the selected inputs."
+            }
+
+
+def document():
+    assets = Path(__file__).parent / "assets"
+    require(
+        all((assets / name).is_file() for name in ("app.js", "style.css")),
+        "Missing Obo interface. Run npm ci, npm run build, then reinstall the Python package.",
+    )
+    js = (assets / "app.js").read_text().replace("</script", "<\\/script")
+    css = (assets / "style.css").read_text()
+    nonce = secrets.token_hex(16)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none';
+    script-src 'nonce-{nonce}' 'unsafe-eval'; style-src 'nonce-{nonce}'; base-uri 'none';
+    form-action 'none'; frame-src 'none'; connect-src 'none'">
+    <style nonce="{nonce}">{css}</style></head>
+    <body><div id="root"></div><script nonce="{nonce}">{js}</script></body></html>"""
+
+
+def guard_navigation(window, html):
+    # Pinned GTK backend. Install before loading the inline document. No browser fallback.
+    from webview.platforms.gtk import BrowserView, webkit
+
+    view = BrowserView.instances[window.uid]
+
+    def policy(_view, decision, kind):
+        if kind == webkit.PolicyDecisionType.NEW_WINDOW_ACTION:
+            decision.ignore()
+            return True
+        if kind == webkit.PolicyDecisionType.NAVIGATION_ACTION:
+            uri = decision.get_navigation_action().get_request().get_uri()
+            if uri not in ("about:blank", "", None):
+                decision.ignore()
+                return True
+        return False
+
+    view.webview.disconnect_by_func(view.on_navigation)
+    view.webview.connect("decide-policy", policy)
+    view.webview.connect("create", lambda *_: None)
+    window.html = html
+
+
+def launch(app, on_ready=None):
+    def select():
+        if window is None:
+            raise Problem("Window unavailable.")
+        paths = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
+        return paths[0] if paths is not None and len(paths) else None
+
+    bridge = Bridge(app, select)
+    window = webview.create_window(
+        "Obo",
+        html="<p>Loading Obo…</p>",
+        width=1280,
+        height=840,
+        min_size=(940, 660),
+        text_select=True,
+    )
+    if window is None:
+        raise Problem("Unable to open the desktop window.")
+
+    # Expose just a function. The Python object graph never becomes the JS API.
+    def invoke(action, args):
+        return bridge.invoke(action, args)
+
+    window.expose(invoke)
+    html = document()
+
+    def prepare(window):
+        guard_navigation(window, html)
+
+    window.events.before_show += prepare
+    webview.start(on_ready, args=(window,), gui="gtk", private_mode=True, debug=False)
+    with bridge._lock:
+        app.close()
+
+
+def main():
+    os.umask(0o077)
+    root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    try:
+        launch(App(root / "obo"))
+    except Problem as exc:
+        raise SystemExit(str(exc)) from exc

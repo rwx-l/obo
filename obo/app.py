@@ -1,0 +1,427 @@
+"""Single-user state and review transitions. No browser-supplied filesystem paths."""
+
+import fcntl
+import json
+import os
+import secrets
+import sqlite3
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from . import model, skills
+from .common import Problem, digest, require
+from .history import History
+
+DB = """
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, project TEXT, data TEXT);
+"""
+OUTCOMES = ("untested", "worked", "recurred", "inconclusive")
+INTENTS = ("standing", "exception", "uncertain")
+
+
+def binding(review):
+    keys = ("target", "intent", "refs", "contrary", "skill", "path", "before", "after", "mode")
+    return digest({key: review[key] for key in keys})
+
+
+def target(config):
+    return {k: config[k] for k in ("project", "source", "worktrees", "skills", "scope")}
+
+
+def now():
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def state_directory(path):
+    require(
+        path.is_absolute()
+        and path.resolve() == path
+        and not any((p / ".git").exists() for p in (path, *path.parents)),
+        "Choose a private XDG state directory outside Git checkouts.",
+    )
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(path.stat().st_uid == os.getuid() and not path.is_symlink(), "Unsafe state directory.")
+    path.chmod(0o700)
+    return path
+
+
+class App:
+    def __init__(self, home, sender=model.send):
+        self.home = state_directory(home)
+        self.guard = (home / "lock").open("a")
+        try:
+            fcntl.flock(self.guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            self.guard.close()
+            raise Problem("Obo is already open.") from exc
+        self.db = sqlite3.connect(home / "private.sqlite", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(DB)
+        self.db.execute("PRAGMA secure_delete=ON")
+        self.history = History(self.db)
+        self.config = self.setting("active", {})
+        self.profiles = self.setting("projects", {})
+        self.draft = dict(self.config)
+        self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
+            None
+        )
+        self.report = None
+        self.sender = sender
+        self.cancel = threading.Event()
+        self.progress = {"scanned": 0}
+        self.recover()
+
+    def close(self):
+        self.db.close()
+        self.guard.close()
+
+    def setting(self, key, default):
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def info(self):
+        return {"config": self.config, "profiles": list(self.profiles), "report": self.report}
+
+    def choose(self, kind, path):
+        # Called only with the native folder chooser result.
+        require(kind in ("project", "skills", "source", "worktree"), "Unknown folder type.")
+        resolved = path.resolve(strict=True)
+        require(resolved.is_dir() and resolved.parent != resolved, "Choose a directory below /.")
+        require(
+            not self.home.is_relative_to(resolved) and not resolved.is_relative_to(self.home),
+            "The private state directory must be outside selected folders.",
+        )
+        if kind == "worktree":
+            self.draft["worktrees"] = sorted({*self.draft.get("worktrees", []), str(resolved)})
+        else:
+            if kind == "project" and str(resolved) != self.draft.get(kind):
+                self.draft = dict(self.profiles.get(str(resolved), {}))
+            self.draft[kind] = str(resolved)
+        return self.draft
+
+    def settings(self, reset_worktrees=False):
+        if not reset_worktrees:
+            self.draft = dict(self.config)
+        if reset_worktrees:
+            self.draft["worktrees"] = []
+        return self.draft
+
+    def configure(self, scope, connection):
+        cfg = dict(self.draft)
+        require(
+            all(cfg.get(k) for k in ("project", "source", "skills")), "Choose all three folders."
+        )
+        require(scope in ("project", "shared"), "Choose a skill scope.")
+        cfg.update(
+            scope=scope, connection=model.validate(connection), worktrees=cfg.get("worktrees", [])
+        )
+        for worktree in cfg["worktrees"]:
+            skills.worktree(Path(cfg["project"]), Path(worktree))
+        list(skills.tracked(Path(cfg["skills"])))
+        return self.activate(cfg)
+
+    def switch(self, project):
+        require(project in self.profiles, "Unknown project.")
+        return self.activate(self.profiles[project])
+
+    def activate(self, cfg):
+        profiles = {**self.profiles, cfg["project"]: cfg}
+        with self.db:
+            if not self.config or target(self.config) != target(cfg):
+                self.history.clear()
+            self.db.executemany(
+                "INSERT OR REPLACE INTO settings VALUES(?,?)",
+                [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
+            )
+        self.config = cfg
+        self.profiles = profiles
+        self.draft = dict(cfg)
+        self.previewed = None
+        self.recover()
+        return self.refresh()
+
+    def refresh(self, rebuild=False):
+        require(self.config, "Choose a project first.")
+        with self.db:
+            self.report = self.history.refresh(self.config, rebuild)
+        return self.info()
+
+    def search(self, filters):
+        self.cancel.clear()
+        self.progress["scanned"] = 0
+        return self.history.search(self.config, filters, self.cancel, self.progress)
+
+    def context(self, ref):
+        return self.history.context(self.config, ref)
+
+    def evidence(self, refs):
+        require(
+            isinstance(refs, list) and len(refs) <= 64 and len(set(refs)) == len(refs),
+            "Select up to 64 distinct turns.",
+        )
+        return [self.history.resolve(self.config, ref) for ref in refs]
+
+    def catalog(self, refs):
+        return skills.catalog(self.config, self.evidence(refs))
+
+    def skill(self, key):
+        return skills.skill(self.config, key)
+
+    def save(self, r):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO reviews VALUES(?,?,?)",
+                (r["id"], r["target"]["project"], json.dumps(r)),
+            )
+        return r
+
+    def reviews(self):
+        if not self.config:
+            return []
+        rows = self.db.execute(
+            "SELECT data FROM reviews WHERE project=? ORDER BY rowid DESC",
+            (self.config["project"],),
+        )
+        keys = ("id", "name", "skill", "created", "status", "intent", "outcome")
+        return [{key: r[key] for key in keys} for r in (json.loads(row[0]) for row in rows)]
+
+    def get(self, rid):
+        row = self.db.execute(
+            "SELECT data FROM reviews WHERE id=? AND project=?", (rid, self.config["project"])
+        ).fetchone()
+        require(row, "Review not found.")
+        return json.loads(row["data"])
+
+    def inspect(self, rid):
+        r = self.get(rid)
+        errors = []
+        evidence = []
+        current = None
+        if r["target"] != target(self.config):
+            errors.append("Project settings changed. Restore the original folders and scope.")
+        else:
+            for ref in r["refs"]:
+                try:
+                    evidence.append(self.history.resolve(self.config, ref))
+                except Problem as exc:
+                    errors.append(str(exc))
+            try:
+                current = self.skill(r["skill"])
+                expected = r["after"] if r["status"] == "applied" else r["before"]
+                if current["text"] != expected or current["mode"] != r["mode"]:
+                    errors.append("Working file or mode changed. Review again before writing.")
+                    r["external"] = skills.diff(expected, current["text"], r["path"])
+            except (Problem, OSError, UnicodeError):
+                errors.append("The selected skill is missing, invalid or no longer tracked.")
+        if r["status"] in ("applied", "conflict"):
+            r["reverse"] = skills.diff(r["after"], r["before"], r["path"])
+        return {
+            "review": r,
+            "evidence": evidence,
+            "errors": list(dict.fromkeys(errors)),
+            "current": current,
+        }
+
+    def preview(self, refs, contrary, key, intent):
+        self.previewed = None
+        require(
+            intent in INTENTS and refs and set(contrary) < set(refs),
+            "Choose an intention and at least one supporting turn.",
+        )
+        self.refresh()
+        turns = self.evidence(refs)
+        skill = self.skill(key)
+        r = {
+            "id": secrets.token_hex(16),
+            "created": now(),
+            "target": target(self.config),
+            "refs": refs,
+            "contrary": contrary,
+            "skill": key,
+            "path": skill["path"],
+            "name": skill["name"],
+            "before": skill["text"],
+            "mode": skill["mode"],
+            "after": None,
+            "intent": intent,
+            "status": "exception",
+            "outcome": "untested",
+            "acceptance": None,
+            "proposal": None,
+            "checksums": {t["ref"]: t["checksum"] for t in turns},
+        }
+        if intent == "exception":
+            return {"saved": self.save(r)["id"]}
+        allowed = intent == "standing" and self.config["scope"] == "project"
+        context = {
+            "intent": intent,
+            "scope": self.config["scope"],
+            "edits_allowed": allowed,
+            "skill": skill["text"],
+            "evidence": [
+                {
+                    "id": t["ref"],
+                    "role": t["role"],
+                    "contrary": t["ref"] in contrary,
+                    "text": t["text"],
+                }
+                for t in turns
+            ],
+        }
+        settings = self.config["connection"]
+        data = model.request(settings, context)
+        token = secrets.token_hex(24)
+        self.previewed = (token, r, settings, data, allowed)
+        return {"token": token, "endpoint": settings["endpoint"], "data": data, "allowed": allowed}
+
+    def discard(self):
+        self.previewed = None
+
+    def check_inputs(self, r):
+        require(r["target"] == target(self.config), "Project settings changed. Start a new review.")
+        self.refresh()
+        for t in self.evidence(r["refs"]):
+            require(
+                t["checksum"] == r["checksums"][t["ref"]], "Evidence changed. Start a new review."
+            )
+        current = self.skill(r["skill"])
+        require(
+            (current["path"], current["text"], current["mode"])
+            == (r["path"], r["before"], r["mode"]),
+            "Working file changed. Inspect the difference and start a new review.",
+        )
+
+    def analyse(self, token):
+        pending, self.previewed = self.previewed, None
+        if pending is None or pending[0] != token:
+            raise Problem("Preview expired. Review the request again.")
+        _, r, settings, data, allowed = pending
+        self.check_inputs(r)
+        value = model.recommendation(self.sender(settings, data), r["refs"], allowed)
+        r.update(
+            status=value["decision"],
+            proposal=value,
+            model=settings["model"],
+            endpoint=settings["endpoint"],
+            prompt=model.VERSION,
+        )
+        if value["decision"] == "edit":
+            self.propose(r, value["replacement"])
+        return self.save(r)["id"]
+
+    @staticmethod
+    def propose(r, replacement):
+        p = r["proposal"]
+        r["after"] = skills.substitute(r["before"], p["old"], replacement)
+        r["diff"] = skills.diff(r["before"], r["after"], r["path"])
+        r.update(status="proposed", acceptance=None)
+        p["replacement"] = replacement
+
+    def decide(self, rid, action, value=""):
+        r = self.get(rid)
+        status = r["status"]
+        require(
+            status in ("proposed", "accepted")
+            and r["intent"] == "standing"
+            and r["target"]["scope"] == "project"
+            and r["proposal"]["decision"] == "edit",
+            "Only a validated project edit can be decided.",
+        )
+        if action == "reject":
+            require(value.strip(), "Enter a reason for rejection.")
+            r.update(status="rejected", reason=value)
+        elif action == "revise":
+            self.propose(r, value)
+        elif action == "accept":
+            self.check_inputs(r)
+            r.update(status="accepted", acceptance=binding(r))
+        else:
+            raise Problem("Invalid decision.")
+        self.save(r)
+
+    def change(self, rid, undo=False):
+        r = self.get(rid)
+        require(
+            r["status"] == ("applied" if undo else "accepted")
+            and r["intent"] == "standing"
+            and self.config["scope"] == "project"
+            and r["target"] == target(self.config)
+            and r["acceptance"] == binding(r),
+            "The selected review does not authorize this write.",
+        )
+        if undo:
+            original, desired = r["after"], r["before"]
+            current = self.skill(r["skill"])
+            require(
+                current["path"] == r["path"]
+                and current["text"] == original
+                and current["mode"] == r["mode"],
+                "Working file changed. Inspect the reverse diff for manual recovery.",
+            )
+        else:
+            self.check_inputs(r)
+            original, desired = r["before"], r["after"]
+            r["result_digest"] = digest(desired.encode())
+        r["status"] = "undoing" if undo else "applying"
+        self.save(r)  # Durable intent and both byte strings before any working-tree write.
+        try:
+            skills.write(self.config, r["path"], original, desired, r["mode"])
+        finally:
+            self.reconcile(r)
+        require(
+            r["status"] == ("undone" if undo else "applied"),
+            "Write could not be verified. Inspect the working file.",
+        )
+
+    def reconcile(self, r):
+        undo = r["status"] == "undoing"
+        try:
+            current = self.skill(r["skill"])
+            state = "conflict"
+            if current["mode"] == r["mode"] and current["path"] == r["path"]:
+                if digest(current["text"].encode()) == r["result_digest"]:
+                    state = "applied"
+                elif current["text"] == r["before"]:
+                    state = "undone" if undo else "accepted"
+        except (OSError, Problem, UnicodeError):
+            state = "conflict"
+        r.update(status=state, checked=now())
+        self.save(r)
+
+    def recover(self):
+        for item in self.reviews():
+            if item["status"] in ("applying", "undoing"):
+                r = self.get(item["id"])
+                if r["target"] == target(self.config):
+                    self.reconcile(r)
+
+    def follow(self, rid, outcome, note, ref):
+        r = self.get(rid)
+        require(
+            r["status"] == "applied" and outcome in OUTCOMES,
+            "Choose an applied review and outcome.",
+        )
+        require(
+            outcome == "untested" or ref or note.strip(),
+            "Link a later turn or enter an observation.",
+        )
+        if ref:
+            require(r["target"] == target(self.config), "Restore the original project settings.")
+            later = self.history.resolve(self.config, ref)
+            require(
+                datetime.fromisoformat(later["stamp"])
+                > max(datetime.fromisoformat(t["stamp"]) for t in self.evidence(r["refs"])),
+                "Link a turn later than the reviewed evidence.",
+            )
+        self.save({**r, "outcome": outcome, "note": note, "follow_ref": ref})
+
+    def delete(self, confirmation):
+        require(
+            confirmation == "DELETE", "Type DELETE to erase reviews and undo data for this project."
+        )
+        with self.db:
+            self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
+        self.discard()
