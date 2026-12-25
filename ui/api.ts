@@ -185,6 +185,7 @@ export type Placement = {
   review: string;
 };
 export type Deployment = {
+  library: string | null;
   key: string;
   name: string;
   absolute: string;
@@ -204,13 +205,44 @@ export type ProjectLink = {
   destination: string;
   sha256?: string;
 };
+export type Library = {
+  id: string;
+  root: string;
+  folder: string;
+  count: number;
+  unavailable?: boolean;
+  partial?: boolean;
+  head?: string;
+  branch?: string;
+  upstream?: string;
+};
+export type Update = {
+  head: string;
+  target: string;
+  branch: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  partial?: boolean;
+  token?: string;
+  reason?: string;
+  files?: { path: string; status: string }[];
+  affected?: { name: string; path: string; projects: string[] }[];
+};
 export type Matrix = {
+  libraries: Library[];
   links: ProjectLink[];
   projects: { path: string; personal: boolean; warnings: string[] }[];
   rows: Deployment[];
 };
 type Results = {
   deployments: Matrix;
+  register_library: string | null;
+  unregister_library: void;
+  check_update: Update;
+  cancel_update: void;
+  apply_update: void;
+  library_text: string;
   preview_link: ProjectLink & { token: string };
   apply_link: void;
   cancel_link: void;

@@ -279,6 +279,15 @@ class App:
         self.cancel_link()
         self.cancel_update()
 
+    def library_text(self, key, sha256):
+        _, registered = libraries.index(self.db, self.home)
+        path = next((p for p in registered if digest(p) == key), None)
+        if path is None:
+            raise Problem("This skill is no longer in a registered library.")
+        text = inventory.read_text(Path(path))
+        require(digest(text.encode()) == sha256, "The skill changed. Refresh deployments.")
+        return text
+
     def check_update(self, key):
         self.cancel_update()
         plan = updates.preview(self.db, self.home, self.profiles, key, refresh=True)

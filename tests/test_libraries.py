@@ -1,51 +1,10 @@
-import subprocess
-
 import pytest
 
 from obo.app import App
 from obo.common import Problem
 from obo.desktop import Bridge
 
-from .support import CONNECTION, Fixture
-
-
-def git(root, *args):
-    return (
-        subprocess.check_output(
-            [
-                "git",
-                "-C",
-                root,
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                *args,
-            ]
-        )
-        .decode()
-        .strip()
-    )
-
-
-def project(f, name):
-    root = f.home.parent / name
-    root.mkdir()
-    git(root, "init", "-q")
-    f.app.choose("project", root)
-    f.app.choose("source", f.source)
-    f.app.remove_folder("skills", 0)
-    f.app.configure("", CONNECTION)
-    return root
-
-
-class LibraryFixture(Fixture):
-    def __init__(self, root):
-        super().__init__(root)
-        self.setup()
-        self.repo = root / "agent-kit"
-        git(root, "clone", "-q", str(self.project), str(self.repo))
-        self.source_file = self.repo / "skills/release/SKILL.md"
+from .support import LibraryFixture, git, project, upstream_change
 
 
 @pytest.fixture
@@ -168,16 +127,6 @@ def test_only_valid_tracked_skills_are_offered_and_no_trust_for_checkout(local):
         f.app.apply_link(preview["token"])
 
 
-def upstream_change(f, path=None):
-    file = path or f.path
-    file.parent.mkdir(exist_ok=True, parents=True)
-    with file.open("a") as out:
-        out.write("\nNew upstream content.\n")
-    git(f.project, "add", str(file))
-    git(f.project, "commit", "-qm", "Change the library")
-    return git(f.project, "rev-parse", "HEAD")
-
-
 def test_fetch_confirm_fast_forward_and_project_impact(local):
     f = local
     key = f.app.register_library(f.repo)
@@ -285,3 +234,33 @@ def test_no_remote_actions_on_scan_or_exposed_git_errors(local, tmp_path):
     result = bridge.invoke("check_update", [key])
     assert "Fetch failed" in result["error"] and secret not in str(result)
     assert "error" in bridge.invoke("check_update", [key, str(tmp_path)])
+
+
+def test_library_preview_requires_a_current_registered_file(local):
+    f = local
+    key = f.app.register_library(f.repo)
+    row = next(r for r in f.app.deployments()["rows"] if r["library"])
+    read = f.app.library_text
+    assert read(row["key"], row["sha256"]) == f.source_file.read_text()
+    with pytest.raises(Problem, match="registered"):
+        read(str(f.source_file), row["sha256"])
+    f.source_file.write_text(f.source_file.read_text() + "new instructions")
+    with pytest.raises(Problem, match="changed"):
+        read(row["key"], row["sha256"])
+    f.app.unregister_library(key)
+    with pytest.raises(Problem, match="registered"):
+        read(row["key"], row["sha256"])
+
+
+def test_worktrees_have_independent_registrations(local, tmp_path):
+    f = local
+    alternate = tmp_path / "alternate"
+    git(f.repo, "worktree", "add", "-q", "--detach", str(alternate))
+    main = f.app.register_library(f.repo)
+    other = f.app.register_library(alternate / "skills")
+    view = f.app.deployments()
+    assert {lib["id"]: lib["count"] for lib in view["libraries"]} == {main: 1, other: 1}
+    assert {r["library"] for r in view["rows"] if r["library"]} == {main, other}
+    f.app.unregister_library(main)
+    (remaining,) = f.app.deployments()["libraries"]
+    assert remaining["id"] == other and not remaining["upstream"]

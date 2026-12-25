@@ -26,6 +26,7 @@ ACTIONS = frozenset(
         "catalog",
         "deployments",
         "unregister_library",
+        "library_text",
         "check_update",
         "cancel_update",
         "apply_update",
