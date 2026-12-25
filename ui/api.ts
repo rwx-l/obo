@@ -176,7 +176,33 @@ export type Preview = {
     max_completion_tokens?: number;
   };
 };
+export type Placement = {
+  id: string;
+  scopes: string[];
+  aliases: string[];
+  installed: boolean;
+  conflict: boolean;
+  review: string;
+};
+export type Deployment = {
+  key: string;
+  name: string;
+  absolute: string;
+  sha256: string;
+  repository: string | null;
+  commit: string | null;
+  change?: string;
+  coverage: number;
+  versions: number;
+  unstable?: boolean;
+  cells: Record<string, Placement>;
+};
+export type Matrix = {
+  projects: { path: string; personal: boolean; warnings: string[] }[];
+  rows: Deployment[];
+};
 type Results = {
+  deployments: Matrix;
   info: Info;
   settings: Draft;
   choose: Draft | null;

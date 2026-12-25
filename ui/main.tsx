@@ -4,6 +4,7 @@ import {
   BookOpen,
   CircleCheck,
   FolderGit2,
+  Table2,
   GitPullRequest,
   Layers3,
   MessagesSquare,
@@ -27,6 +28,7 @@ import {
 import { Conversations, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
 import { Skills, Improvements } from "./review";
+import { Deployments } from "./deployments";
 import "./style.css";
 
 const blank: SearchState = {
@@ -35,7 +37,12 @@ const blank: SearchState = {
   turns: [],
   focus: "",
 };
-const tabs = ["Conversations", "Skills", "Improvements"];
+const tabs = [
+  ["Conversations", MessagesSquare],
+  ["Skills", BookOpen],
+  ["Improvements", GitPullRequest],
+  ["Deployments", Table2],
+] as const;
 function App() {
   const [tab, select] = useState(0);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
@@ -45,6 +52,12 @@ function App() {
   const [busy, wait] = useState("");
   const [state, set] = useState(blank);
   const [refs, choose] = useState<string[]>([]);
+  const [origin, locate] = useState("");
+  function deployments(path = "") {
+    locate(path);
+    select(3);
+    bump((n) => n + 1);
+  }
   const [skill, setSkill] = useState<Skill>();
   const [skillList, catalog] = useState<Catalog>({ skills: [], warnings: [] });
   const [revision, bump] = useState(0);
@@ -81,6 +94,10 @@ function App() {
     set({ filters, matches, focus, turns });
   }
   async function refresh() {
+    if (tab === 3) {
+      deployments(origin);
+      return;
+    }
     wait("Refreshing history…");
     try {
       update(await call("refresh"));
@@ -106,6 +123,7 @@ function App() {
     ) {
       if (tab === 2) await improvements();
       else if (tab === 0) await find(state.filters);
+      else if (tab === 3) deployments(origin);
       else await browse(refs, skillList.context?.ref);
       return;
     }
@@ -114,7 +132,8 @@ function App() {
     set(blank);
     display(undefined);
     history([]);
-    select(0);
+    if (tab === 3) deployments(origin);
+    else select(0);
     warn("");
     await find(defaults);
   }
@@ -127,11 +146,15 @@ function App() {
     ids = refs,
     focus = ids.at(-1) || state.focus,
     targetId = skill?.id,
+    expected?: string,
   ) {
     const data = await call("catalog", ids, focus);
     const source = data.skills.find((s) => s.tracked && s.id === targetId);
     const target = source ? await call("skill", source.id) : undefined;
-    if (target && target.sha256 !== source?.sha256) {
+    if (
+      (expected && expected !== target?.sha256) ||
+      (target && target.sha256 !== source?.sha256)
+    ) {
       throw new Error("The skill changed. Refresh before reviewing it.");
     }
     catalog(data);
@@ -160,7 +183,13 @@ function App() {
       ids.includes(id) ? ids.filter((n) => n !== id) : [...ids, id],
     );
   }
-  const shared = { entries, inspect, open, selected: refs };
+  const shared = {
+    entries,
+    inspect,
+    open,
+    selected: refs,
+    impact: deployments,
+  };
   return (
     <div className="app">
       <nav>
@@ -168,16 +197,21 @@ function App() {
           <Layers3 />
           Obo
         </div>
-        {tabs.map((name, i) => (
+        {tabs.map(([name, Icon], i) => (
           <button
             disabled={!project}
             key={i}
             className={i === tab ? "current" : ""}
             onClick={() =>
-              i === 0 ? select(0) : i === 1 ? browse() : improvements()
+              [
+                () => select(0),
+                () => browse(),
+                improvements,
+                () => deployments(),
+              ][i]()
             }
           >
-            {[<MessagesSquare />, <BookOpen />, <GitPullRequest />][i]}
+            <Icon />
             {name}
           </button>
         ))}
@@ -258,6 +292,24 @@ function App() {
             choose(ids);
             browse(ids);
           }}
+        />
+      )}
+      {tab === 3 && project && (
+        <Deployments
+          key={revision}
+          project={project}
+          origin={origin}
+          locate={locate}
+          browse={(id, sha) => browse(refs, "", id, sha)}
+          related={async (q, id, sha) => {
+            const next = id ? await call("skill", id) : undefined;
+            if (next && next.sha256 !== sha)
+              throw Error("The skill changed. Refresh before reviewing it.");
+            setSkill(next);
+            select(0);
+            find({ ...defaults, q, related: true });
+          }}
+          settings={options}
         />
       )}
       <div className="status">
