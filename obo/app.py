@@ -246,7 +246,12 @@ class App:
     def search(self, filters):
         self.cancel.clear()
         self.progress["scanned"] = 0
-        return self.history.search(self.config, filters, self.cancel, self.progress)
+        related = None
+        if target := filters.get("related"):
+            require(isinstance(target, dict) and target.get("id"), "Choose a source first.")
+            source = self.source_item(target["id"], target.get("focus", ""))
+            related = inventory.related_turns(self.db, self.config, source, self.cancel)
+        return self.history.search(self.config, filters, self.cancel, self.progress, related)
 
     def context(self, ref):
         return self.history.context(self.config, ref)
@@ -367,9 +372,16 @@ class App:
                 (self.config["project"], focus, key, judgement),
             )
 
-    def skill(self, key):
+    def skill(self, key, refs=None):
         require(self.config.get("skills"), "Choose a tracked review folder first.")
-        return skills.skill(self.config, key)
+        skill = skills.skill(self.config, key)
+        if refs is not None:
+            skill["usage"] = self.skill_usage(skill["path"], self.evidence(refs))
+        return skill
+
+    def skill_usage(self, path, turns):
+        source = str(Path(self.config["skills"]) / path)
+        return inventory.usage(self.db, self.config, turns, source)
 
     def save(self, r):
         with self.db:
@@ -435,10 +447,8 @@ class App:
         self.refresh()
         turns = self.evidence(refs)
         skill = self.skill(key)
-        source = str(Path(self.config["skills"]) / skill["path"])
-        usage = inventory.usage(self.db, self.config, turns, source)
         r = {
-            "usage": usage,
+            "usage": self.skill_usage(skill["path"], turns),
             "id": secrets.token_hex(16),
             "created": now(),
             "target": target(self.config),
@@ -470,7 +480,7 @@ class App:
                     "id": t["ref"],
                     "role": t["role"],
                     "contrary": t["ref"] in contrary,
-                    "source_signals": usage[t["ref"]],
+                    "source_signals": r["usage"][t["ref"]],
                     "text": t["text"],
                 }
                 for t in turns
@@ -490,9 +500,8 @@ class App:
         self.refresh()
         turns = self.evidence(r["refs"])
         if "usage" in r:
-            source = str(Path(self.config["skills"]) / r["path"])
             require(
-                inventory.usage(self.db, self.config, turns, source) == r["usage"],
+                self.skill_usage(r["path"], turns) == r["usage"],
                 "Source evidence changed. Start a new review.",
             )
         for t in turns:

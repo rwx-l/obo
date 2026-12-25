@@ -150,7 +150,7 @@ function App() {
   ) {
     const data = await call("catalog", ids, focus);
     const source = data.skills.find((s) => s.tracked && s.id === targetId);
-    const target = source ? await call("skill", source.id) : undefined;
+    const target = source ? await call("skill", source.id, ids) : undefined;
     if (
       (expected && expected !== target?.sha256) ||
       (target && target.sha256 !== source?.sha256)
@@ -276,10 +276,24 @@ function App() {
           key={revision}
           focusTurn={(id) => browse(refs, id)}
           remove={toggle}
-          turns={turns}
-          related={(q) => {
+          skip={() => {
+            choose([]);
+            setSkill(undefined);
             select(0);
-            if (q) find({ ...defaults, q, related: true });
+          }}
+          turns={turns}
+          related={async (source) => {
+            if (source) {
+              await find({
+                ...defaults,
+                related: {
+                  id: source.id,
+                  name: source.name,
+                  focus: skillList.context?.ref,
+                },
+              });
+            }
+            select(0);
           }}
         />
       )}
@@ -302,13 +316,13 @@ function App() {
           locate={locate}
           reload={deployments}
           browse={(id, sha) => browse(refs, "", id, sha)}
-          related={async (q, id, sha) => {
-            const next = id ? await call("skill", id) : undefined;
+          related={async (name, id, sha, tracked) => {
+            const next = tracked ? await call("skill", id) : undefined;
             if (next && next.sha256 !== sha)
               throw Error("The skill changed. Refresh before reviewing it.");
+            await find({ ...defaults, related: { name, id } });
             setSkill(next);
             select(0);
-            find({ ...defaults, q, related: true });
           }}
           settings={options}
         />

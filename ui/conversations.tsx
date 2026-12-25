@@ -8,8 +8,14 @@ import {
   BookOpen,
   MessagesSquare,
 } from "lucide-react";
-import { call, type Turn, type Filters, type Matches } from "./api";
+import { call, defaults, type Turn, type Filters, type Matches } from "./api";
 import { Speaker } from "./common";
+
+function matchReason(turn?: Turn) {
+  const signal = turn?.signal;
+  if (!signal) return "Context";
+  return `${signal.event} · L${signal.line}${signal.via_alias ? " (linked path)" : ""}`;
+}
 
 function Mark({ text, filters }: { text: string; filters: Filters }) {
   const terms = filters.literal
@@ -91,7 +97,7 @@ export function Conversations({
           }}
         >
           <div className="row">
-            <h2>Search history</h2>
+            <h2>{filters.related ? "Related replies" : "Search history"}</h2>
             <button
               type="button"
               aria-label="Filters"
@@ -101,16 +107,35 @@ export function Conversations({
               <SlidersHorizontal />
             </button>
           </div>
+          {filters.related && (
+            <div className="relatedSource">
+              <b>{filters.related.name}</b>
+              <small>
+                First Codex reply after each recorded file read or skill block.
+              </small>
+              <button
+                type="button"
+                className="link"
+                onClick={() => search(defaults)}
+              >
+                Show all turns
+              </button>
+            </div>
+          )}
           <div className="search">
             <input
               aria-label="Search conversations"
               type="search"
               placeholder={
-                f.literal ? "Exact text, e.g. --format" : 'Words or "a phrase"'
+                f.related
+                  ? "Filter related replies"
+                  : f.literal
+                    ? "Exact text, e.g. --format"
+                    : 'Words or "a phrase"'
               }
               value={f.q}
               maxLength={400}
-              onChange={(e) => set({ ...f, q: e.target.value, related: false })}
+              onChange={(e) => set({ ...f, q: e.target.value })}
             />
             <button
               className="primary"
@@ -135,15 +160,17 @@ export function Conversations({
           </div>
           {advanced && (
             <div className="filters">
-              <select
-                aria-label="Speaker"
-                value={f.role}
-                onChange={(e) => set({ ...f, role: e.target.value })}
-              >
-                <option value="">All speakers</option>
-                <option value="user">You</option>
-                <option value="assistant">Codex</option>
-              </select>
+              {!f.related && (
+                <select
+                  aria-label="Speaker"
+                  value={f.role}
+                  onChange={(e) => set({ ...f, role: e.target.value })}
+                >
+                  <option value="">All speakers</option>
+                  <option value="user">You</option>
+                  <option value="assistant">Codex</option>
+                </select>
+              )}
               <input
                 aria-label="Session"
                 placeholder="Session ID"
@@ -238,6 +265,7 @@ export function Conversations({
               onClick={() => open(t.ref)}
             >
               <Speaker turn={t} />
+              {t.signal && <small className="match">{matchReason(t)}</small>}
               <span className="snippet">
                 <Mark text={t.text} filters={filters} />
               </span>
@@ -246,7 +274,7 @@ export function Conversations({
               </small>
             </button>
           ))}
-          {!matches.items.length && (
+          {!matches.items.length && !filters.related && (
             <p className="pad">
               No turns found. Try fewer terms or check the import report.
             </p>
@@ -298,6 +326,13 @@ export function Conversations({
                       </button>
                     </div>
                   </div>
+                  {filters.related && (
+                    <small className="match">
+                      {matchReason(
+                        matches.items.find((item) => item.ref === t.ref),
+                      )}
+                    </small>
+                  )}
                   <p className="plain">
                     <Mark text={t.text} filters={filters} />
                   </p>
@@ -325,11 +360,24 @@ export function Conversations({
         ) : (
           <div className="empty">
             <MessagesSquare />
-            <h2>Find a correction</h2>
-            <p>
-              Search a command, a phrase or a decision. Open a turn to read it
-              in context.
-            </p>
+            {filters.related ? (
+              <>
+                <h2>No related replies found</h2>
+                <p>
+                  Check your filters or choose Show all turns to search by
+                  keyword. A skill listing alone doesn’t tell us whether Codex
+                  read it.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2>Find a correction</h2>
+                <p>
+                  Search a command, a phrase or a decision. Open a turn to read
+                  it in context.
+                </p>
+              </>
+            )}
           </div>
         )}
         <footer>

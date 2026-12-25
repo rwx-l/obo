@@ -19,9 +19,21 @@ import {
   type Turn,
   type Summary,
   type Catalog,
+  type Usage,
 } from "./api";
 import { Citation, Dialog, Diff, Fold } from "./common";
 import { Sources, Overview, Provenance } from "./inventory";
+
+function usageSummary(events?: Usage) {
+  if (!events || events === "Unknown" || !events.length)
+    return "Use unknown · Obo found no record of this skill up to this point.";
+  const exposure = events.filter((e) => e.event !== "Listed").at(-1);
+  if (!exposure)
+    return "Listed only · The transcript lists this skill but shows no read or instruction block.";
+  const action =
+    exposure.event === "File read" ? "File read" : "Skill instructions present";
+  return `${action} at line ${exposure.line}${exposure.via_alias ? " (linked path)" : ""} · Influence on the response is unknown.`;
+}
 
 type Shared = {
   impact: (path: string) => void;
@@ -36,8 +48,9 @@ type SkillsProps = Shared &
     skill?: Skill;
     setSkill: (skill?: Skill) => void;
     focusTurn: (ref: string) => void;
-    related: (q: string) => void;
+    related: (source?: Summary) => void;
     remove: (ref: string) => void;
+    skip: () => void;
     turns: Turn[];
   };
 export function Skills({
@@ -51,6 +64,7 @@ export function Skills({
   focusTurn,
   related,
   remove,
+  skip,
   turns,
   entries,
   inspect,
@@ -70,14 +84,16 @@ export function Skills({
   const [sending, send] = useState(false);
   useLayoutEffect(() => {
     if (selected.length) evidence.current?.scrollIntoView({ block: "start" });
-  }, []);
+  }, [key]);
   function overview() {
     setSkill(undefined);
     setReadOnlyId("");
     warn(false);
   }
   async function select(source: Summary) {
-    const result = source.tracked ? await call("skill", source.id) : undefined;
+    const result = source.tracked
+      ? await call("skill", source.id, selected)
+      : undefined;
     const read =
       source.tracked || source.missing
         ? undefined
@@ -119,6 +135,14 @@ export function Skills({
   const history = entries.filter((e) => e.skill === key);
   const shown = turns.filter((t) => selected.includes(t.ref));
   const allowed = intent === "standing" && config.scope === "project";
+  const choices = {
+    standing:
+      config.scope === "shared"
+        ? "Check a standing rule for this project · diagnosis only"
+        : "Review a standing rule for this project · allow a proposed edit",
+    exception: "Save a one-off exception locally",
+    uncertain: "I’m unsure whether this skill applies · diagnosis only",
+  };
   return (
     <section className="split">
       <Sources
@@ -161,7 +185,7 @@ export function Skills({
             </div>
             <footer>
               <span>Local inspection only</span>
-              <button onClick={() => related(item.name)}>
+              <button onClick={() => related(item)}>
                 <Search />
                 Find related turns
               </button>
@@ -178,20 +202,7 @@ export function Skills({
               </div>
               <div className="actions">
                 <button onClick={overview}>Overview</button>
-                <button
-                  onClick={() =>
-                    related(
-                      [
-                        skill.name,
-                        ...(
-                          skill.description.match(
-                            /[\p{L}\p{N}][\p{L}\p{N}-]{3,}/gu,
-                          ) || []
-                        ).slice(0, 6),
-                      ].join(" "),
-                    )
-                  }
-                >
+                <button onClick={() => related(item)}>
                   <Search />
                   Find related turns
                 </button>
@@ -226,14 +237,31 @@ export function Skills({
                   ))}
                 </Fold>
               )}
-              <div className="row" ref={evidence}>
+              {!!shown.length && (
+                <div ref={evidence} className="reviewContext">
+                  <h3>Would clearer instructions have changed the response?</h3>
+                  <p>
+                    You selected <strong>{skill.name}</strong>. Obo keeps that
+                    choice while you browse conversations.
+                  </p>
+                  <p className="snippet">
+                    <strong>Skill purpose</strong> · {skill.description}
+                  </p>
+                  <p>
+                    Check the record under each message. If this skill doesn’t
+                    apply, choose another or skip the review.
+                  </p>
+                </div>
+              )}
+              <div className="row">
                 <h3>Selected evidence · {shown.length}</h3>
-                <button className="link" onClick={() => related("")}>
+                <button className="link" onClick={() => related()}>
                   Browse conversations
                 </button>
               </div>
               {shown.map((t) => (
                 <Citation key={t.ref} turn={t} open={open}>
+                  <small>{usageSummary(skill.usage?.[t.ref])}</small>
                   <div className="row">
                     <label>
                       <input
@@ -264,8 +292,14 @@ export function Skills({
               )}
               {!!shown.length && (
                 <>
-                  <h3>How should this correction apply?</h3>
-                  {["standing", "exception", "uncertain"].map((v, i) => (
+                  <h3>What would you like to do?</h3>
+                  {config.scope === "shared" && (
+                    <p className="muted">
+                      This shared skill is read-only. To propose edits, choose a
+                      project skill folder in Settings.
+                    </p>
+                  )}
+                  {Object.entries(choices).map(([v, title]) => (
                     <label className="radio" key={v}>
                       <input
                         name="intent"
@@ -273,21 +307,9 @@ export function Skills({
                         checked={intent === v}
                         onChange={() => decide(v)}
                       />
-                      {
-                        [
-                          "Standing rule for this project",
-                          "One-off exception · saved locally",
-                          "Uncertain · diagnosis only",
-                        ][i]
-                      }
+                      {title}
                     </label>
                   ))}
-                  {config.scope === "shared" && (
-                    <p className="notice">
-                      Shared skills are read-only. Select a project-specific
-                      directory in Settings to propose an edit.
-                    </p>
-                  )}
                   {!config.connection?.model && (
                     <p className="notice">
                       Analysis is off. Configure a model in Settings or record a
@@ -298,12 +320,22 @@ export function Skills({
               )}
             </div>
             <footer>
+              {!!shown.length && (
+                <button
+                  onClick={skip}
+                  title="Clear the selection and return to Conversations without saving"
+                >
+                  Skip review
+                </button>
+              )}
               <span>
-                {intent === "exception"
-                  ? "No model request"
-                  : allowed
-                    ? "Review the request before sending"
-                    : "Diagnosis only"}
+                {!intent
+                  ? "No review started"
+                  : intent === "exception"
+                    ? "No model request"
+                    : allowed
+                      ? "Review the request before sending"
+                      : "Diagnosis only"}
               </span>
               <button
                 className="primary"
@@ -371,9 +403,7 @@ export function Skills({
   );
 }
 
-function signalLabel(
-  signals?: "Unknown" | { event: string; line: number; via_alias?: boolean }[],
-) {
+function signalLabel(signals?: Usage) {
   if (!signals || signals === "Unknown") return "Historical skill use unknown";
   return signals
     .map(

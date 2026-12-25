@@ -41,7 +41,7 @@ type Props = {
   origin: string;
   locate: (path: string) => void;
   browse: (id: string, sha: string) => void;
-  related: (q: string, id: string, sha: string) => void;
+  related: (name: string, id: string, sha: string, tracked: boolean) => void;
   settings: () => void;
   reload: (path: string) => void;
 };
@@ -458,7 +458,7 @@ function Impact({
           )}
           <button
             onClick={() =>
-              related(row.name, current.review ? current.id : "", row.sha256)
+              related(row.name, current.id, row.sha256, !!current.review)
             }
           >
             <Search />

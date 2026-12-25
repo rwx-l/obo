@@ -42,9 +42,10 @@ export type Filters = {
   after: string;
   before: string;
   offset: number;
-  related?: boolean;
+  related?: { id: string; name: string; focus?: string };
 };
 export type Turn = {
+  signal?: UsageEvent;
   ref: string;
   text: string;
   role: string;
@@ -110,7 +111,10 @@ export type Summary = Version & {
   matched: string[];
   passage: string;
 };
+type UsageEvent = { event: string; line: number; via_alias?: boolean };
+export type Usage = "Unknown" | UsageEvent[];
 export type Skill = {
+  usage?: Record<string, Usage>;
   sha256: string;
   id: string;
   name: string;
@@ -155,10 +159,7 @@ export type Review = Entry & {
   reason?: string;
   note?: string;
   follow_ref?: string;
-  usage?: Record<
-    string,
-    "Unknown" | { event: string; line: number; via_alias?: boolean }[]
-  >;
+  usage?: Record<string, Usage>;
 };
 export type Details = {
   review: Review;

@@ -296,6 +296,16 @@ aside input[type="search"] {
 .search button {
   height: 39px;
 }
+.relatedSource {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #ebf0f9;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.relatedSource button {
+  padding: 4px 0 0;
+}
 .filters,
 .segment {
   display: grid;
@@ -633,6 +643,27 @@ details .actions {
 }
 .cite button {
   font-size: 12px;
+}
+.reviewContext {
+  scroll-margin-top: 16px;
+  background: var(--soft);
+  border-left: 3px solid var(--blue);
+  padding: 12px 16px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.reviewContext h3 {
+  margin: 0;
+}
+.reviewContext p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.reviewContext .snippet {
+  color: #4c5d72;
+}
+.cite > small {
+  margin-bottom: 8px;
 }
 .diff {
   padding: 10px 0;

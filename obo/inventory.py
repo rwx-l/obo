@@ -275,29 +275,79 @@ def stable_aliases(prior, path, aliases):
     return set(prior.get(path, {}).get("aliases", [])) & set(aliases)
 
 
+def verified_aliases(db, config, turn, cwd, path):
+    _, snapshot = previous(db, config, turn, cwd)
+    aliases = set()
+    # Only resolve local aliases discovered during the trusted scan.
+    for alias in snapshot["docs"].get(path, {}).get("aliases", []):
+        try:
+            if str(Path(alias).resolve(strict=True)) == path:
+                aliases.add(alias)
+        except ERRORS:
+            continue
+    return aliases
+
+
 def usage(db, config, turns, path):
     """Only send per-turn signals for the selected target. Keep other sources local."""
     result = {}
     for turn in turns:
         trace = signals.trace(db, turn)
-        _, snapshot = previous(db, config, turn, trace["cwd"])
-        aliases = {
-            alias: Path(alias) for alias in snapshot["docs"].get(path, {}).get("aliases", [])
-        }
+        aliases = verified_aliases(db, config, turn, trace["cwd"], path)
         hits = []
         for event in trace["events"]:
             entry = {"event": event["event"], "line": event["line"]}
             if event["path"] == path:
                 hits.append(entry)
-            elif link := aliases.get(event["path"]):
-                # Only resolve local aliases discovered during the trusted scan.
-                try:
-                    if str(link.resolve(strict=True)) == path:
-                        hits.append({**entry, "via_alias": True})
-                except ERRORS:
-                    continue
+            elif event["path"] in aliases:
+                hits.append({**entry, "via_alias": True})
         result[turn["ref"]] = hits or "Unknown"
     return result
+
+
+def related_turns(db, config, source, cancelled):
+    """Match only the first Codex response after each recorded exposure."""
+    path = source["absolute"]
+    paths = [path, *source["aliases"]]
+    sessions = db.execute(
+        """SELECT path, lines AS line FROM sources WHERE path IN (
+               SELECT path FROM instruction_events
+               WHERE json_extract(data,'$.path') IN (SELECT value FROM json_each(?))
+                 AND json_extract(data,'$.event') IS NOT 'Listed')""",
+        (json.dumps(paths),),
+    )
+    matches = {}
+    for session in sessions:
+        if cancelled.is_set():
+            break
+        # Replay tool calls and their results in order, once per candidate session.
+        trace = signals.trace(db, session)
+        aliases = {}
+        for event in trace["events"]:
+            if event["event"] not in ("File read", "Skill block") or event["path"] not in paths:
+                continue
+            reply = db.execute(
+                """SELECT * FROM turns WHERE path=? AND role='assistant' AND line>?
+                   ORDER BY line LIMIT 1""",
+                (session["path"], event["line"]),
+            ).fetchone()
+            if reply is None:
+                continue
+            signal = {"event": event["event"], "line": event["line"]}
+            if event["path"] != path:
+                # Require the same historical and current link checks as review.
+                cwd = db.execute(
+                    """SELECT cwd FROM instruction_events WHERE path=? AND line<=?
+                       AND cwd IS NOT NULL ORDER BY line DESC LIMIT 1""",
+                    (reply["path"], reply["line"]),
+                ).fetchone()[0]
+                if cwd not in aliases:
+                    aliases[cwd] = verified_aliases(db, config, reply, cwd, path)
+                if event["path"] not in aliases[cwd]:
+                    continue
+                signal["via_alias"] = True
+            matches[reply["id"]] = signal
+    return matches
 
 
 def catalog(db, config, evidence, turn, state):

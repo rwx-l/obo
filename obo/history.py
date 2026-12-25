@@ -22,6 +22,8 @@ else:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruction_events(path TEXT, line INTEGER, cwd TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS events_by_line ON instruction_events(path,line);
+CREATE INDEX IF NOT EXISTS events_by_source ON instruction_events(json_extract(data,'$.path'))
+ WHERE json_extract(data,'$.event') IS NOT 'Listed';
 CREATE TABLE IF NOT EXISTS sources(
  path TEXT PRIMARY KEY, inode TEXT, pos INTEGER, lines INTEGER, prefix TEXT,
  session TEXT, family TEXT, warnings INTEGER, pending INTEGER, running INTEGER,
@@ -30,6 +32,7 @@ CREATE TABLE IF NOT EXISTS turns(
  id INTEGER PRIMARY KEY, ref TEXT UNIQUE, path TEXT, pos INTEGER, line INTEGER,
  session TEXT, native TEXT, role TEXT, stamp TEXT, checksum TEXT);
 CREATE INDEX IF NOT EXISTS by_session ON turns(path, pos);
+CREATE INDEX IF NOT EXISTS by_reply ON turns(path,line) WHERE role='assistant';
 CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(body, content='', contentless_delete=1);
 """
 PAGE = 40
@@ -366,7 +369,7 @@ class History:
                 rows.reverse()
         return rows
 
-    def search(self, config, filters, cancelled, progress):
+    def search(self, config, filters, cancelled, progress, related=None):
         literal = filters.get("literal", False)
         q = filters.get("q", "")
         if not literal:
@@ -376,6 +379,9 @@ class History:
         args = []
         table = "turns t"
         order = "stamp DESC, t.id DESC"
+        if related is not None:
+            clause.append("t.id IN (SELECT value FROM json_each(?))")
+            args.append(json.dumps(list(related)))
         if q and not literal:
             terms = re.findall(r'"([^"]+)"|([^\s"]+)', q)
             parts = ['"' + (a or b) + '"' for a, b in terms if re.search(r"\w", a or b)]
@@ -385,7 +391,7 @@ class History:
             )
             table += " JOIN words ON t.id=words.rowid"
             clause.append("words MATCH ?")
-            args.append((" OR " if filters.get("related") else " AND ").join(parts))
+            args.append(" AND ".join(parts))
             order = "rank, " + order
         for key, expr in [
             ("role", "role=?"),
@@ -426,6 +432,8 @@ class History:
                 ]
                 start = max(0, min((n for n in hits if n >= 0), default=0) - 44)
                 item["text"] = ("…" if start else "") + text[start : start + 225]
+                if related is not None:
+                    item["signal"] = related[item["id"]]
                 items.append(item)
                 if len(items) > PAGE:
                     break

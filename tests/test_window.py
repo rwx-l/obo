@@ -1,5 +1,6 @@
 """Run after npm run build, with Playwright and Chromium installed."""
 
+import json
 import os
 from pathlib import Path
 
@@ -145,6 +146,21 @@ def test_window(tmp_path, monkeypatch):
 @pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
 def test_subscription_settings_and_preview(tmp_path, monkeypatch):
     fixture = Fixture(tmp_path)
+    lines = fixture.file.read_text().splitlines()
+    lines.insert(
+        6,
+        json.dumps(
+            {
+                "type": "event_msg",
+                "payload": {
+                    "type": "exec_command_end",
+                    "command": ["cat", str(fixture.path)],
+                    "exit_code": 0,
+                },
+            }
+        ),
+    )
+    fixture.file.write_text("\n".join(lines) + "\n")
     fixture.setup("shared")
     other = fixture.skills / "audit/SKILL.md"
     other.parent.mkdir()
@@ -182,17 +198,37 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             selector.select_option("off")
             click("Close")
             click("Skills")
+            page.locator("aside .result").filter(has_text="audit/SKILL.md").click()
+            click("Find related turns")
+            page.get_by_text("No related replies found").wait_for()
+            assert not page.locator("aside .result:visible").count()
+            click("Show all turns")
+            page.locator(".caption", has_text="Recent turns").wait_for()
+            click("Skills")
             page.locator("aside .result").filter(has_text="release/SKILL.md").click()
             click("Find related turns")
-            page.locator(".caption", has_text="Related turns").wait_for()
+            page.locator(".caption", has_text="Related turns · 1").wait_for()
+            assert "File read · L7" in page.locator("aside .result:visible").inner_text()
+            assert "spdx-json" in page.locator("aside .result:visible").inner_text()
+            assert "Context" in page.locator(".turn").first.inner_text()
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "related.png")
             fixture.path.write_text(fixture.path.read_text() + "\nUpdated instructions.\n" * 60)
-            click("Select")
+            page.locator(".turn.focused").get_by_text("Select", exact=True).click()
             click("Review skill")
             page.get_by_role("heading", name="release", exact=True).wait_for()
             assert "audit/SKILL.md" in page.locator("aside .result:visible").first.inner_text()
             assert "Updated instructions." in page.locator("main .paper > pre").inner_text()
             playwright.expect(page.get_by_text("Selected evidence · 1")).to_be_in_viewport()
-            page.get_by_text("Standing rule for this project").click()
+            question = page.get_by_text("Would clearer instructions have changed the response?")
+            playwright.expect(question).to_be_in_viewport(timeout=1000)
+            context = page.locator(".reviewContext").inner_text()
+            assert "You selected release" in context
+            assert "Build the Obo release SBOM with Trivy." in context
+            assert "File read at line 7" in page.locator(".cite").inner_text()
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "shared-review.png")
+            page.get_by_text("Check a standing rule for this project · diagnosis only").click()
             click("Preview request")
             dialog = page.get_by_role("dialog")
             assert "Diagnosis only" in dialog.inner_text()
@@ -200,6 +236,14 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             assert "Updated instructions." in dialog.inner_text()
             assert "API use" not in dialog.inner_text()
             click("Back")
+            click("Skip review")
+            page.get_by_text("0 selected", exact=True).wait_for()
+            assert not fixture.app.reviews() and not fixture.calls
+            click("Select")
+            click("Review skill")
+            page.get_by_text("What could have shaped this turn?").wait_for()
+            page.locator("aside .result").filter(has_text="release/SKILL.md").click()
+            assert "Use unknown" in page.locator(".cite").inner_text()
             click("Browse conversations")
             fixture.path.unlink()
             click("Review skill")

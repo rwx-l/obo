@@ -153,7 +153,15 @@ during the update. Obo does not clone, push or run scheduled updates.
    Choose one explicitly, inspect local changes and mark counterexamples.
    If you start in **Skills**, choose **Find related turns**, select the
    messages you want to include, then click **Review skill** to return to
-   that skill with your evidence in view.
+   that skill with your evidence in view. Check the skill's purpose and the
+   transcript evidence under each message. **Find related turns** shows the
+   first Codex reply in the session after each recorded file read or instruction
+   block for that source. Each result identifies the line that matched.
+   Nearby messages appear as context. A listing, a name mention or matching
+   words alone cannot qualify a reply. Use **Show all turns** to search the
+   full history, including sessions with no recorded reads. If the messages
+   concern a different skill, choose it in the sidebar. **Skip review** clears
+   the selection and returns to Conversations without saving or sending anything.
 3. Record a one-off exception locally, request a diagnosis for an uncertain
    case, or mark a standing rule. Shared skills permit diagnosis only.
    Preview the complete request. Go back to remove sensitive turns. Only

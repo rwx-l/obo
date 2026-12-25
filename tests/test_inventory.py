@@ -108,6 +108,51 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
             f.app.preview(f.refs, [], key, "standing")
 
 
+def test_related_turns_require_evidence_for_the_selected_file(local):
+    f = local
+    f.path.write_text(
+        "---\nname: kitted-python\n"
+        "description: The rules for writing Python code and tests that work.\n---\nPython rules.\n"
+    )
+    f.file.write_text(
+        f.file.read_text().replace(
+            "Build the release SBOM.", "Use kitted-writing-tests to reproduce that failure."
+        )
+    )
+    insert(f, 6, message(f"## Skills\n- kitted-python (file: {f.path})"))
+    insert(f, 8, message("<skill><name>kitted-python</name><path>/other/SKILL.md</path>x</skill>"))
+    f.setup()
+    assert f.app.search({"q": "writing tests that"})["items"]
+    assert not f.app.search({"related": {"id": f.key}})["items"]
+
+
+def test_related_replies_follow_verified_links_once_and_filter_before_paging(local):
+    f = local
+    link = Path.home() / ".agents/skills/linked"
+    link.symlink_to(f.path.parent)
+    read = entry(
+        "event_msg", type="exec_command_end", command=["cat", str(link / "SKILL.md")], exit_code=0
+    )
+    insert(f, 7, read + read)
+    reply = f.file.read_text().splitlines()[8] + "\n"
+    with f.file.open("a") as stream:
+        stream.write(reply + (read + reply) * 40)
+    for kind in ("project", "source", "skills"):
+        f.app.choose(kind, getattr(f, kind))
+    f.app.configure("project", CONNECTION, True)
+    query = {"related": {"id": f.app.catalog([])["skills"][0]["id"]}}
+    first = f.app.search(query)
+    assert first["more"] and len(first["items"]) == 40
+    last = f.app.search({**query, "offset": 40})
+    assert not last["more"]
+    (result,) = last["items"]
+    assert result["line"] == 9
+    assert result["signal"] == {"event": "File read", "line": 8, "via_alias": True}
+    assert not f.app.search({**query, "q": "trivy missing"})["items"]
+    link.unlink()
+    assert not f.app.search(query)["items"]
+
+
 def test_turn_cutoff_and_private_signals(local):
     f = local
     path = str(f.path)
@@ -128,6 +173,12 @@ def test_turn_cutoff_and_private_signals(local):
     assert [e["event"] for e in rows(f, f.refs[1])[path]["events"]] == ["Listed", "Skill block"]
     assert f.app.catalog([], request)["context"]["guidance"][0]["line"] == 6
     assert not f.app.search({"q": "PRIVATE"})["items"]
+    usage = f.app.skill(f.key, [request, f.refs[1]])["usage"]
+    assert usage[request] == [{"line": 6, "event": "Listed"}]
+    assert usage[f.refs[1]] == [*usage[request], {"line": 8, "event": "Skill block"}]
+    related = f.app.search({"related": {"id": f.key}})["items"]
+    assert [(t["ref"], t["signal"]) for t in related] == [(f.refs[1], usage[f.refs[1]][-1])]
+    assert not f.app.search({"related": {"id": f.key}, "role": "user"})["items"]
     preview = f.preview()
     data = json.loads(preview["data"]["messages"][1]["content"])
     assert data["evidence"][0]["source_signals"][-1] == {"line": 8, "event": "Skill block"}
@@ -174,6 +225,13 @@ def test_tool_success_and_rejected_reads(local):
     f.setup()
     assert "events" not in rows(f, f.refs[1])[str(f.path)]
     assert [e["event"] for e in rows(f)[str(f.path)]["events"]] == ["File read", "File read"]
+    usage = f.app.skill(f.key, f.refs)["usage"]
+    assert usage[f.refs[1]] == "Unknown"
+    assert usage[f.refs[0]] == [
+        {"line": 14, "event": "File read"},
+        {"line": 15, "event": "File read"},
+    ]
+    assert not f.app.search({"related": {"id": f.key}})["items"]
     assert b"SECRET-OUTPUT" not in (f.home / "private.sqlite").read_bytes()
 
 
@@ -316,4 +374,6 @@ def test_skill_tool_page_requires_matching_call(local):
     assert rows(f)[str(f.path)]["events"] == [
         {"path": str(f.path), "event": "File read", "line": 9}
     ]
+    (result,) = f.app.search({"related": {"id": f.key}})["items"]
+    assert result["signal"] == {"event": "File read", "line": 9}
     assert b"PRIVATE-PAGE" not in (f.home / "private.sqlite").read_bytes()
