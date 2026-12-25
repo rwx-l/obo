@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, folders, inventory, model, skills
+from . import codex, deployments, folders, inventory, links, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -59,7 +59,7 @@ class App:
             raise Problem("Obo is already open.") from exc
         self.db = sqlite3.connect(home / "private.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DB + inventory.SCHEMA)
+        self.db.executescript(DB + inventory.SCHEMA + links.SCHEMA)
         self.db.execute("PRAGMA secure_delete=ON")
         self.history = History(self.db)
         self.config = self.setting("active", {})
@@ -68,6 +68,7 @@ class App:
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
         )
+        self.link_plan: tuple[str, dict[str, str]] | None = None
         self.report = None
         self.sender = sender
         self.cancel = threading.Event()
@@ -225,6 +226,7 @@ class App:
                 "INSERT OR REPLACE INTO settings VALUES(?,?)",
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
+        self.link_plan = None
         self.config = cfg
         self.profiles = profiles
         self.draft = dict(cfg)
@@ -262,6 +264,37 @@ class App:
             else (selected[0] if selected else None)
         )
         return inventory.catalog(self.db, self.config, selected, turn, self.home)
+
+    def deployments(self):
+        require(self.config, "Choose a project first.")
+        result = deployments.matrix(self.db, self.profiles, self.home)
+        result["links"] = links.options(self.db, self.config, result["rows"])
+        return result
+
+    def _link_action(self, key, action, sha256):
+        result = deployments.matrix(self.db, {self.config["project"]: self.config}, self.home)
+        choices = links.options(self.db, self.config, result["rows"])
+        return links.prepare(self.config, self.home, choices, key, action, sha256)
+
+    def preview_link(self, key, action, sha256):
+        self.link_plan = None
+        choice = self._link_action(key, action, sha256)
+        token = secrets.token_hex(24)
+        self.link_plan = (token, choice)
+        return {**choice, "token": token}
+
+    def cancel_link(self):
+        self.link_plan = None
+
+    def apply_link(self, token):
+        pending, self.link_plan = self.link_plan, None
+        if pending is None or token != pending[0]:
+            raise Problem("Link preview expired. Check deployments again.")
+        plan = pending[1]
+        current = self._link_action(plan["key"], plan["action"], plan.get("sha256"))
+        require(current == plan, "The link changed after preview. Refresh deployments.")
+        links.apply(self.db, self.config, current)
+        self.discard()
 
     def source_item(self, key, focus):
         catalog = self.catalog([], focus)

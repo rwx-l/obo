@@ -208,3 +208,107 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             browser.close()
     finally:
         fixture.app.close()
+
+
+def deployment_projects(tmp_path, monkeypatch):
+    from .support import CONNECTION
+
+    monkeypatch.setenv("HOME", str(tmp_path / "account"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    user = Path.home() / ".agents/skills"
+    user.mkdir(parents=True)
+    f = Fixture(tmp_path)
+    for name in ("kitted-adr", "kitted-commits", "kitted-python", "kitted-tickets"):
+        path = f.skills / name / "SKILL.md"
+        path.parent.mkdir()
+        path.write_text(f.path.read_text().replace("name: release", "name: " + name))
+        if name in ("kitted-adr", "kitted-commits"):
+            (user / name).symlink_to(path.parent)
+    f.git("add", ".")
+    f.setup()
+    f.app.configure("project", CONNECTION, True)
+    for name in ("petai", "obo", "api"):
+        project = tmp_path / name
+        links = project / ".agents/skills"
+        links.mkdir(parents=True)
+        (links / "release").symlink_to(f.path.parent)
+        (links / "tickets").symlink_to(f.skills / "kitted-tickets")
+        if name != "api":
+            (links / "python").symlink_to(f.skills / "kitted-python")
+        f.app.choose("project", project)
+        f.app.choose("source", f.source)
+        f.app.choose("skills", f.skills)
+        f.app.configure("shared", CONNECTION, True)
+    f.app.switch(str(f.project))
+    return f
+
+
+@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
+def test_deployments_and_review_navigation(tmp_path, monkeypatch):
+    with playwright.sync_playwright() as pw:
+        # Resolve the browser from the runner's cache before isolating Obo's home.
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        f = deployment_projects(tmp_path, monkeypatch)
+        bridge = Bridge(f.app, lambda: None)
+        try:
+            page = browser.new_page(viewport={"width": 1240, "height": 800})
+            page.set_default_timeout(5000)
+            page.expose_function("invoke", bridge.invoke)
+            page.set_content(document())
+            page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                           dispatchEvent(new Event("pywebviewready"))}""")
+
+            def click(name):
+                page.get_by_role("button", name=name, exact=True).first.click()
+
+            page.locator(".turn").first.wait_for()
+            click("Select")
+            click("Deployments")
+            table = page.get_by_role("table", name="Skill installations")
+            table.get_by_text("release", exact=True).click()
+            page.get_by_text("This file is installed in 3 of 4 saved projects.").wait_for()
+            assert table.get_by_text("Personal", exact=True).count() == 8
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "deployments.png")
+            page.get_by_label("Filter deployments").fill("release")
+            assert table.locator("tbody tr").count() == 1
+            page.get_by_label("Deployment group").select_option("No installation")
+            click("Clear filters")
+            click("Open in Skills")
+            page.get_by_text("Selected evidence · 1").wait_for()
+            click("Check project impact")
+            page.locator(".deploymentDetail h2", has_text="release").wait_for()
+            page.set_viewport_size({"width": 940, "height": 660})
+            assert page.locator("nav").evaluate("el => el.scrollWidth <= el.clientWidth")
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "narrow.png")
+            f.path.write_text(f.path.read_text() + "\nNew local rule.")
+            click("Open in Skills")
+            page.get_by_role("alert").get_by_text("The skill changed.", exact=False).wait_for()
+            click("Dismiss")
+            click("Refresh")
+            page.get_by_text("Modified", exact=False).first.wait_for()
+            page.get_by_label("Active project").select_option(str(tmp_path / "api"))
+            table.get_by_text("kitted-python", exact=True).click()
+            click("Link to project…")
+            modal = page.get_by_role("dialog")
+            destination = tmp_path / "api/.agents/skills/kitted-python"
+            assert str(destination) in modal.inner_text()
+            click("Cancel")
+            assert not destination.is_symlink()
+            click("Link to project…")
+            click("Create link")
+            page.get_by_role("button", name="Remove project link…").wait_for()
+            assert destination.resolve() == f.skills / "kitted-python"
+            click("Remove project link…")
+            click("Remove link")
+            page.get_by_role("button", name="Link to project…").wait_for()
+            assert not destination.is_symlink() and (f.skills / "kitted-python").is_dir()
+            page.get_by_label("Active project").select_option(str(f.project))
+            table.get_by_text("release", exact=True).click()
+            click("Find related turns")
+            page.locator(".caption", has_text="Related turns").wait_for()
+            assert not f.calls
+        finally:
+            browser.close()
+            f.app.close()

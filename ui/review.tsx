@@ -24,6 +24,7 @@ import { Citation, Dialog, Diff, Fold } from "./common";
 import { Sources, Overview, Provenance } from "./inventory";
 
 type Shared = {
+  impact: (path: string) => void;
   entries: Entry[];
   inspect: (id: string) => Promise<void>;
   open: (ref: string) => void;
@@ -41,6 +42,7 @@ type SkillsProps = Shared &
   };
 export function Skills({
   config,
+  impact,
   skills,
   warnings,
   skill,
@@ -144,7 +146,7 @@ export function Skills({
               <button onClick={overview}>Overview</button>
             </header>
             <div className="scroll paper" key={key}>
-              <Provenance item={item} context={context} />
+              <Provenance item={item} context={context} impact={impact} />
               {item.missing ? (
                 <p>
                   This source is absent from the current inventory. Transcript
@@ -196,7 +198,7 @@ export function Skills({
               </div>
             </header>
             <div className="scroll paper" key={key}>
-              <Provenance item={item} context={context} />
+              <Provenance item={item} context={context} impact={impact} />
               <div className="row">
                 <b>Working copy</b>
                 <small>
@@ -385,6 +387,7 @@ type DetailProps = Shared & {
   restart: (r: string[]) => void;
 };
 export function Improvements({
+  impact,
   details,
   entries,
   inspect,
@@ -465,6 +468,12 @@ export function Improvements({
                   {r.target.skills}/{r.path}
                 </small>
               </div>
+              <button
+                className="link"
+                onClick={() => impact(r.target.skills + "/" + r.path)}
+              >
+                Check project impact
+              </button>
               <button
                 onClick={() => restart(details.evidence.map((t) => t.ref))}
               >

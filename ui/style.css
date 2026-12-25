@@ -774,3 +774,162 @@ details .actions {
 header .actions {
   flex: none;
 }
+
+.deployments {
+  flex: 1;
+}
+.deployments .actions input {
+  width: min(24vw, 300px);
+}
+.scanWarnings {
+  background: #fff6dc;
+  color: #7f490b;
+  padding: 0 24px;
+  max-height: 24vh;
+  overflow: auto;
+  flex: none;
+}
+.scanWarnings details {
+  border: none;
+}
+.coverage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.coverage table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.coverage th,
+.coverage td {
+  border-bottom: 1px solid var(--line);
+  background: white;
+  text-align: center;
+  min-width: 125px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.coverage th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 220px;
+  text-align: left;
+  border-right: 1px solid var(--line);
+}
+.coverage thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--soft);
+}
+.coverage thead th:first-child {
+  z-index: 2;
+  padding-left: 20px;
+}
+.coverage th small {
+  font-weight: 400;
+  font-size: 11.5px;
+}
+.coverage tbody th {
+  padding: 0;
+}
+.coverage tbody tr {
+  cursor: pointer;
+}
+.coverage th button {
+  display: block;
+  width: 100%;
+  padding: 14px 20px;
+  white-space: normal;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  scroll-margin-top: 90px;
+}
+.coverage .selected th {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.coverage tr.selected > *,
+.coverage tbody tr:hover > * {
+  background: #edf3ff;
+}
+.here {
+  color: var(--blue);
+}
+.placement {
+  display: inline-block;
+  color: #3157ac;
+  background: #e5edff;
+  font-weight: 550;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.placement.direct {
+  color: #07624e;
+  background: #daf4e9;
+}
+.deploymentDetail {
+  flex: 0 0 clamp(284px, 28vw, 400px);
+  padding: 22px;
+  background: #f8f9fc;
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.deploymentDetail h2 {
+  margin-top: 6px;
+}
+.deploymentDetail details {
+  margin-top: 12px;
+}
+.deploymentDetail code {
+  margin: 6px 0;
+}
+.deploymentDetail svg {
+  vertical-align: middle;
+}
+.deploymentActions {
+  display: grid;
+  gap: 8px;
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.deploymentActions small {
+  text-align: center;
+}
+.where {
+  margin-bottom: 14px;
+}
+@media (max-width: 1080px) {
+  nav button {
+    padding: 8px;
+  }
+  nav .project {
+    max-width: 18vw;
+  }
+}
+
+.manageLink {
+  width: 100%;
+  margin: 4px 0 14px;
+  color: var(--blue);
+}
+@media (max-width: 1080px) {
+  .coverage th,
+  .coverage td {
+    min-width: 112px;
+    padding: 10px 6px;
+  }
+  .coverage th:first-child {
+    min-width: 192px;
+  }
+  .coverage thead small {
+    font-size: 10px;
+  }
+  .coverage th button {
+    padding: 12px 14px;
+  }
+}

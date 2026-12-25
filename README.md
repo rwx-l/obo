@@ -1,8 +1,9 @@
 # Obo
 
-Search local Codex history, inspect the skills and instructions around a turn,
-and review a change to one tracked `SKILL.md`. Obo runs in its own desktop window. Your coding agent
-continues running independently when you close it.
+Obo manages local skill deployments and helps you improve skills using Codex
+history. Compare projects, inspect the evidence around a turn and review a
+change to one tracked `SKILL.md`. Obo runs in its own desktop window. Your
+coding agent continues running independently when you close it.
 
 ## Install on Linux
 
@@ -48,7 +49,56 @@ override with **Use default** or **Clear override**.
 Saved choices belong to each project and take priority on restart. If a
 saved project, history or review folder is unavailable, Settings flags it
 for repair. Missing optional read-only overrides are skipped until repaired
-or reset. Obo never creates a missing source directory.
+or reset. Folder detection never creates a missing source directory.
+
+## Manage skills across projects
+
+Save each project in Settings. Add a shared checkout such as
+`~/repos/agent-kit/skills` under **Additional skill folders** for each project
+that should see its library. This keeps the project's own review folder
+available for local edits. To diagnose a shared skill, choose its library as
+the review folder with **Shared · diagnosis only**.
+
+Open **Deployments** to compare saved projects, or **Check project impact**
+from Skills or Improvements to focus on one source. Refresh rescans the
+folders without switching projects, reindexing conversations or calling a model.
+
+| Matrix entry | What Obo found |
+| --- | --- |
+| Project | A skill under the project root's `.agents/skills` |
+| Directory or Worktree | A skill limited to an observed subdirectory or a registered worktree |
+| Personal, System or Admin | A skill found through this profile's optional personal discovery settings |
+| Library or Cache | A source available for inspection only, excluded from the installation count |
+| — or ? | No match in the scanned folders, or an incomplete scan. Check which profiles have personal discovery off |
+
+A row represents one resolved file. Several links to it share future edits.
+Independent copies stay separate even when their names and contents match.
+The filters identify projects with multiple sources of the same name,
+varying file hashes and working bytes that differ from Git HEAD. Versions
+describe `SKILL.md` alone. Scans cover known local folders, including nested
+directories observed during indexing. They cannot prove that Codex enabled
+or used a skill. See **Skill context** for evidence from a specific turn.
+
+### Link a shared skill to the active project
+
+1. Select a skill from an external Git library. Choose **Link to project…**.
+   Check the source folder, the file hash and the exact destination. Only
+   link a folder you trust, including its scripts. The link follows later
+   changes to the entire folder.
+2. **Create link** makes `.agents/skills/<name>` in the active project,
+   creating parent directories if needed. Obo checks the tracked source
+   again and refuses occupied destinations. Local links contain absolute
+   paths. Keep them out of commits, for example with a path-specific entry
+   in the checkout's `.git/info/exclude`.
+3. To undo, select **Remove project link…** and confirm. Obo checks the
+   link against its local creation record. Manually created, replaced or
+   Git-tracked links stay under your control. If a source disappears, check
+   **Managed links with unavailable sources**. Avoid concurrent edits to the
+   link while making changes.
+
+The source checkout, global installations, Git index and Git configuration
+stay unchanged. The private database keeps link records separately from
+reviews. Removing a project link leaves its source and other projects intact.
 
 ## First review
 
@@ -96,8 +146,8 @@ a source to inspect the current file and expand **Source and version**.
 For example, link individual skills from a personal checkout into
 `~/.agents/skills`. Obo combines aliases of the same file while keeping
 distinct files with the same name separate. A project link outside the
-approved folders needs its target registered separately. Obo does not install
-or activate skills. It cannot reconstruct custom Codex configuration,
+approved folders needs its target registered separately. Obo cannot
+reconstruct custom Codex configuration,
 unavailable remote installations or every historical plugin state.
 
 ### Reading the evidence

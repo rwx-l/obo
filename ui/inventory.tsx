@@ -252,8 +252,10 @@ export function Overview({
 export function Provenance({
   item: s,
   context,
+  impact,
 }: {
   item: Summary;
+  impact: (path: string) => void;
   context?: SessionContext | null;
 }) {
   const [judgement, set] = useState(s.assessment);
@@ -261,6 +263,11 @@ export function Provenance({
     <div className="provenance">
       <div className="row">
         <b>{s.scopes.join(" · ")}</b>
+        {s.kind === "Skill" && !s.missing && (
+          <button className="link" onClick={() => impact(s.absolute)}>
+            Check project impact
+          </button>
+        )}
         <span className="badge">
           {s.tracked ? "Review folder" : "Read only"}
         </span>
