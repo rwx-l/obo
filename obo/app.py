@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, deployments, folders, inventory, links, model, skills
+from . import codex, deployments, folders, inventory, libraries, links, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -59,7 +59,7 @@ class App:
             raise Problem("Obo is already open.") from exc
         self.db = sqlite3.connect(home / "private.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DB + inventory.SCHEMA + links.SCHEMA)
+        self.db.executescript(DB + inventory.SCHEMA + links.SCHEMA + libraries.SCHEMA)
         self.db.execute("PRAGMA secure_delete=ON")
         self.history = History(self.db)
         self.config = self.setting("active", {})
@@ -264,6 +264,16 @@ class App:
             else (selected[0] if selected else None)
         )
         return inventory.catalog(self.db, self.config, selected, turn, self.home)
+
+    def register_library(self, path):
+        # Only the native chooser supplies this path.
+        key = libraries.register(self.db, self.home, path)
+        self.cancel_link()
+        return key
+
+    def unregister_library(self, key):
+        libraries.unregister(self.db, key)
+        self.cancel_link()
 
     def deployments(self):
         require(self.config, "Choose a project first.")

@@ -60,10 +60,12 @@ def options(db, config, rows):
         name = row["name"]
         source = Path(row["absolute"]).parent
         if (
-            not cell
-            or row.get("unstable")
+            row.get("unstable")
             or name in occupied
-            or not (cell["review"] == "shared" or "Additional" in cell["scopes"])
+            or not (
+                row.get("library")
+                or (cell and (cell["review"] == "shared" or "Additional" in cell["scopes"]))
+            )
             or not row.get("repository")
             or source.is_relative_to(project)
             or project.is_relative_to(source)
