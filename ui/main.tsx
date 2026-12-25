@@ -300,6 +300,7 @@ function App() {
           project={project}
           origin={origin}
           locate={locate}
+          reload={deployments}
           browse={(id, sha) => browse(refs, "", id, sha)}
           related={async (q, id, sha) => {
             const next = id ? await call("skill", id) : undefined;

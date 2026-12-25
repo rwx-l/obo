@@ -197,12 +197,23 @@ export type Deployment = {
   unstable?: boolean;
   cells: Record<string, Placement>;
 };
+export type ProjectLink = {
+  key: string;
+  action: "install" | "remove";
+  source: string;
+  destination: string;
+  sha256?: string;
+};
 export type Matrix = {
+  links: ProjectLink[];
   projects: { path: string; personal: boolean; warnings: string[] }[];
   rows: Deployment[];
 };
 type Results = {
   deployments: Matrix;
+  preview_link: ProjectLink & { token: string };
+  apply_link: void;
+  cancel_link: void;
   info: Info;
   settings: Draft;
   choose: Draft | null;

@@ -333,6 +333,10 @@ export function Settings({
           </Fold>
         )}
         <Fold title={"Additional skill folders · " + (cfg.extra?.length || 0)}>
+          <small>
+            Add a shared Git library here to see its skills in Deployments. You
+            can preview a project link without changing the source files.
+          </small>
           {cfg.extra?.map((folder, i) => (
             <div className="row" key={folder}>
               <code>{folder}</code>

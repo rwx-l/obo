@@ -3,6 +3,8 @@ import {
   ArrowRight,
   FolderGit2,
   GitBranch,
+  Link2,
+  Unlink,
   Search,
   TriangleAlert,
 } from "lucide-react";
@@ -12,8 +14,9 @@ import {
   type Deployment,
   type Matrix,
   type Placement,
+  type ProjectLink,
 } from "./api";
-import { Fold } from "./common";
+import { Dialog, Fold } from "./common";
 
 function conflict(row: Deployment) {
   return Object.values(row.cells).some((c) => c.conflict);
@@ -39,6 +42,7 @@ type Props = {
   browse: (id: string, sha: string) => void;
   related: (q: string, id: string, sha: string) => void;
   settings: () => void;
+  reload: (path: string) => void;
 };
 
 export function Deployments(props: Props) {
@@ -69,13 +73,36 @@ function Coverage({
   locate,
   projects,
   rows,
+  links,
+  reload,
   browse,
   related,
   settings,
 }: Props & Matrix) {
+  const [plan, preview] = useState<ProjectLink & { token: string }>();
+  const [saving, lock] = useState(false);
+  async function check(link: ProjectLink) {
+    preview(
+      await call("preview_link", link.key, link.action, link.sha256 || ""),
+    );
+  }
+  async function cancel() {
+    await call("cancel_link");
+    preview(undefined);
+  }
+  async function confirm() {
+    if (!plan || saving) return;
+    lock(true);
+    try {
+      await call("apply_link", plan.token);
+      reload(plan.source + "/SKILL.md");
+    } finally {
+      lock(false);
+      preview(undefined);
+    }
+  }
   const [query, filter] = useState("");
   const [group, pick] = useState("All skills");
-  const active = useRef<HTMLButtonElement>(null);
   const groups: Record<string, (r: Deployment) => boolean> = {
     "All skills": () => true,
     "Multiple projects": (r) => r.coverage > 1,
@@ -99,16 +126,16 @@ function Coverage({
         .includes(query.trim().toLowerCase()),
   );
   const row = visible.find((r) => r.absolute === origin) || visible[0];
-  useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [row?.key]);
-  const current = row?.cells[project];
+  const link = links.find((l) => l.key === row?.key);
+  const missing = links.filter(
+    (l) => l.action === "remove" && !rows.some((r) => r.key === l.key),
+  );
   const unavailable = origin && !rows.some((r) => r.absolute === origin);
   const partial = projects.filter((p) => p.warnings.length);
   const label = (path: string) =>
     projects.filter((p) => short(p.path) === short(path)).length > 1
       ? path
-      : short(path);
+      : short(path) || path;
   const columns = [...projects].sort(
     (a, b) => Number(b.path === project) - Number(a.path === project),
   );
@@ -165,6 +192,22 @@ function Coverage({
           </Fold>
         </div>
       )}
+      {missing.length > 0 && (
+        <div className="scanWarnings">
+          <Fold
+            title={"Managed links with unavailable sources · " + missing.length}
+          >
+            {missing.map((link) => (
+              <div key={link.destination} className="row">
+                <code>{link.destination}</code>
+                <button onClick={() => check(link)}>
+                  Remove project link…
+                </button>
+              </div>
+            ))}
+          </Fold>
+        </div>
+      )}
       {unavailable && (
         <div className="notice">
           The previously selected source is no longer in this scan.
@@ -173,98 +216,14 @@ function Coverage({
       <div className="coverage">
         <div className="scroll">
           {row ? (
-            <table aria-label="Skill installations">
-              <thead>
-                <tr>
-                  <th scope="col">Skill / source</th>
-                  {columns.map((p) => (
-                    <th key={p.path} scope="col" title={p.path}>
-                      <span className={p.path === project ? "here" : ""}>
-                        {label(p.path)}
-                      </span>
-                      <small>
-                        {p.warnings.length
-                          ? "Partial scan"
-                          : p.personal
-                            ? "Personal included"
-                            : "Personal off"}
-                      </small>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((r) => (
-                  <tr
-                    key={r.key}
-                    className={r === row ? "selected" : ""}
-                    onClick={() => locate(r.absolute)}
-                  >
-                    <th scope="row">
-                      <button
-                        ref={r === row ? active : undefined}
-                        aria-pressed={r === row}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          locate(r.absolute);
-                        }}
-                        title={r.absolute}
-                      >
-                        <b>
-                          {r.name}
-                          {(r.versions > 1 || conflict(r) || r.unstable) && (
-                            <TriangleAlert className="caution" />
-                          )}
-                        </b>
-                        <small>
-                          {owner(r)} · {r.sha256.slice(0, 8)}
-                          {r.change === "Modified" && " · Modified"}
-                        </small>
-                      </button>
-                    </th>
-                    {columns.map((p) => {
-                      const c = r.cells[p.path];
-                      return (
-                        <td
-                          key={p.path}
-                          title={
-                            c
-                              ? [...c.scopes, ...c.aliases].join("\n")
-                              : p.warnings.length
-                                ? "Incomplete scan"
-                                : "Not found in scanned folders"
-                          }
-                        >
-                          {c ? (
-                            <>
-                              <span
-                                className={
-                                  c.installed
-                                    ? "placement " +
-                                      (c.scopes.includes("Project")
-                                        ? "direct"
-                                        : "")
-                                    : "muted"
-                                }
-                              >
-                                {scope(c)}
-                              </span>
-                              {c.conflict && (
-                                <small className="caution">Same name</small>
-                              )}
-                            </>
-                          ) : p.warnings.length ? (
-                            "?"
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Grid
+              visible={visible}
+              row={row}
+              project={project}
+              columns={columns}
+              label={label}
+              locate={locate}
+            />
           ) : (
             <div className="empty pad">
               <Search />
@@ -290,105 +249,309 @@ function Coverage({
           )}
         </div>
         {row && (
-          <section className="scroll deploymentDetail" key={row.key}>
-            <div className="eyebrow">Project impact</div>
-            <h2>{row.name}</h2>
-            <p>
-              {row.coverage
-                ? "This file is installed in " +
-                  row.coverage +
-                  " of " +
-                  projects.length +
-                  " saved projects."
-                : "No installation found in the scanned folders."}
-            </p>
-            {row.unstable && (
-              <p className="notice">
-                The source changed during this scan. Refresh to check it again.
-              </p>
-            )}
-            {conflict(row) && (
-              <p className="notice">
-                Another file has this name in the same project. Check its
-                location before editing.
-              </p>
-            )}
-            {row.versions > 1 && (
-              <p className="caution">
-                {row.versions} different versions share this name. Separate
-                copies change independently.
-              </p>
-            )}
-            <b>
-              <FolderGit2 />
-              {owner(row)}
-            </b>
-            <code>{row.absolute}</code>
-            {row.repository && (
-              <small>
-                <GitBranch /> {row.commit?.slice(0, 10) || "Unknown HEAD"} ·{" "}
-                {row.change || "Change unknown"}
-              </small>
-            )}
-            <Fold title="Source and version">
-              {row.repository && <code>Repository · {row.repository}</code>}
-              {row.commit && <code>HEAD · {row.commit}</code>}
-              <code>File SHA-256 · {row.sha256}</code>
-            </Fold>
-            {current && !row.unstable && (
-              <div className="deploymentActions">
-                {current.review && (
-                  <button
-                    className="primary"
-                    onClick={() => browse(current.id, row.sha256)}
-                  >
-                    Open in Skills <ArrowRight />
-                  </button>
-                )}
-                <button
-                  onClick={() =>
-                    related(
-                      row.name,
-                      current.review ? current.id : "",
-                      row.sha256,
-                    )
-                  }
-                >
-                  <Search />
-                  Find related turns
-                </button>
-                <small>
-                  {label(project)} ·{" "}
-                  {current.review === "shared"
-                    ? "Diagnosis only"
-                    : current.review
-                      ? "Project review"
-                      : "Read only"}
-                </small>
-              </div>
-            )}
-            <h3>Locations</h3>
-            {columns.map((p) => {
-              const c = row.cells[p.path];
-              return (
-                c && (
-                  <div key={p.path} className="where">
-                    <b title={p.path}>{label(p.path)}</b>
-                    <small>{c.scopes.join(" · ")}</small>
-                    {c.aliases.map((a) => (
-                      <code key={a}>{a}</code>
-                    ))}
-                  </div>
-                )
-              );
-            })}
-          </section>
+          <Impact
+            key={row.key}
+            row={row}
+            columns={columns}
+            project={project}
+            label={label}
+            browse={browse}
+            related={related}
+            settings={settings}
+            link={link}
+            check={check}
+          />
         )}
       </div>
       <footer>
         Personal skills are inherited. Library and cache entries alone do not
         count as installations. A scan cannot confirm use in a conversation.
       </footer>
+      {plan && (
+        <Dialog
+          title={
+            plan.action === "install"
+              ? "Link skill to " + short(project) + "?"
+              : "Remove this project link?"
+          }
+          close={saving ? undefined : cancel}
+        >
+          <div className="scroll pad">
+            <p>
+              {plan.action === "install"
+                ? "This creates a local directory link. The project will see changes to the entire skill folder, including scripts. Review the source before linking."
+                : "This removes only the link Obo created. The source folder and any other installations stay in place."}
+            </p>
+            <b>Skill folder</b>
+            <code>{plan.source}</code>
+            {plan.sha256 && <code>SKILL.md SHA-256 · {plan.sha256}</code>}
+            <h3>Project link</h3>
+            <code>{plan.destination}</code>
+            {plan.action === "install" && (
+              <p className="notice">
+                The link contains an absolute path. Keep it out of commits. Obo
+                leaves Git settings and the index unchanged.
+              </p>
+            )}
+          </div>
+          <footer>
+            <button disabled={saving} onClick={cancel}>
+              Cancel
+            </button>
+            <button
+              disabled={saving}
+              className={plan.action === "install" ? "primary" : "danger"}
+              onClick={confirm}
+            >
+              {plan.action === "install" ? "Create link" : "Remove link"}
+            </button>
+          </footer>
+        </Dialog>
+      )}
     </main>
+  );
+}
+
+type ImpactProps = Pick<
+  Props,
+  "project" | "browse" | "related" | "settings"
+> & {
+  row: Deployment;
+  columns: Matrix["projects"];
+  label: (path: string) => string;
+  link?: ProjectLink;
+  check: (link: ProjectLink) => void;
+};
+
+function Impact({
+  row,
+  columns,
+  project,
+  label,
+  browse,
+  related,
+  settings,
+  link,
+  check,
+}: ImpactProps) {
+  const current = row.cells[project];
+  return (
+    <section className="scroll deploymentDetail">
+      <div className="eyebrow">Project impact</div>
+      <h2>{row.name}</h2>
+      <p>
+        {row.coverage
+          ? "This file is installed in " +
+            row.coverage +
+            " of " +
+            columns.length +
+            (columns.length === 1 ? " saved project." : " saved projects.")
+          : "No installation found in the scanned folders."}
+      </p>
+      {row.unstable && (
+        <p className="notice">
+          The source changed during this scan. Refresh to check it again.
+        </p>
+      )}
+      {conflict(row) && (
+        <p className="notice">
+          Another file has this name in the same project. Check its location
+          before editing.
+        </p>
+      )}
+      {row.versions > 1 && (
+        <p className="caution">
+          {row.versions} different versions share this name. Separate copies
+          change independently.
+        </p>
+      )}
+      <b>
+        <FolderGit2 />
+        {owner(row)}
+      </b>
+      <code>{row.absolute}</code>
+      {row.repository && (
+        <small>
+          <GitBranch /> {row.commit?.slice(0, 10) || "Unknown HEAD"} ·{" "}
+          {row.change || "Change unknown"}
+        </small>
+      )}
+      <Fold title="Source and version">
+        {row.repository && <code>Repository · {row.repository}</code>}
+        {row.commit && <code>HEAD · {row.commit}</code>}
+        <code>File SHA-256 · {row.sha256}</code>
+      </Fold>
+      {link && (
+        <button className="manageLink" onClick={() => check(link)}>
+          {link.action === "install" ? (
+            <>
+              <Link2 />
+              Link to project…
+            </>
+          ) : (
+            <>
+              <Unlink />
+              Remove project link…
+            </>
+          )}
+        </button>
+      )}
+      {current && !row.unstable && (
+        <div className="deploymentActions">
+          {current.review && (
+            <button
+              className="primary"
+              onClick={() => browse(current.id, row.sha256)}
+            >
+              Open in Skills <ArrowRight />
+            </button>
+          )}
+          <button
+            onClick={() =>
+              related(row.name, current.review ? current.id : "", row.sha256)
+            }
+          >
+            <Search />
+            Find related turns
+          </button>
+          <small>
+            {label(project)} ·{" "}
+            {current.review === "shared"
+              ? "Diagnosis only"
+              : current.review
+                ? "Project review"
+                : "Read only"}
+          </small>
+        </div>
+      )}
+      {!current && !link && (
+        <div className="deploymentActions">
+          <small>
+            To use this skill in {label(project)}, add its Git library under
+            Additional skill folders.
+          </small>
+          <button onClick={settings}>Project settings</button>
+        </div>
+      )}
+      <h3>Locations</h3>
+      {columns.map((p) => {
+        const c = row.cells[p.path];
+        return (
+          c && (
+            <div key={p.path} className="where">
+              <b title={p.path}>{label(p.path)}</b>
+              <small>{c.scopes.join(" · ")}</small>
+              {c.aliases.map((a) => (
+                <code key={a}>{a}</code>
+              ))}
+            </div>
+          )
+        );
+      })}
+    </section>
+  );
+}
+
+type GridProps = Pick<ImpactProps, "row" | "project" | "columns" | "label"> & {
+  locate: Props["locate"];
+  visible: Deployment[];
+};
+function Grid({ visible, row, project, columns, label, locate }: GridProps) {
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [row?.key]);
+
+  return (
+    <table aria-label="Skill installations">
+      <thead>
+        <tr>
+          <th scope="col">Skill / source</th>
+          {columns.map((p) => (
+            <th key={p.path} scope="col" title={p.path}>
+              <span className={p.path === project ? "here" : ""}>
+                {label(p.path)}
+              </span>
+              <small>
+                {p.warnings.length
+                  ? "Partial scan"
+                  : p.personal
+                    ? "Personal included"
+                    : "Personal off"}
+              </small>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {visible.map((r) => (
+          <tr
+            key={r.key}
+            className={r === row ? "selected" : ""}
+            onClick={() => locate(r.absolute)}
+          >
+            <th scope="row">
+              <button
+                ref={r === row ? active : undefined}
+                aria-pressed={r === row}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  locate(r.absolute);
+                }}
+                title={r.absolute}
+              >
+                <b>
+                  {r.name}
+                  {(r.versions > 1 || conflict(r) || r.unstable) && (
+                    <TriangleAlert className="caution" />
+                  )}
+                </b>
+                <small>
+                  {owner(r)} · {r.sha256.slice(0, 8)}
+                  {r.change === "Modified" && " · Modified"}
+                </small>
+              </button>
+            </th>
+            {columns.map((p) => {
+              const c = r.cells[p.path];
+              return (
+                <td
+                  key={p.path}
+                  title={
+                    c
+                      ? [...c.scopes, ...c.aliases].join("\n")
+                      : p.warnings.length
+                        ? "Incomplete scan"
+                        : "Not found in scanned folders"
+                  }
+                >
+                  {c ? (
+                    <>
+                      <span
+                        className={
+                          c.installed
+                            ? "placement " +
+                              (c.scopes.includes("Project") ? "direct" : "")
+                            : "muted"
+                        }
+                      >
+                        {scope(c)}
+                      </span>
+                      {c.conflict && (
+                        <small className="caution">Same name</small>
+                      )}
+                    </>
+                  ) : p.warnings.length ? (
+                    "?"
+                  ) : (
+                    "—"
+                  )}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

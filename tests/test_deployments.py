@@ -127,3 +127,109 @@ def test_observed_directories_and_registered_worktrees(local, tmp_path):
     f.app.configure("project", CONNECTION)
     cells = [row["cells"][str(f.project)] for row in f.app.deployments()["rows"]]
     assert sorted(c["scopes"] for c in cells) == [["Directory"], ["Review folder"], ["Worktree"]]
+
+
+def preview(f, action="install"):
+    view = f.app.deployments()
+    link = next(link for link in view["links"] if link["action"] == action)
+    return f.app.preview_link(link["key"], action, link.get("sha256"))["token"]
+
+
+def test_preview_approval_restart_and_remove_even_if_source_missing(local):
+    from obo.app import App
+    from obo.common import Problem
+
+    f = local
+    project = consumer(f, "second")
+    folder = project / ".agents/skills"
+    folder.rmdir()
+    folder.parent.rmdir()
+    ref = f.git("status", "--porcelain")
+    token = preview(f)
+    assert not folder.exists()
+    f.app.cancel_link()
+    with pytest.raises(Problem, match="expired"):
+        f.app.apply_link(token)
+    f.app.apply_link(preview(f))
+    link = folder / "release"
+    assert link.is_symlink() and link.resolve() == f.path.parent
+    assert f.app.deployments()["rows"][0]["coverage"] == 1
+    assert f.git("status", "--porcelain") == ref
+    assert f.app.config["scope"] == "shared" and not f.calls
+    f.app.close()
+    f.app = App(f.home)
+    f.path.rename(f.path.with_suffix(".bak"))
+    token = preview(f, "remove")
+    assert link.is_symlink()
+    f.app.apply_link(token)
+    assert not link.is_symlink() and f.path.with_suffix(".bak").is_file()
+    with pytest.raises(Problem, match="expired"):
+        f.app.apply_link(token)
+
+
+def test_link_rejects_replacements_stale_preview_and_changed_project(local):
+    from obo.common import Problem
+
+    f = local
+    project = consumer(f, "second")
+    destination = project / ".agents/skills/release"
+    token = preview(f)
+    f.path.write_bytes(f.path.read_bytes() + b"\nChanged")
+    with pytest.raises(Problem, match="unchanged"):
+        f.app.apply_link(token)
+    assert not destination.exists()
+    token = preview(f)
+    f.app.switch(str(f.project))
+    with pytest.raises(Problem, match="expired"):
+        f.app.apply_link(token)
+    f.app.switch(str(project))
+    token = preview(f)
+    destination.write_text("mine")
+    with pytest.raises(Problem):
+        f.app.apply_link(token)
+    assert destination.read_text() == "mine"
+    destination.unlink()
+    f.app.apply_link(preview(f))
+    token = preview(f, "remove")
+    destination.unlink()
+    destination.symlink_to(f.path.parent)
+    with pytest.raises(Problem):
+        f.app.apply_link(token)
+    assert destination.is_symlink() and not f.app.deployments()["links"]
+
+
+def test_link_rejects_forged_source_and_symlinked_destination_parent(local, tmp_path):
+    f = local
+    project = consumer(f, "other")
+    bridge = Bridge(f.app, lambda: None)
+    assert "error" in bridge.invoke("preview_link", [str(f.path), "install", ""])
+    assert "error" in bridge.invoke("apply_link", ["invented"])
+    token = preview(f)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (project / ".agents").rename(project / "backup")
+    (project / ".agents").symlink_to(outside)
+    assert "error" in bridge.invoke("apply_link", [token])
+    assert not list(outside.iterdir())
+
+
+def test_additional_library_requires_tracked_origin_and_no_name_clash(local):
+    from obo.common import Problem
+
+    f = local
+    project = consumer(f, "other")
+    f.app.remove_folder("skills", 0)
+    f.app.choose("extra", f.skills)
+    f.app.configure("", CONNECTION)
+    token = preview(f)
+    clash = project / ".agents/skills/personal/SKILL.md"
+    clash.parent.mkdir()
+    clash.write_bytes(f.path.read_bytes())
+    with pytest.raises(Problem):
+        f.app.apply_link(token)
+    assert not f.app.deployments()["links"]
+    clash.unlink()
+    f.git("rm", "--cached", "-q", "skills/release/SKILL.md")
+    with pytest.raises(Problem, match="Git-tracked"):
+        preview(f)
+    assert not (project / ".agents/skills/release").exists()

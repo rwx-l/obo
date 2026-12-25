@@ -911,3 +911,25 @@ header .actions {
     max-width: 18vw;
   }
 }
+
+.manageLink {
+  width: 100%;
+  margin: 4px 0 14px;
+  color: var(--blue);
+}
+@media (max-width: 1080px) {
+  .coverage th,
+  .coverage td {
+    min-width: 112px;
+    padding: 10px 6px;
+  }
+  .coverage th:first-child {
+    min-width: 192px;
+  }
+  .coverage thead small {
+    font-size: 10px;
+  }
+  .coverage th button {
+    padding: 12px 14px;
+  }
+}
