@@ -150,10 +150,14 @@ class App:
             kind in ("project", "skills", "source", "worktree", "extra", *folders.personal_roots()),
             "Unknown folder type.",
         )
+        if kind == "extra":
+            paths = path if isinstance(path, list) else [path]
+            selected = {str(folders.validate(p, self.home)) for p in paths}
+            self.draft["extra"] = sorted(selected.union(self.draft.get("extra", [])))
+            return self.draft_view()
         resolved = folders.validate(path, self.home)
-        if kind in ("worktree", "extra"):
-            key = "worktrees" if kind == "worktree" else "extra"
-            self.draft[key] = sorted({*self.draft.get(key, []), str(resolved)})
+        if kind == "worktree":
+            self.draft["worktrees"] = sorted({*self.draft.get("worktrees", []), str(resolved)})
         elif kind in folders.personal_roots():
             self.draft["roots"] = {**self.draft.get("roots", {}), kind: str(resolved)}
         elif kind == "project":
@@ -360,6 +364,9 @@ class App:
             else (selected[0] if selected else None)
         )
         return inventory.catalog(self.db, self.config, selected, turn, self.home)
+
+    def library_folders(self):
+        return [row[0] for row in self.db.execute("SELECT folder FROM libraries ORDER BY folder")]
 
     def register_library(self, path):
         # Only the native chooser supplies this path.

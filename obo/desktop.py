@@ -30,6 +30,7 @@ ACTIONS = frozenset(
         "evidence",
         "catalog",
         "deployments",
+        "library_folders",
         "unregister_library",
         "library_text",
         "check_update",
@@ -79,8 +80,14 @@ class Bridge:
                     result = self._app.register_library(Path(folder)) if folder else None
                 elif action == "choose":
                     require(len(args) == 1, "Choose a folder using the native dialog.")
-                    folder = self._pick()
-                    result = self._app.choose(args[0], Path(folder)) if folder else None
+                    if args[0] == "extra":
+                        paths = self._pick(multiple=True)
+                        result = (
+                            self._app.choose("extra", list(map(Path, paths))) if paths else None
+                        )
+                    else:
+                        folder = self._pick()
+                        result = self._app.choose(args[0], Path(folder)) if folder else None
                 else:
                     require(action in ACTIONS, "Unknown action.")
                     result = getattr(self._app, action)(*args)
@@ -136,10 +143,12 @@ def guard_navigation(window, html):
 
 
 def launch(app, on_ready=None):
-    def select():
+    def select(*, multiple=False):
         if window is None:
             raise Problem("Window unavailable.")
-        paths = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
+        paths = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=multiple)
+        if multiple:
+            return paths
         return paths[0] if paths is not None and len(paths) else None
 
     bridge = Bridge(app, select)

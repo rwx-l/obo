@@ -205,6 +205,10 @@ function Coverage({
       {managing && (
         <Libraries
           libraries={libraries}
+          settings={() => {
+            manage(false);
+            settings();
+          }}
           close={() => manage(false)}
           refresh={async () => {
             await refresh();

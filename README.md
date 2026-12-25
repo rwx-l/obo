@@ -46,6 +46,12 @@ to change the paths for global instructions, personal skills, Codex skills,
 system skills, admin skills and the plugin cache individually. Reset an
 override with **Use default** or **Clear override**.
 
+In **Settings → Skill directories**, choose **Add skill directories** to
+select one or more folders for this project. Select a folder containing
+`SKILL.md` or a collection of skill folders. Use **Remove** to drop an entry,
+then **Save and index** to update the project. Obo reads these sources
+without editing them. Removing a directory from Settings leaves it on disk.
+
 Saved choices belong to each project and take priority on restart. If a
 saved project, history or review folder is unavailable, Settings flags it
 for repair. Missing optional read-only overrides are skipped until repaired
@@ -55,13 +61,16 @@ or reset. Folder detection never creates a missing source directory.
 
 ### Register a Git library once
 
-1. Save your first project in Settings. In **Deployments → Git libraries**,
+1. In **Settings → Skill directories → All projects**,
    choose **Register checkout** and select an existing, trusted checkout
    such as `~/repos/agent-kit`. Obo checks `skills/` and then `.agents/skills/`
    for tracked skills before falling back to the checkout root. You can also
    choose the exact skills folder. Register each worktree separately.
-2. Click **Show skills** to filter the table to this library. Select a skill
-   and choose **Read instructions** to inspect its current `SKILL.md`. Obo
+   Registration takes effect immediately, even if you close Settings without
+   saving the project.
+2. In **Deployments → Git libraries**, click **Show skills** to filter the
+   table to this library. Select a skill and choose **Read instructions**
+   to inspect its current `SKILL.md`. Obo
    lists readable, Git-tracked skills for all current and future projects.
    Registration alone leaves every project unchanged and supplies no evidence
    that an agent saw a skill.
@@ -69,8 +78,7 @@ or reset. Folder detection never creates a missing source directory.
    different set from the same checkout. Closing Obo has no effect on the
    links. Keep the checkout at the same path.
 
-Use **Additional skill folders** in Settings for sources specific to one
-project. Keep the review folder pointed at your project's own skills for
+Keep the review folder pointed at your project's own skills for
 local edits. To diagnose a shared skill, choose its folder as the review
 folder with **Shared · diagnosis only**.
 

@@ -270,6 +270,7 @@ type Results = {
   preview_discovery: Preview;
   analyse_discovery: Diagnosis;
   deployments: Matrix;
+  library_folders: string[];
   register_library: string | null;
   unregister_library: void;
   check_update: Update;

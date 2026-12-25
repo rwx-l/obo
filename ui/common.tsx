@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowUpRight, ChevronRight, FolderOpen, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  FolderGit2,
+  FolderOpen,
+  X,
+} from "lucide-react";
 import {
   call,
   type Turn,
@@ -132,12 +138,14 @@ export function Settings({
   close,
   activate,
   deleted,
+  libraryAdded,
 }: {
   info: Info;
   draft: Draft;
   close: () => void;
   activate: (i: Info) => void;
   deleted: () => void;
+  libraryAdded: () => void;
 }) {
   const [cfg, set] = useState(draft);
   const [personal, setPersonal] = useState(
@@ -165,6 +173,22 @@ export function Settings({
     };
   }, [mode, attempt]);
   const [erase, confirm] = useState("");
+  const [libraries, setLibraries] = useState<string[]>([]);
+  const [registering, setRegistering] = useState(false);
+  useEffect(() => {
+    call("library_folders").then(setLibraries);
+  }, []);
+  async function register() {
+    setRegistering(true);
+    try {
+      if (await call("register_library")) {
+        setLibraries(await call("library_folders"));
+        libraryAdded();
+      }
+    } finally {
+      setRegistering(false);
+    }
+  }
   const first = !info.config.project;
   async function pick(k: string) {
     const next = await call("choose", k);
@@ -276,7 +300,61 @@ export function Settings({
             <option value="shared">Shared · diagnosis only</option>
           </select>
         </div>
-        <h3>Read-only sources</h3>
+        <h3>Skill directories</h3>
+        <section className="skillDirectories">
+          <div className="row">
+            <div>
+              <b>This project</b>
+              <small>
+                Add one or more folders. Obo reads their skills when you save
+                and leaves the files unchanged.
+              </small>
+            </div>
+            <button
+              data-picker="extra"
+              disabled={!cfg.project}
+              onClick={() => pick("extra")}
+            >
+              <FolderOpen />
+              Add skill directories
+            </button>
+          </div>
+          {cfg.extra?.map((folder, i) => (
+            <div className="row directory" key={folder}>
+              <code>{folder}</code>
+              <button
+                className="link"
+                aria-label={"Remove " + folder}
+                onClick={async () =>
+                  set(await call("remove_folder", "extra", i))
+                }
+              >
+                <X />
+                Remove
+              </button>
+            </div>
+          ))}
+          <div className="row sharedDirectories">
+            <div>
+              <b>All projects · Git libraries</b>
+              <small>
+                Registration takes effect immediately. Choose a trusted Git
+                checkout or its skills folder.
+              </small>
+            </div>
+            <button disabled={registering} onClick={register}>
+              <FolderGit2 />
+              Register checkout
+            </button>
+          </div>
+          {libraries.map((folder) => (
+            <div key={folder} className="row directory">
+              <code>{folder}</code>
+              <span className="badge">Registered</span>
+            </div>
+          ))}
+        </section>
+        <h3>Personal and system sources</h3>
         <label className="radio">
           <input
             type="checkbox"
@@ -332,28 +410,6 @@ export function Settings({
             })}
           </Fold>
         )}
-        <Fold title={"Additional skill folders · " + (cfg.extra?.length || 0)}>
-          <small>
-            These folders apply only to this project. To share a checkout across
-            projects, use Git libraries in Deployments.
-          </small>
-          {cfg.extra?.map((folder, i) => (
-            <div className="row" key={folder}>
-              <code>{folder}</code>
-              <button
-                onClick={async () =>
-                  set(await call("remove_folder", "extra", i))
-                }
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          <button disabled={!cfg.project} onClick={() => pick("extra")}>
-            <FolderOpen />
-            Add folder
-          </button>
-        </Fold>
         <Fold title="Additional Git worktrees">
           {cfg.worktrees?.map((w) => (
             <code key={w}>{w}</code>

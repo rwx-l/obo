@@ -1119,3 +1119,28 @@ header .actions {
     margin-right: 6px;
   }
 }
+.skillDirectories {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 14px;
+}
+.skillDirectories button {
+  flex-shrink: 0;
+}
+.skillDirectories .row {
+  gap: 16px;
+  margin: 12px 0;
+}
+.skillDirectories .directory {
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.skillDirectories .sharedDirectories {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 0;
+}
+.skillDirectories .badge {
+  flex-shrink: 0;
+}

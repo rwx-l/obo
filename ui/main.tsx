@@ -384,6 +384,9 @@ function App() {
         <Settings
           info={info}
           draft={settings}
+          libraryAdded={() => {
+            if (tab === "Deployments") deployments(origin);
+          }}
           close={() => configure(undefined)}
           activate={activate}
           deleted={() => {

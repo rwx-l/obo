@@ -15,6 +15,7 @@ type Props = {
   refresh: () => Promise<void>;
   show: (id: string) => void;
   close: () => void;
+  settings: () => void;
 };
 
 const fileStatus: Record<string, string> = {
@@ -91,7 +92,13 @@ function UpdatePreview({ plan }: { plan: Update }) {
   );
 }
 
-export function Libraries({ libraries, refresh, show, close }: Props) {
+export function Libraries({
+  libraries,
+  refresh,
+  show,
+  close,
+  settings,
+}: Props) {
   const [busy, setBusy] = useState("");
   const [error, warn] = useState("");
   const [note, notify] = useState("");
@@ -109,14 +116,6 @@ export function Libraries({ libraries, refresh, show, close }: Props) {
     } finally {
       setBusy("");
     }
-  }
-  function register() {
-    run("Choosing a checkout…", async () => {
-      const id = await call("register_library");
-      if (!id) return;
-      await refresh();
-      notify("Library registered. Use Show skills to choose what to link.");
-    });
   }
   function check(lib: Library) {
     run("Fetching " + lib.upstream + "…", async () => {
@@ -186,9 +185,8 @@ export function Libraries({ libraries, refresh, show, close }: Props) {
         ) : (
           <>
             <p>
-              Register a trusted Git checkout once for all projects. Choose the
-              repository or its skills folder. You decide which skills to link
-              in each project.
+              Add shared Git libraries in Settings under Skill directories. Use
+              Show skills to choose what to link in each project.
             </p>
             {libraries.map((lib) => (
               <article key={lib.id} className="library">
@@ -274,9 +272,9 @@ export function Libraries({ libraries, refresh, show, close }: Props) {
         ) : null}
         <span role="status">{busy || note}</span>
         {!selected ? (
-          <button className="primary" disabled={!!busy} onClick={register}>
+          <button className="primary" disabled={!!busy} onClick={settings}>
             <FolderPlus />
-            Register checkout
+            Add in Settings
           </button>
         ) : !plan ? (
           <button disabled={!!busy} className="danger" onClick={confirm}>

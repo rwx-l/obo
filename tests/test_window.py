@@ -40,7 +40,15 @@ def test_window(tmp_path, monkeypatch):
     (tmp_path / "codex").mkdir()
     (tmp_path / "codex/sessions").symlink_to(fixture.source)
     choices = iter([alternate, fixture.path.parent])
-    bridge = Bridge(fixture.app, lambda: str(next(choices)))
+    extras = [tmp_path / "team", tmp_path / "tools"]
+    for folder in extras:
+        folder.mkdir()
+        (folder / "SKILL.md").write_bytes(fixture.path.read_bytes())
+
+    def pick(*, multiple=False):
+        return list(map(str, extras)) if multiple else str(next(choices))
+
+    bridge = Bridge(fixture.app, pick)
     errors = []
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
@@ -79,6 +87,11 @@ def test_window(tmp_path, monkeypatch):
             page.get_by_text("No review folder selected").wait_for()
             page.locator(".path").nth(2).get_by_text("Use default").click()
             page.get_by_text(str(fixture.skills), exact=True).wait_for()
+            page.get_by_role("heading", name="Skill directories", exact=True).wait_for()
+            click("Add skill directories")
+            for folder in extras:
+                page.get_by_text(str(folder), exact=True).wait_for()
+            screenshot("skill-directories")
             page.get_by_label("Model connection").select_option("api")
             page.get_by_label("Chat Completions URL").fill(
                 "http://127.0.0.1:9981/v1/chat/completions"
@@ -86,6 +99,9 @@ def test_window(tmp_path, monkeypatch):
             page.get_by_label("Model ID").fill("test")
             click("Save and index")
             click("Settings")
+            for folder in extras:
+                page.get_by_text(str(folder), exact=True).wait_for()
+                click("Remove " + str(folder))
             page.get_by_text("Personal and system folders").click()
             page.locator('[data-picker="plugins"]').click()
             page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
@@ -394,10 +410,18 @@ def test_register_link_and_fast_forward_library(tmp_path, monkeypatch):
                 page.screenshot(path=Path(directory) / (name + ".png"))
 
         try:
-            click("Deployments")
-            click("Git libraries")
+            click("Settings")
             click("Register checkout")
             dialog = page.get_by_role("dialog")
+            dialog.get_by_text(str(f.repo / "skills"), exact=True).wait_for()
+            screenshot("registered-settings")
+            click("Close")
+            click("Settings")
+            dialog.get_by_text(str(f.repo / "skills"), exact=True).wait_for()
+            click("Close")
+            click("Deployments")
+            click("Git libraries")
+            assert not dialog.get_by_text("Register checkout", exact=True).count()
             dialog.get_by_text("1 skill", exact=True).wait_for()
             assert dialog.evaluate("""el => {
                 const rect = el.getBoundingClientRect()

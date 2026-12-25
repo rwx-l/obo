@@ -43,6 +43,35 @@ def test_first_launch_project_and_git_precedence(f):
     assert f.app.settings()["skills"] == str(f.skills)
 
 
+def test_native_skill_directory_selection_is_atomic_and_saved_per_project(f, tmp_path):
+    f.setup()
+    first = tmp_path / "one"
+    second = tmp_path / "two"
+    for folder in [first, second]:
+        folder.mkdir()
+        (folder / "SKILL.md").write_bytes(f.path.read_bytes())
+    selections = iter([None, [first, f.home], [second, first, second]])
+
+    def pick(*, multiple):
+        assert multiple
+        return next(selections)
+
+    bridge = Bridge(f.app, pick)
+    assert bridge.invoke("choose", ["extra"]) == {"value": None}
+    assert "error" in bridge.invoke("choose", ["extra", [str(first)]])
+    assert "error" in bridge.invoke("choose", ["extra"])
+    assert not f.app.draft.get("extra")
+    assert bridge.invoke("choose", ["extra"])["value"]["extra"] == [str(first), str(second)]
+    assert not f.app.config.get("extra")
+    f.app.configure("project", CONNECTION)
+    f.app.close()
+    f.app = App(f.home)
+    assert f.app.settings()["extra"] == [str(first), str(second)]
+    assert len([s for s in f.app.catalog([])["skills"] if "Additional" in s["scopes"]]) == 2
+    f.app.remove_folder("extra", 0)
+    assert f.app.settings()["extra"] == [str(first), str(second)]
+
+
 def test_respect_codex_home_and_skip_invalid_paths(f, monkeypatch, tmp_path):
     (Path.home() / ".codex/sessions").mkdir(parents=True)
     custom = tmp_path / "separate"
