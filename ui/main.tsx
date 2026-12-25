@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
+  ScanSearch,
   CircleCheck,
   FolderGit2,
   Table2,
@@ -29,6 +30,7 @@ import { Conversations, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
 import { Skills, Improvements } from "./review";
 import { Deployments } from "./deployments";
+import { Discoveries } from "./discoveries";
 import "./style.css";
 
 const blank: SearchState = {
@@ -38,13 +40,14 @@ const blank: SearchState = {
   focus: "",
 };
 const tabs = [
+  ["Discoveries", ScanSearch],
   ["Conversations", MessagesSquare],
   ["Skills", BookOpen],
   ["Improvements", GitPullRequest],
   ["Deployments", Table2],
 ] as const;
 function App() {
-  const [tab, select] = useState(0);
+  const [tab, select] = useState<(typeof tabs)[number][0]>("Discoveries");
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
   const [settings, configure] = useState<Draft>();
   const [report, showReport] = useState(false);
@@ -55,7 +58,7 @@ function App() {
   const [origin, locate] = useState("");
   function deployments(path = "") {
     locate(path);
-    select(3);
+    select("Deployments");
     bump((n) => n + 1);
   }
   const [skill, setSkill] = useState<Skill>();
@@ -66,6 +69,19 @@ function App() {
   const [details, display] = useState<Details>();
   const stats = info.report;
   const project = info.config.project;
+
+  useEffect(() => {
+    if (tab !== "Discoveries" || !stats || settings || busy) return;
+    const timer = window.setInterval(
+      () => {
+        if (!document.hidden && !document.querySelector('[role="dialog"]')) {
+          refresh();
+        }
+      },
+      5 * 60 * 1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [tab, stats, settings, busy, state.filters]);
 
   useEffect(() => {
     window.addEventListener("unhandledrejection", (e) => {
@@ -94,7 +110,7 @@ function App() {
     set({ filters, matches, focus, turns });
   }
   async function refresh() {
-    if (tab === 3) {
+    if (tab === "Deployments") {
       deployments(origin);
       return;
     }
@@ -102,8 +118,8 @@ function App() {
     try {
       update(await call("refresh"));
       await find(state.filters);
-      if (tab === 1) await browse(refs, skillList.context?.ref);
-      if (tab === 2) await improvements();
+      if (tab === "Skills") await browse(refs, skillList.context?.ref);
+      if (tab === "Improvements") await improvements();
     } finally {
       wait("");
     }
@@ -121,9 +137,10 @@ function App() {
       JSON.stringify(info.config.worktrees) ===
         JSON.stringify(data.config.worktrees)
     ) {
-      if (tab === 2) await improvements();
-      else if (tab === 0) await find(state.filters);
-      else if (tab === 3) deployments(origin);
+      if (tab === "Improvements") await improvements();
+      else if (tab === "Conversations" || tab === "Discoveries")
+        await find(state.filters);
+      else if (tab === "Deployments") deployments(origin);
       else await browse(refs, skillList.context?.ref);
       return;
     }
@@ -132,13 +149,13 @@ function App() {
     set(blank);
     display(undefined);
     history([]);
-    if (tab === 3) deployments(origin);
-    else select(0);
+    if (tab === "Deployments") deployments(origin);
+    else select("Discoveries");
     warn("");
     await find(defaults);
   }
   async function open(ref: string) {
-    select(0);
+    select("Conversations");
     const turns = await call("context", ref);
     set((s) => ({ ...s, turns, focus: ref }));
   }
@@ -162,13 +179,13 @@ function App() {
     evidence(await call("evidence", ids));
     history(await call("reviews"));
     setSkill(target);
-    select(1);
+    select("Skills");
   }
   async function inspect(id: string) {
     display(await call("inspect", id));
     history(await call("reviews"));
     setSkill(undefined);
-    select(2);
+    select("Improvements");
   }
   async function improvements() {
     const list = await call("reviews");
@@ -176,7 +193,7 @@ function App() {
     const id = list.find((e) => e.id === details?.review.id)?.id || list[0]?.id;
     display(id ? await call("inspect", id) : undefined);
     setSkill(undefined);
-    select(2);
+    select("Improvements");
   }
   function toggle(id: string) {
     choose((ids) =>
@@ -201,10 +218,11 @@ function App() {
           <button
             disabled={!project}
             key={i}
-            className={i === tab ? "current" : ""}
+            className={name === tab ? "current" : ""}
             onClick={() =>
               [
-                () => select(0),
+                () => select("Discoveries"),
+                () => select("Conversations"),
                 () => browse(),
                 improvements,
                 () => deployments(),
@@ -255,6 +273,18 @@ function App() {
           <Settings2 />
         </button>
       </nav>
+      {tab === "Discoveries" && project && stats && (
+        <Discoveries
+          key={JSON.stringify([project, info.config.source])}
+          info={info}
+          open={open}
+          conversations={() => select("Conversations")}
+          review={async (ids, id) => {
+            await browse(ids, ids.at(-1), id || "");
+            choose(ids);
+          }}
+        />
+      )}
       <Conversations
         state={state}
         refs={refs}
@@ -264,9 +294,9 @@ function App() {
         sources={(id) => browse(refs, id, "")}
         open={open}
         find={find}
-        visible={tab === 0}
+        visible={tab === "Conversations"}
       />
-      {tab === 1 && (
+      {tab === "Skills" && (
         <Skills
           {...shared}
           config={info.config}
@@ -279,7 +309,7 @@ function App() {
           skip={() => {
             choose([]);
             setSkill(undefined);
-            select(0);
+            select("Conversations");
           }}
           turns={turns}
           related={async (source) => {
@@ -293,11 +323,11 @@ function App() {
                 },
               });
             }
-            select(0);
+            select("Conversations");
           }}
         />
       )}
-      {tab === 2 && (
+      {tab === "Improvements" && (
         <Improvements
           key={details?.review.id}
           {...shared}
@@ -308,7 +338,7 @@ function App() {
           }}
         />
       )}
-      {tab === 3 && project && (
+      {tab === "Deployments" && project && (
         <Deployments
           key={revision}
           project={project}
@@ -322,7 +352,7 @@ function App() {
               throw Error("The skill changed. Refresh before reviewing it.");
             await find({ ...defaults, related: { name, id } });
             setSkill(next);
-            select(0);
+            select("Conversations");
           }}
           settings={options}
         />
@@ -361,7 +391,7 @@ function App() {
             display(undefined);
             setSkill(undefined);
             configure(undefined);
-            select(0);
+            select("Conversations");
           }}
         />
       )}

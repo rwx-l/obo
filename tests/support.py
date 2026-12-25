@@ -133,3 +133,47 @@ def upstream_change(f, path=None):
     git(f.project, "add", str(file))
     git(f.project, "commit", "-qm", "Change the library")
     return git(f.project, "rev-parse", "HEAD")
+
+
+def conversation(f, name, correction="Use uv instead of pip.", *, skill=None, repeat=1, cwd=None):
+    records = [
+        ("session_meta", {"id": name, "cwd": str(cwd or f.project)}),
+        ("event_msg", {"type": "user_message", "message": "Install pytest."}),
+    ]
+    if skill:
+        records.append(
+            (
+                "event_msg",
+                {"type": "exec_command_end", "command": ["cat", str(skill)], "exit_code": 0},
+            )
+        )
+    for _ in range(repeat):
+        records.extend(
+            [
+                ("event_msg", {"type": "agent_message", "message": "Checking dependencies."}),
+                ("event_msg", {"type": "agent_message", "message": "pip install pytest"}),
+                ("event_msg", {"type": "user_message", "message": correction}),
+            ]
+        )
+    file = f.source / (name + ".jsonl")
+    file.write_text(
+        "".join(
+            json.dumps(
+                {"type": kind, "payload": payload, "timestamp": f"2026-12-02T00:00:{i:02d}Z"}
+            )
+            + "\n"
+            for i, (kind, payload) in enumerate(records)
+        )
+    )
+    return file
+
+
+def diagnosis(settings, data):
+    examples = json.loads(data["messages"][1]["content"])["examples"]
+    return {
+        "finding": "Repeated package manager preference",
+        "explanation": "The replies used pip and the follow-ups requested uv.",
+        "uncertainty": "The preferred scope is unclear.",
+        "next_step": "Check dependency instructions.",
+        "citations": [e["id"] for e in examples],
+    }

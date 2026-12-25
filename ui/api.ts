@@ -236,7 +236,39 @@ export type Matrix = {
   projects: { path: string; personal: boolean; warnings: string[] }[];
   rows: Deployment[];
 };
+export type Pattern = {
+  id: string;
+  title: string;
+  count: number;
+  status: "new" | "dismissed" | "analysed" | "changed";
+};
+type Diagnosis = {
+  model: string;
+  created: string;
+  version: string;
+  finding: string;
+  explanation: string;
+  uncertainty: string;
+  next_step: string;
+  citations: string[];
+};
+export type Discovery = {
+  id: string;
+  version: string;
+  diagnosis: Diagnosis | null;
+  examples: {
+    request: Turn;
+    reply: Turn;
+    correction: Turn;
+    skills: (UsageEvent & { id: string; name: string; tracked: boolean })[];
+  }[];
+};
 type Results = {
+  discoveries: Pattern[];
+  discovery: Discovery;
+  dismiss_discovery: void;
+  preview_discovery: Preview;
+  analyse_discovery: Diagnosis;
   deployments: Matrix;
   register_library: string | null;
   unregister_library: void;

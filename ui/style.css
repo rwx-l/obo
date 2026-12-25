@@ -1024,3 +1024,98 @@ header .actions {
     width: 18vw;
   }
 }
+
+.discoveries aside p {
+  color: #506075;
+  font-size: 13px;
+}
+.discoveries .result strong {
+  font-size: 14px;
+  font-weight: 560;
+}
+.discoveries header h2 {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.patternSummary,
+.diagnosis {
+  padding: 16px 18px;
+  background: #edf3ff;
+  border-radius: 10px;
+  margin-bottom: 18px;
+}
+.patternSummary small {
+  margin-top: 8px;
+}
+.observed,
+.skillEvidence {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 9px 0;
+  overflow-wrap: anywhere;
+}
+.observed .badge {
+  background: white;
+  text-transform: none;
+}
+.diagnosis {
+  background: #ebf7f4;
+}
+.diagnosis h3 {
+  margin-top: 6px;
+}
+.diagnosis p:last-child {
+  margin-bottom: 0;
+}
+.discoveries footer span {
+  text-align: center;
+}
+.example {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 18px 18px;
+  margin-bottom: 16px;
+}
+.example .row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.excerpt {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.excerpt small {
+  font-weight: 600;
+}
+.excerpt:last-child small {
+  color: #02715e;
+}
+.skillEvidence {
+  color: #3558a8;
+  font-size: 12px;
+  margin-left: 118px;
+}
+@media (max-width: 1120px) {
+  nav button {
+    padding: 7px;
+    gap: 5px;
+  }
+  nav button:not([aria-label]) svg {
+    display: none;
+  }
+  nav .project {
+    max-width: 15vw;
+  }
+  .brand {
+    margin-right: 6px;
+  }
+}

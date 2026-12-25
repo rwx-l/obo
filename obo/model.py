@@ -75,12 +75,12 @@ def validate(settings):
     return {"endpoint": endpoint, "model": model, "secret": secret}
 
 
-def request(settings, context):
+def request(settings, context, prompt=PROMPT):
     require(settings, "Configure a model in Settings before analysis.")
     data = {
         "model": settings["model"],
         "messages": [
-            {"role": "system", "content": PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(context, ensure_ascii=False, indent=2)},
         ],
     }

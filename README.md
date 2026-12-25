@@ -1,8 +1,8 @@
 # Obo
 
-Obo manages local skill deployments and helps you improve skills using Codex
-history. Compare projects, inspect the evidence around a turn and review a
-change to one tracked `SKILL.md`. Obo runs in its own desktop window. Your
+Obo looks for repeated corrections in your local Codex history. Inspect the
+evidence, request a diagnosis, review a change to one tracked `SKILL.md` and
+compare deployments across projects. Obo runs in its own desktop window. Your
 coding agent continues running independently when you close it.
 
 ## Install on Linux
@@ -141,13 +141,44 @@ requires a clean, fast-forwardable checkout. Handle local edits, divergence
 and unfinished Git operations in Git. Avoid concurrent checkout changes
 during the update. Obo does not clone, push or run scheduled updates.
 
+## Discover recurring corrections
+
+**Discoveries** opens after setup. Obo checks visible messages locally at
+indexing time, on startup and on refresh. While Discoveries is visible it
+refreshes every five minutes, pausing for dialogs. Closing Obo stops the scan.
+The first launch after upgrading rebuilds the search index once.
+
+An inbox item needs similar feedback following a Codex reply in at least two
+different conversations in this project. Obo recognises short, single-line
+English corrections such as “Always run tests before committing” and a few
+equivalent ways of expressing preferences such as “Use uv instead of pip”
+and “Use uv, not pip”. It keeps the direction of a preference. Longer feedback,
+other languages and freely paraphrased corrections can be missed.
+
+1. Inspect the request, last Codex reply and follow-up. Obo shows up to eight
+   recent examples, one per conversation. **Open conversation** shows the
+   surrounding messages. Skill badges require a recorded read or instruction
+   block between that request and reply matching a current skill. These signals
+   cannot tell you whether a skill caused a mistake.
+2. Uncheck examples to leave them out. **Preview analysis** shows the exact
+   instructions, excerpts and skill signals. Long requests and replies are
+   shortened in the preview. Only **Analyse** sends this material to the
+   configured model. The diagnosis stays local after the response and cannot
+   edit files. Obo flags changes to the group after analysis.
+3. **Review skill** opens the single tracked skill observed in your selection.
+   When there are several candidates or none, **Choose skill** opens the
+   inventory. Check the full messages before previewing this separate review.
+4. **Dismiss pattern** hides an irrelevant pattern for this project and history
+   folder. Restore it from **Dismissed**. Dismissals and the latest diagnosis
+   survive an index rebuild. **Delete reviews** clears both for this project.
+
 ## First review
 
 1. Check the project and Codex history paths in Settings. Confirm the optional
    review folder and skill scope. Register Git worktrees individually. Check
    the read-only sources and choose **Save and index**. Existing profiles can
    opt into personal and plugin discovery in Settings.
-2. Search words or a quoted phrase with **Ranked**, or use **Literal** for
+2. In **Conversations**, search words or a quoted phrase with **Ranked**, or use **Literal** for
    punctuation such as `--format` or `A|B`. Select the agent's command and
    your correction. **Review skill** ranks skills by overlapping terms.
    Choose one explicitly, inspect local changes and mark counterexamples.

@@ -8,7 +8,16 @@ import pytest
 
 from obo.desktop import Bridge, document
 
-from .support import NEW, OLD, Fixture, LibraryFixture, project, upstream_change
+from .support import (
+    NEW,
+    OLD,
+    Fixture,
+    LibraryFixture,
+    conversation,
+    diagnosis,
+    project,
+    upstream_change,
+)
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -86,6 +95,7 @@ def test_window(tmp_path, monkeypatch):
             page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
             click("Clear override")
             click("Save and index")
+            click("Conversations")
             click("Skill context")
             page.get_by_text("What could have shaped this turn?").wait_for()
             screenshot("inventory")
@@ -184,6 +194,7 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).first.click()
 
+            click("Conversations")
             page.locator(".turn").first.wait_for()
             click("Settings")
             selector = page.get_by_label("Model connection")
@@ -305,6 +316,7 @@ def test_deployments_and_review_navigation(tmp_path, monkeypatch):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).first.click()
 
+            click("Conversations")
             page.locator(".turn").first.wait_for()
             click("Select")
             click("Deployments")
@@ -428,3 +440,67 @@ def test_register_link_and_fast_forward_library(tmp_path, monkeypatch):
         finally:
             browser.close()
             f.app.close()
+
+
+@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
+def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
+    f = Fixture(tmp_path)
+    f.file.unlink()
+    conversation(f, "first", skill=f.path)
+    f.setup()
+
+    def send(settings, data):
+        f.calls.append(data)
+        return diagnosis(settings, data)
+
+    f.app.sender = send
+    bridge = Bridge(f.app, lambda: None)
+    try:
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+            page = browser.new_page(viewport={"width": 1240, "height": 800})
+            page.set_default_timeout(3000)
+            page.clock.install()
+            page.expose_function("invoke", bridge.invoke)
+            page.set_content(document())
+            page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                           dispatchEvent(new Event("pywebviewready"))}""")
+
+            def click(name):
+                page.get_by_role("button", name=name, exact=True).click()
+
+            page.get_by_role("heading", name="Discoveries").wait_for()
+            page.get_by_text("No recurring corrections").wait_for()
+            conversation(f, "second", skill=f.path)
+            page.clock.fast_forward(301000)
+            page.get_by_text("2 conversations", exact=True).first.wait_for()
+            page.get_by_text("File read · L3").first.wait_for()
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "discoveries.png")
+            assert not f.calls
+            click("Dismiss pattern")
+            page.get_by_text("No recurring corrections").wait_for()
+            click("Dismissed")
+            click("Restore pattern")
+            click("Inbox")
+            page.get_by_role("checkbox", name="Include example").first.uncheck()
+            click("Preview analysis")
+            dialog = page.get_by_role("dialog")
+            assert dialog.inner_text().count("pip install pytest") == 1
+            click("Back")
+            assert not f.calls
+            click("Preview analysis")
+            click("Analyse")
+            page.get_by_text("Repeated package manager preference").wait_for()
+            assert len(f.calls) == 1
+            page.set_viewport_size({"width": 940, "height": 660})
+            assert page.locator("nav").evaluate("el => el.scrollWidth <= el.clientWidth")
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / "discovery-narrow.png")
+            click("Review skill")
+            page.get_by_role("heading", name="release", exact=True).wait_for()
+            page.get_by_text("Selected evidence · 3").wait_for()
+            assert len(f.calls) == 1
+            browser.close()
+    finally:
+        f.app.close()

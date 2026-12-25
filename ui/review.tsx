@@ -81,7 +81,6 @@ export function Skills({
   const [intent, decide] = useState("");
   const [contrary, flag] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview>();
-  const [sending, send] = useState(false);
   useLayoutEffect(() => {
     if (selected.length) evidence.current?.scrollIntoView({ block: "start" });
   }, [key]);
@@ -121,16 +120,6 @@ export function Skills({
     );
     if ("saved" in p) await inspect(p.saved);
     else setPreview(p);
-  }
-  async function analyse() {
-    if (!preview || sending) return;
-    send(true);
-    try {
-      await inspect(await call("analyse", preview.token));
-    } finally {
-      setPreview(undefined);
-      send(false);
-    }
   }
   const history = entries.filter((e) => e.skill === key);
   const shown = turns.filter((t) => selected.includes(t.ref));
@@ -358,48 +347,79 @@ export function Skills({
         )}
       </main>
       {preview && (
-        <Dialog title="Review model request">
-          <div className="pad scroll">
-            <b>
-              {preview.data.model} ·{" "}
-              {preview.allowed ? "Edit permitted" : "Diagnosis only"}
-            </b>
-            <code>{preview.endpoint}</code>
-            <p className="notice">
-              {config.connection?.provider === "codex"
-                ? "Analyse sends the instructions, skill and evidence below to Codex for a read-only review using your ChatGPT plan."
-                : "Analyse sends this material once. API use may be billable."}{" "}
-              Go back to remove sensitive excerpts.
-            </p>
-            <Fold title="Model instructions" open>
-              <pre>{preview.data.messages[0].content}</pre>
-            </Fold>
-            <h3>Scope, current skill and evidence</h3>
-            <pre>{preview.data.messages[1].content}</pre>
-            {preview.data.max_completion_tokens && (
-              <small>
-                Output limit · {preview.data.max_completion_tokens} tokens
-              </small>
-            )}
-          </div>
-          <footer>
-            <button
-              disabled={sending}
-              onClick={async () => {
-                await call("discard");
-                setPreview(undefined);
-              }}
-            >
-              <ArrowLeft />
-              Back
-            </button>
-            <button disabled={sending} className="primary" onClick={analyse}>
-              {sending ? "Analysing…" : "Analyse"}
-            </button>
-          </footer>
-        </Dialog>
+        <ModelPreview
+          preview={preview}
+          subscription={config.connection?.provider === "codex"}
+          close={() => setPreview(undefined)}
+          submit={async () => inspect(await call("analyse", preview.token))}
+        />
       )}
     </section>
+  );
+}
+
+export function ModelPreview({
+  preview,
+  subscription,
+  close,
+  submit,
+}: {
+  preview: Preview;
+  subscription: boolean;
+  close: () => void;
+  submit: () => Promise<void>;
+}) {
+  const [sending, send] = useState(false);
+  async function analyse() {
+    if (sending) return;
+    send(true);
+    try {
+      await submit();
+    } finally {
+      close();
+    }
+  }
+  return (
+    <Dialog title="Review model request">
+      <div className="pad scroll">
+        <b>
+          {preview.data.model} ·{" "}
+          {preview.allowed ? "Edit permitted" : "Diagnosis only"}
+        </b>
+        <code>{preview.endpoint}</code>
+        <p className="notice">
+          {subscription
+            ? "Analyse sends the material below to Codex for a read-only review using your ChatGPT plan."
+            : "Analyse sends this material once. API use may be billable."}{" "}
+          Go back to remove sensitive excerpts.
+        </p>
+        <Fold title="Model instructions" open>
+          <pre>{preview.data.messages[0].content}</pre>
+        </Fold>
+        <h3>Request contents</h3>
+        <pre>{preview.data.messages[1].content}</pre>
+        {preview.data.max_completion_tokens && (
+          <small>
+            Output limit · {preview.data.max_completion_tokens} tokens
+          </small>
+        )}
+      </div>
+      <footer>
+        <button
+          disabled={sending}
+          onClick={async () => {
+            await call("discard");
+            close();
+          }}
+        >
+          <ArrowLeft />
+          Back
+        </button>
+        <button disabled={sending} className="primary" onClick={analyse}>
+          {sending ? "Analysing…" : "Analyse"}
+        </button>
+      </footer>
+    </Dialog>
   );
 }
 

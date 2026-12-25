@@ -442,8 +442,9 @@ export function Settings({
             </button>
             <p>
               Deleting reviews permanently removes all saved decisions,
-              outcomes, undo copies, assessments and first-scan snapshots for{" "}
-              {info.config.project}. Applied files stay unchanged.
+              outcomes, undo copies, discovery diagnoses and dismissals,
+              assessments and first-scan snapshots for {info.config.project}.
+              Applied files stay unchanged.
             </p>
             <div className="actions">
               <input

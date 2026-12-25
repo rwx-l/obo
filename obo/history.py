@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import signals
+from . import discovery, signals
 from .common import Problem, digest, directory, open_regular, require
 
 if sys.version_info >= (3, 14):
@@ -150,14 +150,17 @@ class History:
     def __init__(self, db):
         require(sqlite3.sqlite_version_info >= (3, 43, 0), "SQLite 3.43 or newer is required.")
         try:
-            upgrade = not db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='instruction_events'"
-            ).fetchone()
-            db.executescript(SCHEMA)
+            upgrade = (
+                db.execute(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('instruction_events','corrections')"
+                ).fetchone()[0]
+                != 2
+            )
+            db.executescript(SCHEMA + discovery.INDEX)
         except sqlite3.OperationalError as exc:
             raise Problem("SQLite with FTS5 contentless-delete is required.") from exc
         self.db = db
-        # Previous checkpoints omitted instruction events. Reparse once on refresh.
+        # Reparse old checkpoints once to populate all derived indexes.
         if upgrade:
             with db:
                 self.clear()
@@ -200,6 +203,8 @@ class History:
             ),
         )
         self.db.execute("INSERT INTO words(rowid,body) VALUES(?,?)", (item.lastrowid, text))
+        if role == "user":
+            discovery.record(self.db, state["path"], item.lastrowid, text)
 
     def ingest(self, path, stream, roots):
         info = os.fstat(stream.fileno())

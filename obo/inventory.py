@@ -305,6 +305,49 @@ def usage(db, config, turns, path):
     return result
 
 
+def annotate_examples(db, config, state, examples):
+    """Match only current, in-scope skill files for each recorded working directory."""
+    _, registered = libraries.index(db, state)
+    common = Scan(config, state, registered=registered)
+    directories = {}
+    for example in examples:
+        trace = signals.trace(db, example["reply"])
+        cwd = trace["cwd"]
+        if cwd not in directories:
+            try:
+                directories[cwd] = copy.deepcopy(common).include(cwd).docs
+            except ERRORS:
+                directories[cwd] = {}
+        example["skills"] = task_skills(db, config, example, trace, directories[cwd])
+
+
+def task_skills(db, config, example, trace, sources):
+    reply, start = example["reply"], example["request"]["line"]
+    _, snapshot = previous(db, config, reply, trace["cwd"])
+    paths = {path: doc for path, doc in sources.items() if doc["kind"] == "Skill"}
+    links = {
+        alias: doc
+        for path, doc in paths.items()
+        for alias in stable_aliases(snapshot["docs"], path, doc["aliases"])
+    }
+    seen = {}
+    for event in trace["events"]:
+        if event["line"] <= start or event["event"] not in ("File read", "Skill block"):
+            continue
+        location = event["path"]
+        source = paths.get(location) or links.get(location)
+        if source:
+            seen[source["id"]] = {
+                "id": source["id"],
+                "name": source["name"],
+                "tracked": source["tracked"],
+                "event": event["event"],
+                "line": event["line"],
+                **({"via_alias": True} if location not in paths else {}),
+            }
+    return list(seen.values())
+
+
 def related_turns(db, config, source, cancelled):
     """Match only the first Codex response after each recorded exposure."""
     path = source["absolute"]

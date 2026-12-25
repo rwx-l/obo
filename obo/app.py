@@ -10,7 +10,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, deployments, folders, inventory, libraries, links, model, skills, updates
+from . import (
+    codex,
+    deployments,
+    discovery,
+    folders,
+    inventory,
+    libraries,
+    links,
+    model,
+    skills,
+    updates,
+)
 from .common import Problem, digest, require
 from .history import History
 
@@ -69,6 +80,7 @@ class App:
             None
         )
         self.link_plan: tuple[str, dict[str, str]] | None = None
+        self.discovery_plan: tuple[str, str, list[str], str] | None = None
         self.update_plan: tuple[str, dict[str, Any]] | None = None
         self.report = None
         self.sender = sender
@@ -232,7 +244,7 @@ class App:
         self.config = cfg
         self.profiles = profiles
         self.draft = dict(cfg)
-        self.previewed = None
+        self.discard()
         self.recover()
         return self.refresh()
 
@@ -242,6 +254,83 @@ class App:
             self.report = self.history.refresh(self.config, rebuild)
             inventory.observe(self.db, self.config, now(), self.home)
         return self.info()
+
+    def discoveries(self):
+        return discovery.cards(self.db, self.config, self.history)
+
+    def discovery(self, key):
+        rows = discovery.groups(self.db).get(key)
+        require(rows, "This pattern is no longer present. Refresh discoveries.")
+        examples = []
+        for row in rows[:8]:
+            request, reply, correction = self.evidence([row["question"], row["answer"], row["ref"]])
+            examples.append(
+                {
+                    "request": request,
+                    "reply": reply,
+                    "correction": correction,
+                }
+            )
+        inventory.annotate_examples(self.db, self.config, self.home, examples)
+        _, diagnosis = discovery.feedback(self.db, self.config, key)
+        return {
+            "id": key,
+            "examples": examples,
+            "diagnosis": diagnosis,
+            "version": discovery.version(rows),
+        }
+
+    def dismiss_discovery(self, key, dismissed):
+        require(type(dismissed) is bool and key in discovery.groups(self.db), "Unknown discovery.")
+        self.discard()
+        with self.db:
+            self.db.execute(
+                """INSERT INTO discovery_feedback(project,source,pattern,dismissed) VALUES(?,?,?,?)
+                   ON CONFLICT(project,source,pattern) DO UPDATE SET dismissed=excluded.dismissed""",
+                (self.config["project"], self.config["source"], key, dismissed),
+            )
+
+    def discovery_request(self, key, refs):
+        self.refresh()
+        detail = self.discovery(key)
+        settings = self.config["connection"]
+        data = model.request(settings, discovery.context(detail, refs), discovery.PROMPT)
+        return (
+            data,
+            detail["version"],
+            digest([target(self.config), settings, detail["version"], data]),
+        )
+
+    def preview_discovery(self, key, refs):
+        self.discard()
+        require(isinstance(refs, list) and 0 < len(refs) <= 8, "Select up to eight examples.")
+        data, _, signature = self.discovery_request(key, refs)
+        token = secrets.token_hex(24)
+        self.discovery_plan = (token, key, list(refs), signature)
+        return {
+            "token": token,
+            "endpoint": self.config["connection"]["endpoint"],
+            "data": data,
+            "allowed": False,
+        }
+
+    def analyse_discovery(self, token):
+        plan, self.discovery_plan = self.discovery_plan, None
+        if plan is None or plan[0] != token:
+            raise Problem("Preview expired. Review the request again.")
+        _, key, refs, signature = plan
+        data, version, current = self.discovery_request(key, refs)
+        require(current == signature, "Evidence changed. Review the request again.")
+        settings = self.config["connection"]
+        result = discovery.validate(self.sender(settings, data), refs)
+        diagnosis = {**result, "model": settings["model"], "created": now(), "version": version}
+        with self.db:
+            self.db.execute(
+                """INSERT INTO discovery_feedback(project,source,pattern,diagnosis) VALUES(?,?,?,?)
+                   ON CONFLICT(project,source,pattern) DO UPDATE SET diagnosis=excluded.diagnosis""",
+                (self.config["project"], self.config["source"], key, json.dumps(diagnosis)),
+            )
+        return diagnosis
 
     def search(self, filters):
         self.cancel.clear()
@@ -439,7 +528,7 @@ class App:
         }
 
     def preview(self, refs, contrary, key, intent):
-        self.previewed = None
+        self.discard()
         require(
             intent in INTENTS and refs and set(contrary) < set(refs),
             "Choose an intention and at least one supporting turn.",
@@ -494,6 +583,7 @@ class App:
 
     def discard(self):
         self.previewed = None
+        self.discovery_plan = None
 
     def check_inputs(self, r):
         require(r["target"] == target(self.config), "Project settings changed. Start a new review.")
@@ -645,5 +735,8 @@ class App:
         )
         with self.db:
             self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
+            self.db.execute(
+                "DELETE FROM discovery_feedback WHERE project=?", (self.config["project"],)
+            )
             inventory.forget(self.db, self.config["project"])
         self.discard()
