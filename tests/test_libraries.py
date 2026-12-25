@@ -166,3 +166,122 @@ def test_only_valid_tracked_skills_are_offered_and_no_trust_for_checkout(local):
     f.app.unregister_library(view["libraries"][0]["id"])
     with pytest.raises(Problem, match="expired"):
         f.app.apply_link(preview["token"])
+
+
+def upstream_change(f, path=None):
+    file = path or f.path
+    file.parent.mkdir(exist_ok=True, parents=True)
+    with file.open("a") as out:
+        out.write("\nNew upstream content.\n")
+    git(f.project, "add", str(file))
+    git(f.project, "commit", "-qm", "Change the library")
+    return git(f.project, "rev-parse", "HEAD")
+
+
+def test_fetch_confirm_fast_forward_and_project_impact(local):
+    f = local
+    key = f.app.register_library(f.repo)
+    first = project(f, "first")
+    link(f)
+    second = project(f, "second")
+    link(f)
+    project(f, "unlinked")
+    old = git(f.repo, "rev-parse", "HEAD")
+    assert f.app.check_update(key)["reason"] == "Already up to date."
+    upstream_change(f)
+    updated = upstream_change(f, f.path.parent / "scripts/job.py")
+    status = f.app.deployments()["libraries"][0]
+    assert status["upstream"] == "origin/" + status["branch"] and status["head"] == old
+    plan = f.app.check_update(key)
+    assert plan["behind"] == 2 and plan["target"] == updated
+    assert plan["affected"] == [
+        {"name": "release", "path": "skills/release", "projects": sorted(map(str, (first, second)))}
+    ]
+    assert {"path": "skills/release/scripts/job.py", "status": "A"} in plan["files"]
+    assert git(f.repo, "rev-parse", "HEAD") == old
+    f.app.cancel_update()
+    with pytest.raises(Problem, match="expired"):
+        f.app.apply_update(plan["token"])
+    token = f.app.check_update(key)["token"]
+    f.app.apply_update(token)
+    assert git(f.repo, "rev-parse", "HEAD") == updated
+    assert (second / ".agents/skills/release/SKILL.md").read_bytes() == f.path.read_bytes()
+    assert not git(f.repo, "status", "--porcelain")
+    with pytest.raises(Problem, match="expired"):
+        f.app.apply_update(token)
+    assert not f.calls
+
+
+def test_stale_impact_or_new_local_edits_cancel_update(local):
+    f = local
+    project(f, "active")
+    key = f.app.register_library(f.repo)
+    old = git(f.repo, "rev-parse", "HEAD")
+    upstream_change(f, f.path.parent / "reference.md")
+    plan = f.app.check_update(key)
+    assert not plan["affected"]
+    link(f)
+    with pytest.raises(Problem, match="impact changed"):
+        f.app.apply_update(plan["token"])
+    plan = f.app.check_update(key)
+    assert plan["affected"][0]["name"] == "release"
+    f.source_file.write_text(f.source_file.read_text() + "local change")
+    with pytest.raises(Problem, match="changed"):
+        f.app.apply_update(plan["token"])
+    assert "token" not in f.app.check_update(key)
+    git(f.repo, "add", ".")
+    assert "token" not in f.app.check_update(key)
+    assert git(f.repo, "rev-parse", "HEAD") == old and "local change" in f.source_file.read_text()
+
+
+def test_detached_local_divergence_and_retargeted_upstream(local):
+    f = local
+    key = f.app.register_library(f.repo)
+    with pytest.raises(Problem, match="Unknown library"):
+        f.app.check_update(str(f.repo))
+    first = upstream_change(f)
+    preview = f.app.check_update(key)
+    upstream_change(f)
+    git(f.repo, "fetch", "-q")
+    with pytest.raises(Problem, match="changed"):
+        f.app.apply_update(preview["token"])
+    assert git(f.repo, "rev-parse", "HEAD") != first
+    git(f.repo, "commit", "--allow-empty", "-qm", "Local commit")
+    result = f.app.check_update(key)
+    assert result["ahead"] == 1 and result["behind"] == 2 and "token" not in result
+    git(f.repo, "switch", "-q", "--detach")
+    assert not f.app.deployments()["libraries"][0]["branch"]
+    with pytest.raises(Problem, match="configured Git upstream"):
+        f.app.check_update(key)
+
+
+def test_refuse_ignored_collision_and_keep_hooks_disabled(local):
+    f = local
+    key = f.app.register_library(f.repo)
+    marker = f.home / "hook"
+    hook = f.repo / ".git/hooks/post-merge"
+    hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    hook.chmod(0o755)
+    (f.repo / ".git/info/exclude").write_text("local.txt\n")
+    ignored = f.repo / "local.txt"
+    ignored.write_text("original")
+    upstream_change(f, f.project / "local.txt")
+    with pytest.raises(Problem, match="fast-forward"):
+        f.app.apply_update(f.app.check_update(key)["token"])
+    assert ignored.read_text() == "original"
+    ignored.unlink()
+    f.app.apply_update(f.app.check_update(key)["token"])
+    assert not marker.exists()
+
+
+def test_no_remote_actions_on_scan_or_exposed_git_errors(local, tmp_path):
+    f = local
+    key = f.app.register_library(f.repo)
+    secret = "embedded-secret"
+    git(f.repo, "remote", "set-url", "origin", f"unsupported://{secret}@invalid")
+    view = f.app.deployments()
+    assert secret not in str(f.app.deployments()["libraries"]) and secret not in str(view)
+    bridge = Bridge(f.app, lambda: None)
+    result = bridge.invoke("check_update", [key])
+    assert "Fetch failed" in result["error"] and secret not in str(result)
+    assert "error" in bridge.invoke("check_update", [key, str(tmp_path)])

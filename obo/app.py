@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, deployments, folders, inventory, libraries, links, model, skills
+from . import codex, deployments, folders, inventory, libraries, links, model, skills, updates
 from .common import Problem, digest, require
 from .history import History
 
@@ -69,6 +69,7 @@ class App:
             None
         )
         self.link_plan: tuple[str, dict[str, str]] | None = None
+        self.update_plan: tuple[str, dict[str, Any]] | None = None
         self.report = None
         self.sender = sender
         self.cancel = threading.Event()
@@ -227,6 +228,7 @@ class App:
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
         self.link_plan = None
+        self.update_plan = None
         self.config = cfg
         self.profiles = profiles
         self.draft = dict(cfg)
@@ -269,16 +271,44 @@ class App:
         # Only the native chooser supplies this path.
         key = libraries.register(self.db, self.home, path)
         self.cancel_link()
+        self.cancel_update()
         return key
 
     def unregister_library(self, key):
         libraries.unregister(self.db, key)
         self.cancel_link()
+        self.cancel_update()
+
+    def check_update(self, key):
+        self.cancel_update()
+        plan = updates.preview(self.db, self.home, self.profiles, key, refresh=True)
+        if "reason" in plan:
+            return plan
+        token = secrets.token_hex(24)
+        self.update_plan = (token, plan)
+        return {**plan, "token": token}
+
+    def cancel_update(self):
+        self.update_plan = None
+
+    def apply_update(self, token):
+        pending, self.update_plan = self.update_plan, None
+        if pending is None or pending[0] != token:
+            raise Problem("Update preview expired. Check again.")
+        self.cancel_link()
+        self.discard()
+        updates.apply(self.db, self.home, self.profiles, pending[1])
 
     def deployments(self):
         require(self.config, "Choose a project first.")
         result = deployments.matrix(self.db, self.profiles, self.home)
         result["links"] = links.options(self.db, self.config, result["rows"])
+        for entry in result["libraries"]:
+            if not entry.get("unavailable"):
+                try:
+                    entry.update(updates.status(Path(entry["root"])))
+                except folders.UNAVAILABLE:
+                    entry["unavailable"] = True
         return result
 
     def _link_action(self, key, action, sha256):
