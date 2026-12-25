@@ -24,6 +24,7 @@ ACTIONS = frozenset(
         "context",
         "evidence",
         "catalog",
+        "deployments",
         "remove_folder",
         "restore_folder",
         "read_source",

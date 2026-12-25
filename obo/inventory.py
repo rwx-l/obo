@@ -1,6 +1,7 @@
 """Local Codex inventory. Only the explicitly selected Git folder supplies review targets."""
 
 import copy
+import hashlib
 import json
 import subprocess
 from collections import Counter
@@ -42,9 +43,10 @@ def locations(config, cwd):
 
 
 class Scan:
-    def __init__(self, config, state, tokens=None):
+    def __init__(self, config, state, tokens=None, *, deployments=False):
         self.config = config
         self.tokens = tokens
+        self.deployments = deployments
         self.docs: dict[str, dict[str, Any]] = {}
         self.repos: dict[Path, dict[str, str]] = {}
         self.warnings: list[str] = []
@@ -58,7 +60,8 @@ class Scan:
             self.approved.append(self.primary)
             try:
                 for rel in skills.tracked(self.primary):
-                    self.add(self.primary / rel, config["scope"].title(), rel)
+                    scope = "Review folder" if deployments else config["scope"].title()
+                    self.add(self.primary / rel, scope, rel)
             except ERRORS:
                 self.warnings.append(str(self.primary))
         if config.get("personal"):
@@ -70,7 +73,7 @@ class Scan:
                 else:
                     roots.pop(key, None)
                     self.warnings.append(value)
-            if "global" in roots:
+            if "global" in roots and not deployments:
                 self.instructions(roots["global"], "Global")
             for key in ("user", "legacy"):
                 if key in roots:
@@ -133,6 +136,14 @@ class Scan:
                 "tracked": bool(tracked),
                 **self.provenance(path.parent),
             }
+            commit = doc.get("commit")
+            if self.deployments and isinstance(commit, str) and commit:
+                # Match the checkout's Git object format and the exact bytes scanned.
+                raw = text.encode()
+                algorithm = "sha256" if len(commit) == 64 else "sha1"
+                doc["blob"] = hashlib.new(
+                    algorithm, b"blob %d\0" % len(raw) + raw, usedforsecurity=False
+                ).hexdigest()
             if self.tokens is not None:
                 doc.update(
                     description=description, **skills.rank(name, description, body, self.tokens)
@@ -153,6 +164,8 @@ class Scan:
         # Only user-owned installation roots may introduce external skill symlinks.
         try:
             if not folder.exists():
+                if folder.is_symlink():
+                    self.warnings.append(str(folder))
                 return
             root = folder.resolve(strict=True)
             if root != folder and not (

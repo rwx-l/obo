@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, folders, inventory, model, skills
+from . import codex, deployments, folders, inventory, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -262,6 +262,10 @@ class App:
             else (selected[0] if selected else None)
         )
         return inventory.catalog(self.db, self.config, selected, turn, self.home)
+
+    def deployments(self):
+        require(self.config, "Choose a project first.")
+        return deployments.matrix(self.db, self.profiles, self.home)
 
     def source_item(self, key, focus):
         catalog = self.catalog([], focus)
