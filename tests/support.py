@@ -84,3 +84,52 @@ class Fixture:
         rid = self.proposal()
         self.app.decide(rid, "accept")
         return rid
+
+
+def git(root, *args):
+    return (
+        subprocess.check_output(
+            [
+                "git",
+                "-C",
+                root,
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ]
+        )
+        .decode()
+        .strip()
+    )
+
+
+def project(f, name):
+    root = f.home.parent / name
+    root.mkdir()
+    git(root, "init", "-q")
+    f.app.choose("project", root)
+    f.app.choose("source", f.source)
+    f.app.remove_folder("skills", 0)
+    f.app.configure("", CONNECTION)
+    return root
+
+
+class LibraryFixture(Fixture):
+    def __init__(self, root):
+        super().__init__(root)
+        self.setup()
+        self.repo = root / "agent-kit"
+        git(root, "clone", "-q", str(self.project), str(self.repo))
+        self.source_file = self.repo / "skills/release/SKILL.md"
+
+
+def upstream_change(f, path=None):
+    file = path or f.path
+    file.parent.mkdir(exist_ok=True, parents=True)
+    with file.open("a") as out:
+        out.write("\nNew upstream content.\n")
+    git(f.project, "add", str(file))
+    git(f.project, "commit", "-qm", "Change the library")
+    return git(f.project, "rev-parse", "HEAD")

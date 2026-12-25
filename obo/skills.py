@@ -13,7 +13,7 @@ import yaml
 from .common import Problem, digest, directory, open_regular, require
 
 
-def git(root, *args, optional=False):
+def git(root, *args, optional=False, network=False):
     # Avoid inherited repo selectors, external diff helpers, fsmonitor and hooks.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(
@@ -23,6 +23,8 @@ def git(root, *args, optional=False):
         GIT_NO_LAZY_FETCH="1",
         GIT_NO_REPLACE_OBJECTS="1",
     )
+    if network:
+        env.update(GIT_ALLOW_PROTOCOL="https:ssh:file", GIT_ASKPASS="/bin/false")
     run = subprocess.run(
         [
             "git",
@@ -39,7 +41,7 @@ def git(root, *args, optional=False):
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        timeout=10,
+        timeout=60 if network else 10,
     )
     if run.returncode:
         if optional:

@@ -17,6 +17,7 @@ import {
   type ProjectLink,
 } from "./api";
 import { Dialog, Fold } from "./common";
+import { Libraries } from "./libraries";
 
 function conflict(row: Deployment) {
   return Object.values(row.cells).some((c) => c.conflict);
@@ -64,7 +65,13 @@ export function Deployments(props: Props) {
   }, []);
   if (!data)
     return <main className="empty">{error || "Checking saved projects…"}</main>;
-  return <Coverage {...props} {...data} />;
+  return (
+    <Coverage
+      {...props}
+      {...data}
+      refresh={async () => set(await call("deployments"))}
+    />
+  );
 }
 
 function Coverage({
@@ -72,13 +79,16 @@ function Coverage({
   origin,
   locate,
   projects,
+  libraries,
+  refresh,
   rows,
   links,
   reload,
   browse,
   related,
   settings,
-}: Props & Matrix) {
+}: Props & Matrix & { refresh: () => Promise<void> }) {
+  const [managing, manage] = useState(false);
   const [plan, preview] = useState<ProjectLink & { token: string }>();
   const [saving, lock] = useState(false);
   async function check(link: ProjectLink) {
@@ -112,9 +122,11 @@ function Coverage({
       r.change === "Modified" || r.change === "Outside HEAD",
     "No installation": (r) => !r.coverage,
   };
+  const matches = groups[group] || ((r: Deployment) => r.library === group);
+  const roots = libraries.map((lib) => short(lib.root));
   const visible = rows.filter(
     (r) =>
-      groups[group](r) &&
+      matches(r) &&
       [
         r.name,
         r.absolute,
@@ -168,9 +180,46 @@ function Coverage({
                 {name} ({rows.filter(test).length})
               </option>
             ))}
+            {libraries.map((lib) => (
+              <option key={lib.id} value={lib.id}>
+                Library ·{" "}
+                {roots.filter((name) => name === short(lib.root)).length > 1
+                  ? lib.root
+                  : short(lib.root)}{" "}
+                ({lib.count})
+              </option>
+            ))}
           </select>
+          <button
+            onClick={() => manage(true)}
+            aria-label="Git libraries"
+            className={
+              libraries.some((l) => l.unavailable || l.partial) ? "caution" : ""
+            }
+          >
+            <FolderGit2 />
+            Git libraries · {libraries.length}
+          </button>
         </div>
       </header>
+      {managing && (
+        <Libraries
+          libraries={libraries}
+          close={() => manage(false)}
+          refresh={async () => {
+            await refresh();
+            pick("All skills");
+            filter("");
+            locate("");
+          }}
+          show={(id) => {
+            manage(false);
+            pick(id);
+            filter("");
+            locate("");
+          }}
+        />
+      )}
       {!!partial.length && (
         <div className="scanWarnings">
           <Fold
@@ -257,7 +306,7 @@ function Coverage({
             label={label}
             browse={browse}
             related={related}
-            settings={settings}
+            manage={() => manage(true)}
             link={link}
             check={check}
           />
@@ -312,10 +361,8 @@ function Coverage({
   );
 }
 
-type ImpactProps = Pick<
-  Props,
-  "project" | "browse" | "related" | "settings"
-> & {
+type ImpactProps = Pick<Props, "project" | "browse" | "related"> & {
+  manage: () => void;
   row: Deployment;
   columns: Matrix["projects"];
   label: (path: string) => string;
@@ -330,14 +377,16 @@ function Impact({
   label,
   browse,
   related,
-  settings,
+  manage,
   link,
   check,
 }: ImpactProps) {
   const current = row.cells[project];
   return (
     <section className="scroll deploymentDetail">
-      <div className="eyebrow">Project impact</div>
+      <div className="eyebrow">
+        {row.library ? "Git library · " + owner(row) : "Project impact"}
+      </div>
       <h2>{row.name}</h2>
       <p>
         {row.coverage
@@ -381,6 +430,7 @@ function Impact({
         {row.commit && <code>HEAD · {row.commit}</code>}
         <code>File SHA-256 · {row.sha256}</code>
       </Fold>
+      {row.library && !row.unstable && <ReadSkill key={row.sha256} row={row} />}
       {link && (
         <button className="manageLink" onClick={() => check(link)}>
           {link.action === "install" ? (
@@ -424,16 +474,22 @@ function Impact({
           </small>
         </div>
       )}
-      {!current && !link && (
+      {!current && !link && !row.library && (
         <div className="deploymentActions">
           <small>
-            To use this skill in {label(project)}, add its Git library under
-            Additional skill folders.
+            To link a shared skill to {label(project)}, register its Git
+            checkout first.
           </small>
-          <button onClick={settings}>Project settings</button>
+          <button onClick={manage}>Manage Git libraries</button>
         </div>
       )}
-      <h3>Locations</h3>
+      {!current && !link && row.library && (
+        <small>
+          No link is available in this project. Check the skill name and
+          existing installations.
+        </small>
+      )}
+      {Object.keys(row.cells).length > 0 && <h3>Locations</h3>}
       {columns.map((p) => {
         const c = row.cells[p.path];
         return (
@@ -449,6 +505,23 @@ function Impact({
         );
       })}
     </section>
+  );
+}
+
+function ReadSkill({ row }: { row: Deployment }) {
+  const [text, set] = useState("");
+  return (
+    <div className="libraryPreview">
+      <button
+        className="link"
+        onClick={async () =>
+          set(text ? "" : await call("library_text", row.key, row.sha256))
+        }
+      >
+        {text ? "Hide instructions" : "Read instructions"}
+      </button>
+      {text && <pre>{text}</pre>}
+    </div>
   );
 }
 

@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import folders, signals, skills
+from . import folders, libraries, signals, skills
 from .common import Problem, digest, directory, open_regular, require
 from .history import in_scope
 
@@ -42,50 +42,14 @@ def locations(config, cwd):
         yield "Directory", root
 
 
-class Scan:
-    def __init__(self, config, state, tokens=None, *, deployments=False):
-        self.config = config
+class Documents:
+    def __init__(self, tokens=None, deployments=False):
         self.tokens = tokens
         self.deployments = deployments
         self.docs: dict[str, dict[str, Any]] = {}
         self.repos: dict[Path, dict[str, str]] = {}
         self.warnings: list[str] = []
-        self.primary = Path(config["skills"]) if config.get("skills") else None
-        self.approved = [
-            Path(config["project"]),
-            *map(Path, config["worktrees"]),
-            *map(Path, config.get("extra", [])),
-        ]
-        if self.primary:
-            self.approved.append(self.primary)
-            try:
-                for rel in skills.tracked(self.primary):
-                    scope = "Review folder" if deployments else config["scope"].title()
-                    self.add(self.primary / rel, scope, rel)
-            except ERRORS:
-                self.warnings.append(str(self.primary))
-        if config.get("personal"):
-            roots = folders.detected_roots(state)
-            for key, value in config.get("roots", {}).items():
-                path = Path(value)
-                if folders.existing(path, state) == path:
-                    roots[key] = path
-                else:
-                    roots.pop(key, None)
-                    self.warnings.append(value)
-            if "global" in roots and not deployments:
-                self.instructions(roots["global"], "Global")
-            for key in ("user", "legacy"):
-                if key in roots:
-                    self.folder(roots[key], "User", trusted=True)
-            if "system" in roots:
-                self.folder(roots["system"], "System")
-            if "admin" in roots:
-                self.folder(roots["admin"], "Admin")
-            if "plugins" in roots:
-                self.folder(roots["plugins"], "Plugin cache", depth=7)
-        for folder in config.get("extra", []):
-            self.folder(Path(folder), "Additional", depth=5)
+        self.primary: Path | None = None
 
     def provenance(self, folder):
         for root in (folder, *folder.parents):
@@ -152,6 +116,49 @@ class Scan:
         except ERRORS:
             self.warnings.append(absolute)
 
+
+class Scan(Documents):
+    def __init__(self, config, state, tokens=None, *, deployments=False, registered=()):
+        self.config = config
+        super().__init__(tokens, deployments)
+        self.registered = registered
+        self.primary = Path(config["skills"]) if config.get("skills") else None
+        self.approved = [
+            Path(config["project"]),
+            *map(Path, config["worktrees"]),
+            *map(Path, config.get("extra", [])),
+        ]
+        if self.primary:
+            self.approved.append(self.primary)
+            try:
+                for rel in skills.tracked(self.primary):
+                    scope = "Review folder" if deployments else config["scope"].title()
+                    self.add(self.primary / rel, scope, rel)
+            except ERRORS:
+                self.warnings.append(str(self.primary))
+        if config.get("personal"):
+            roots = folders.detected_roots(state)
+            for key, value in config.get("roots", {}).items():
+                path = Path(value)
+                if folders.existing(path, state) == path:
+                    roots[key] = path
+                else:
+                    roots.pop(key, None)
+                    self.warnings.append(value)
+            if "global" in roots and not deployments:
+                self.instructions(roots["global"], "Global")
+            for key in ("user", "legacy"):
+                if key in roots:
+                    self.folder(roots[key], "User", trusted=True)
+            if "system" in roots:
+                self.folder(roots["system"], "System")
+            if "admin" in roots:
+                self.folder(roots["admin"], "Admin")
+            if "plugins" in roots:
+                self.folder(roots["plugins"], "Plugin cache", depth=7)
+        for folder in config.get("extra", []):
+            self.folder(Path(folder), "Additional", depth=5)
+
     def instructions(self, folder, scope):
         for name in ("AGENTS.override.md", "AGENTS.md"):
             path = folder / name
@@ -159,6 +166,11 @@ class Scan:
                 self.add(path, scope)
                 if str(path) in self.docs:
                     break
+
+    def approved_link(self, path):
+        return str(path / "SKILL.md") in self.registered or any(
+            path.is_relative_to(p) for p in self.approved
+        )
 
     def folder(self, folder, scope, trusted=False, depth=3):
         # Only user-owned installation roots may introduce external skill symlinks.
@@ -168,9 +180,7 @@ class Scan:
                     self.warnings.append(str(folder))
                 return
             root = folder.resolve(strict=True)
-            if root != folder and not (
-                trusted or any(root.is_relative_to(p) for p in self.approved)
-            ):
+            if root != folder and not (trusted or self.approved_link(root)):
                 self.warnings.append(str(folder))
                 return
             stack = [(root, folder, 0)]
@@ -192,7 +202,7 @@ class Scan:
                     if child.is_symlink():
                         try:
                             dest = child.resolve(strict=True)
-                            if not (trusted or any(dest.is_relative_to(p) for p in self.approved)):
+                            if not (trusted or self.approved_link(dest)):
                                 self.warnings.append(str(child))
                             elif (dest / "SKILL.md").is_file():
                                 self.add(
@@ -224,7 +234,8 @@ def observe(db, config, stamp, state):
     ).fetchall()
     if not pending:
         return
-    common = Scan(config, state)
+    _, registered = libraries.index(db, state)
+    common = Scan(config, state, registered=registered)
     versions = {}
     for path, session, cwd in pending:
         if cwd not in versions:
@@ -293,7 +304,8 @@ def catalog(db, config, evidence, turn, state):
     tokens = skills.terms(" ".join(t["text"] for t in evidence))
     trace = signals.trace(db, turn) if turn else None
     cwd = trace["cwd"] if trace else config["project"]
-    scan = Scan(config, state, tokens).include(cwd)
+    _, registered = libraries.index(db, state)
+    scan = Scan(config, state, tokens, registered=registered).include(cwd)
     docs = scan.docs
     context = None
     annotations = {}

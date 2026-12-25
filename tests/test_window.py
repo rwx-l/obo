@@ -7,7 +7,7 @@ import pytest
 
 from obo.desktop import Bridge, document
 
-from .support import NEW, OLD, Fixture
+from .support import NEW, OLD, Fixture, LibraryFixture, project, upstream_change
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -309,6 +309,78 @@ def test_deployments_and_review_navigation(tmp_path, monkeypatch):
             click("Find related turns")
             page.locator(".caption", has_text="Related turns").wait_for()
             assert not f.calls
+        finally:
+            browser.close()
+            f.app.close()
+
+
+@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
+def test_register_link_and_fast_forward_library(tmp_path, monkeypatch):
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        monkeypatch.setenv("HOME", str(tmp_path / "account"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+        f = LibraryFixture(tmp_path)
+        root = project(f, "consumer")
+        bridge = Bridge(f.app, lambda: str(f.repo))
+        page = browser.new_page(viewport={"width": 940, "height": 660})
+        page.set_default_timeout(5000)
+        page.expose_function("invoke", bridge.invoke)
+        page.set_content(document())
+        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                           dispatchEvent(new Event("pywebviewready"))}""")
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).first.click()
+
+        def screenshot(name):
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / (name + ".png"))
+
+        try:
+            click("Deployments")
+            click("Git libraries")
+            click("Register checkout")
+            dialog = page.get_by_role("dialog")
+            dialog.get_by_text("1 skill", exact=True).wait_for()
+            assert dialog.evaluate("""el => {
+                const rect = el.getBoundingClientRect()
+                return el.contains(document.elementFromPoint(rect.x + 50, rect.y + 50))
+            }""")
+            screenshot("libraries")
+            click("Show skills")
+            assert page.get_by_role("table").locator("tbody tr").count() == 1
+            click("Read instructions")
+            page.locator(".libraryPreview").get_by_text(
+                "Generate the release SBOM.", exact=False
+            ).wait_for()
+            screenshot("library-skill")
+            click("Link to project…")
+            click("Create link")
+            page.get_by_role("button", name="Remove project link…").wait_for()
+            destination = root / ".agents/skills/release/SKILL.md"
+            assert destination.resolve() == f.source_file
+            old = destination.read_text()
+            upstream_change(f)
+            click("Git libraries")
+            click("Check for updates")
+            dialog.get_by_text(str(root), exact=True).wait_for()
+            dialog.get_by_text("skills/release/SKILL.md", exact=True).wait_for()
+            screenshot("update")
+            click("Back")
+            assert destination.read_text() == old
+            click("Check for updates")
+            click("Fast-forward checkout")
+            dialog.get_by_text("Updated agent-kit", exact=False).wait_for()
+            assert destination.read_text() == f.path.read_text() != old
+            click("Unregister…")
+            click("Unregister")
+            dialog.get_by_text("Registration removed", exact=False).wait_for()
+            click("Close")
+            assert destination.is_file() and not f.calls
+        except Exception:
+            screenshot("library-error")
+            raise
         finally:
             browser.close()
             f.app.close()

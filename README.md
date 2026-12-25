@@ -53,11 +53,28 @@ or reset. Folder detection never creates a missing source directory.
 
 ## Manage skills across projects
 
-Save each project in Settings. Add a shared checkout such as
-`~/repos/agent-kit/skills` under **Additional skill folders** for each project
-that should see its library. This keeps the project's own review folder
-available for local edits. To diagnose a shared skill, choose its library as
-the review folder with **Shared · diagnosis only**.
+### Register a Git library once
+
+1. Save your first project in Settings. In **Deployments → Git libraries**,
+   choose **Register checkout** and select an existing, trusted checkout
+   such as `~/repos/agent-kit`. Obo checks `skills/` and then `.agents/skills/`
+   for tracked skills before falling back to the checkout root. You can also
+   choose the exact skills folder. Register each worktree separately.
+2. Click **Show skills** to filter the table to this library. Select a skill
+   and choose **Read instructions** to inspect its current `SKILL.md`. Obo
+   lists readable, Git-tracked skills for all current and future projects.
+   Registration alone leaves every project unchanged and supplies no evidence
+   that an agent saw a skill.
+3. Link the skills you want in this project. Switch projects to choose a
+   different set from the same checkout. Closing Obo has no effect on the
+   links. Keep the checkout at the same path.
+
+Use **Additional skill folders** in Settings for sources specific to one
+project. Keep the review folder pointed at your project's own skills for
+local edits. To diagnose a shared skill, choose its folder as the review
+folder with **Shared · diagnosis only**.
+
+### Compare installations
 
 Open **Deployments** to compare saved projects, or **Check project impact**
 from Skills or Improvements to focus on one source. Refresh rescans the
@@ -96,9 +113,33 @@ or used a skill. See **Skill context** for evidence from a specific turn.
    **Managed links with unavailable sources**. Avoid concurrent edits to the
    link while making changes.
 
-The source checkout, global installations, Git index and Git configuration
-stay unchanged. The private database keeps link records separately from
-reviews. Removing a project link leaves its source and other projects intact.
+Linking leaves the source checkout, global installations, Git index and
+Git configuration unchanged. **Unregister** forgets the library across
+projects and leaves the checkout and all links on disk. Obo keeps local
+link records separately so you can remove a link even when its source is
+unavailable. Register the library again to inspect links that point outside
+the project's other approved folders.
+
+### Review a Git update
+
+Ordinary scans read local state. **Git libraries → Check for updates**
+fetches the current branch's configured upstream and updates its remote
+tracking ref. It uses the checkout's Git configuration and noninteractive
+Git access over HTTPS, SSH or a local path. A detached checkout or branch
+without a supported upstream remains available for linking.
+
+Review the two revisions, changed file names and affected projects. The
+impact list matches files inside installed skill folders, including scripts,
+against saved projects and enabled sources. Other consumers and dependencies
+outside those folders can also be affected. Use Git to inspect the full diff
+when needed. **Back** leaves the working files unchanged.
+
+**Fast-forward checkout** advances the entire checkout to the reviewed
+commit. Every link sees the new files immediately, including personal links.
+Moving or deleting a skill can break links. Obo checks the preview again and
+requires a clean, fast-forwardable checkout. Handle local edits, divergence
+and unfinished Git operations in Git. Avoid concurrent checkout changes
+during the update. Obo does not clone, push or run scheduled updates.
 
 ## First review
 

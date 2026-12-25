@@ -25,6 +25,11 @@ ACTIONS = frozenset(
         "evidence",
         "catalog",
         "deployments",
+        "unregister_library",
+        "library_text",
+        "check_update",
+        "cancel_update",
+        "apply_update",
         "preview_link",
         "apply_link",
         "cancel_link",
@@ -63,7 +68,11 @@ class Bridge:
                 return {"value": None}
             with self._lock:
                 require(isinstance(args, list), "Invalid arguments.")
-                if action == "choose":
+                if action == "register_library":
+                    require(not args, "Choose a checkout using the native dialog.")
+                    folder = self._pick()
+                    result = self._app.register_library(Path(folder)) if folder else None
+                elif action == "choose":
                     require(len(args) == 1, "Choose a folder using the native dialog.")
                     folder = self._pick()
                     result = self._app.choose(args[0], Path(folder)) if folder else None

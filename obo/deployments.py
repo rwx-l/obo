@@ -3,14 +3,14 @@
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import folders, inventory, skills
+from . import folders, inventory, libraries, skills
 from .common import digest
 
 # A review folder, an extra library and a plugin cache provide candidates only.
 INSTALLED = {"Project", "Directory", "Worktree", "User", "System", "Admin"}
 
 
-def scan_project(db, saved, state):
+def scan_project(db, saved, state, registered):
     """Revalidate saved roots before trusting any of their links."""
     config = dict(saved)
     project = Path(config["project"])
@@ -36,7 +36,7 @@ def scan_project(db, saved, state):
             warnings.append(str(library))
             config["skills"] = ""
 
-    scan = inventory.Scan(config, state, deployments=True)
+    scan = inventory.Scan(config, state, deployments=True, registered=registered)
     roots = {project: "Project", **{Path(p): "Worktree" for p in config["worktrees"]}}
     # Restrict nested discovery to working directories previously validated by Obo.
     # Don't walk an entire checkout or open arbitrary paths mentioned in a transcript.
@@ -84,33 +84,52 @@ def working_changes(rows):
 
 
 def matrix(db, profiles, state):
+    registry, registered = libraries.index(db, state)
     projects = []
     sources = {}
     names = defaultdict(set)
+
+    def add(doc):
+        path = doc["absolute"]
+        row = sources.setdefault(
+            path,
+            {
+                "key": digest(path),
+                "library": registered.get(path),
+                "absolute": path,
+                "name": doc["name"],
+                "sha256": doc["sha256"],
+                "repository": doc.get("repository"),
+                "commit": doc.get("commit"),
+                "blob": doc.get("blob"),
+                "cells": {},
+            },
+        )
+        if row["sha256"] != doc["sha256"] or row["commit"] != doc.get("commit"):
+            row["unstable"] = True
+        names[doc["name"]].add(doc["sha256"])
+        return row
+
+    # One library scan per matrix, regardless of how many projects consume it.
+    catalog = inventory.Documents(deployments=True)
+    for source in registered:
+        catalog.add(Path(source), "Library")
+    for doc in catalog.docs.values():
+        add(doc)
+    for lib in registry:
+        lib["count"] = sum(registered[p] == lib["id"] for p in catalog.docs)
+        if any(registered[p] == lib["id"] for p in catalog.warnings):
+            lib["partial"] = True
+
     for project, config in profiles.items():
-        docs, warnings = scan_project(db, config, state)
+        docs, warnings = scan_project(db, config, state, registered)
         projects.append(
             {"path": project, "personal": config.get("personal", False), "warnings": warnings}
         )
         observed = [doc for doc in docs.values() if INSTALLED.intersection(doc["scopes"])]
         counts = Counter(doc["name"] for doc in observed)
-        for path, doc in docs.items():
-            row = sources.setdefault(
-                path,
-                {
-                    "key": digest(path),
-                    "absolute": path,
-                    "name": doc["name"],
-                    "sha256": doc["sha256"],
-                    "repository": doc.get("repository"),
-                    "commit": doc.get("commit"),
-                    "blob": doc.get("blob"),
-                    "cells": {},
-                },
-            )
-            if row["sha256"] != doc["sha256"] or row["commit"] != doc.get("commit"):
-                row["unstable"] = True
-            names[doc["name"]].add(doc["sha256"])
+        for doc in docs.values():
+            row = add(doc)
             installed = bool(INSTALLED.intersection(doc["scopes"]))
             row["cells"][project] = {
                 "id": doc["id"],
@@ -126,4 +145,4 @@ def matrix(db, profiles, state):
         row.pop("blob")
         row["versions"] = len(names[row["name"]])
         row["coverage"] = sum(c["installed"] for c in row["cells"].values())
-    return {"projects": projects, "rows": rows}
+    return {"projects": projects, "rows": rows, "libraries": registry}
