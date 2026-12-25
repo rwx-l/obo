@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import inventory, model, skills
+from . import folders, inventory, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -64,7 +64,7 @@ class App:
         self.history = History(self.db)
         self.config = self.setting("active", {})
         self.profiles = self.setting("projects", {})
-        self.draft = dict(self.config)
+        self.draft: dict[str, Any] = dict(self.config)
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
         )
@@ -83,49 +83,114 @@ class App:
         return json.loads(row[0]) if row else default
 
     def info(self):
-        return {"config": self.config, "profiles": list(self.profiles), "report": self.report}
+        return {
+            "config": self.config,
+            "profiles": list(self.profiles),
+            "report": self.report,
+            "needs_setup": bool(self.missing_folders(self.config)),
+        }
+
+    def missing_folders(self, config):
+        return [
+            key
+            for key in ("project", "source", "skills")
+            if config.get(key)
+            and folders.existing(Path(config[key]), self.home) != Path(config[key])
+        ]
+
+    def draft_view(self, defaults=None):
+        if defaults is None:
+            defaults = folders.suggestions(self.draft.get("project"), self.home)
+        roots = {k: str(v) for k, v in folders.detected_roots(self.home).items()}
+        missing = self.missing_folders(self.draft)
+        missing.extend(
+            k
+            for k, v in self.draft.get("roots", {}).items()
+            if folders.existing(Path(v), self.home) != Path(v)
+        )
+        return {
+            **self.draft,
+            "defaults": defaults,
+            "history_hint": str(folders.codex_home() / "sessions"),
+            "detected": roots,
+            "missing": missing,
+        }
+
+    def start_project(self, project):
+        defaults = folders.suggestions(project, self.home)
+        if project in self.profiles:
+            self.draft = dict(self.profiles[project])
+        else:
+            self.draft = {"personal": True, **defaults}
+            if project:
+                self.draft["project"] = project
+        return self.draft_view(defaults)
 
     def choose(self, kind, path):
         # Called only with the native folder chooser result.
         require(
-            kind in ("project", "skills", "source", "worktree", "extra"), "Unknown folder type."
+            kind in ("project", "skills", "source", "worktree", "extra", *folders.personal_roots()),
+            "Unknown folder type.",
         )
-        resolved = path.resolve(strict=True)
-        require(resolved.is_dir() and resolved.parent != resolved, "Choose a directory below /.")
-        require(
-            not self.home.is_relative_to(resolved) and not resolved.is_relative_to(self.home),
-            "The private state directory must be outside selected folders.",
-        )
+        resolved = folders.validate(path, self.home)
         if kind in ("worktree", "extra"):
             key = "worktrees" if kind == "worktree" else "extra"
             self.draft[key] = sorted({*self.draft.get(key, []), str(resolved)})
+        elif kind in folders.personal_roots():
+            self.draft["roots"] = {**self.draft.get("roots", {}), kind: str(resolved)}
+        elif kind == "project":
+            if str(resolved) != self.draft.get(kind):
+                return self.start_project(str(resolved))
         else:
-            if kind == "project" and str(resolved) != self.draft.get(kind):
-                self.draft = dict(self.profiles.get(str(resolved), {}))
             self.draft[kind] = str(resolved)
-        return self.draft
+            if kind == "skills" and self.draft.get("project"):
+                self.draft["scope"] = folders.review_scope(Path(self.draft["project"]), resolved)
+        return self.draft_view()
 
     def settings(self, reset_worktrees=False):
-        if not reset_worktrees:
-            self.draft = dict(self.config)
         if reset_worktrees:
             self.draft["worktrees"] = []
-        return self.draft
+        elif self.config:
+            self.draft = dict(self.config)
+        else:
+            project = folders.launch_project(self.home)
+            return self.start_project(str(project) if project else "")
+        return self.draft_view()
+
+    def restore_folder(self, kind):
+        if kind in folders.personal_roots():
+            self.draft["roots"] = {
+                k: v for k, v in self.draft.get("roots", {}).items() if k != kind
+            }
+        else:
+            require(kind in ("source", "skills"), "Unknown folder type.")
+            defaults = folders.suggestions(self.draft.get("project"), self.home)
+            require(kind in defaults, "No readable default found. Choose a folder.")
+            self.draft[kind] = defaults[kind]
+            if kind == "skills":
+                self.draft["scope"] = defaults["scope"]
+            return self.draft_view(defaults)
+        return self.draft_view()
 
     def remove_folder(self, kind, index):
         require(kind in ("skills", "extra"), "Unknown folder type.")
         if kind == "skills":
             self.draft["skills"] = ""
+            self.draft["scope"] = "shared"
         else:
-            folders = self.draft.get("extra", [])
-            require(isinstance(index, int) and 0 <= index < len(folders), "Unknown folder.")
-            self.draft["extra"] = folders[:index] + folders[index + 1 :]
-        return self.draft
+            extra = self.draft.get("extra", [])
+            require(isinstance(index, int) and 0 <= index < len(extra), "Unknown folder.")
+            self.draft["extra"] = extra[:index] + extra[index + 1 :]
+        return self.draft_view()
 
     def configure(self, scope, connection, personal=False):
         cfg = dict(self.draft)
         require(
             all(cfg.get(k) for k in ("project", "source")), "Choose a project and history folder."
+        )
+        require(
+            not self.missing_folders(cfg),
+            "A selected folder is unavailable or moved. Choose it again.",
         )
         cfg.setdefault("skills", "")
         cfg["personal"] = personal is True
@@ -143,6 +208,8 @@ class App:
 
     def switch(self, project):
         require(project in self.profiles, "Unknown project.")
+        if self.missing_folders(self.profiles[project]):
+            return {"draft": self.start_project(project)}
         return self.activate(self.profiles[project])
 
     def activate(self, cfg):
@@ -165,7 +232,7 @@ class App:
         require(self.config, "Choose a project first.")
         with self.db:
             self.report = self.history.refresh(self.config, rebuild)
-            inventory.observe(self.db, self.config, now())
+            inventory.observe(self.db, self.config, now(), self.home)
         return self.info()
 
     def search(self, filters):
@@ -190,7 +257,7 @@ class App:
             if focus
             else (selected[0] if selected else None)
         )
-        return inventory.catalog(self.db, self.config, selected, turn)
+        return inventory.catalog(self.db, self.config, selected, turn, self.home)
 
     def source_item(self, key, focus):
         catalog = self.catalog([], focus)

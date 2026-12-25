@@ -2,13 +2,12 @@
 
 import copy
 import json
-import os
 import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import signals, skills
+from . import folders, signals, skills
 from .common import Problem, digest, directory, open_regular, require
 from .history import in_scope
 
@@ -43,7 +42,7 @@ def locations(config, cwd):
 
 
 class Scan:
-    def __init__(self, config, tokens=None):
+    def __init__(self, config, state, tokens=None):
         self.config = config
         self.tokens = tokens
         self.docs: dict[str, dict[str, Any]] = {}
@@ -63,14 +62,25 @@ class Scan:
             except ERRORS:
                 self.warnings.append(str(self.primary))
         if config.get("personal"):
-            home = Path.home()
-            codex = Path(os.environ.get("CODEX_HOME") or home / ".codex")
-            self.instructions(codex, "Global")
-            self.folder(home / ".agents/skills", "User", trusted=True)
-            self.folder(codex / "skills", "User", trusted=True)
-            self.folder(codex / "skills/.system", "System")
-            self.folder(Path("/etc/codex/skills"), "Admin")
-            self.folder(codex / "plugins/cache", "Plugin cache", depth=7)
+            roots = folders.detected_roots(state)
+            for key, value in config.get("roots", {}).items():
+                path = Path(value)
+                if folders.existing(path, state) == path:
+                    roots[key] = path
+                else:
+                    roots.pop(key, None)
+                    self.warnings.append(value)
+            if "global" in roots:
+                self.instructions(roots["global"], "Global")
+            for key in ("user", "legacy"):
+                if key in roots:
+                    self.folder(roots[key], "User", trusted=True)
+            if "system" in roots:
+                self.folder(roots["system"], "System")
+            if "admin" in roots:
+                self.folder(roots["admin"], "Admin")
+            if "plugins" in roots:
+                self.folder(roots["plugins"], "Plugin cache", depth=7)
         for folder in config.get("extra", []):
             self.folder(Path(folder), "Additional", depth=5)
 
@@ -189,7 +199,7 @@ class Scan:
         return self
 
 
-def observe(db, config, stamp):
+def observe(db, config, stamp, state):
     """One immutable first observation per session and cwd. Share identical manifests."""
     pending = db.execute(
         """SELECT DISTINCT s.path,s.session,e.cwd FROM sources s
@@ -201,7 +211,7 @@ def observe(db, config, stamp):
     ).fetchall()
     if not pending:
         return
-    common = Scan(config)
+    common = Scan(config, state)
     versions = {}
     for path, session, cwd in pending:
         if cwd not in versions:
@@ -266,11 +276,11 @@ def usage(db, config, turns, path):
     return result
 
 
-def catalog(db, config, evidence, turn=None):
+def catalog(db, config, evidence, turn, state):
     tokens = skills.terms(" ".join(t["text"] for t in evidence))
     trace = signals.trace(db, turn) if turn else None
     cwd = trace["cwd"] if trace else config["project"]
-    scan = Scan(config, tokens).include(cwd)
+    scan = Scan(config, state, tokens).include(cwd)
     docs = scan.docs
     context = None
     annotations = {}

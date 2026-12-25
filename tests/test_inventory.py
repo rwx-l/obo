@@ -233,6 +233,7 @@ def test_inventory_without_review_folder_and_custom_plugin(local, tmp_path):
         ("extra", extra.parent.parent),
     ]:
         f.app.choose(kind, path)
+    f.app.remove_folder("skills", 0)
     f.app.configure("", CONNECTION, True)
     doc = f.app.catalog([])["skills"][0]
     assert doc["scopes"] == ["Additional"]

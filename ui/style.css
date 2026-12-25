@@ -532,6 +532,19 @@ footer b {
   border-bottom: 1px solid var(--line);
   padding: 11px 0;
 }
+.path > div {
+  flex: 1;
+}
+.path button.defaultChoice {
+  text-align: left;
+  padding-left: 0;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.path .caution {
+  font-size: 12px;
+}
 .path button {
   flex-shrink: 0;
 }

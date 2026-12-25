@@ -6,12 +6,20 @@ export type Config = {
   source: string;
   scope: string;
   personal?: boolean;
+  roots?: Record<string, string>;
   extra?: string[];
   connection: Partial<Connection>;
+};
+export type Draft = Partial<Config> & {
+  defaults: Partial<Pick<Config, "skills" | "source" | "scope">>;
+  history_hint: string;
+  detected: Record<string, string>;
+  missing: string[];
 };
 export type Info = {
   config: Partial<Config>;
   profiles: string[];
+  needs_setup?: boolean;
   report?: {
     available: boolean;
     count: number;
@@ -164,10 +172,10 @@ export type Preview = {
 };
 type Results = {
   info: Info;
-  settings: Partial<Config>;
-  choose: Partial<Config> | null;
+  settings: Draft;
+  choose: Draft | null;
   configure: Info;
-  switch: Info;
+  switch: Info | { draft: Draft };
   refresh: Info;
   search: Matches;
   context: Turn[];
@@ -175,7 +183,8 @@ type Results = {
   catalog: Catalog;
   read_source: { text: string; sha256: string };
   assess: void;
-  remove_folder: Partial<Config>;
+  remove_folder: Draft;
+  restore_folder: Draft;
   skill: Skill;
   preview: Preview | { saved: string };
   discard: void;

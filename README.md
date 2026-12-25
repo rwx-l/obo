@@ -25,13 +25,37 @@ the build and installation after source changes. The desktop app uses
 pywebview's GTK bridge and an inline local document. No web server or
 Node process is needed at runtime.
 
+## Folder settings
+
+On first launch, Obo fills in readable folders it can identify. It waits for
+**Save and index** before reading conversations. Launch Obo from inside a
+checkout to suggest that project, or choose one in Settings.
+
+| Setting | How Obo chooses a default for a new project |
+| --- | --- |
+| Project | The Git worktree containing the launch directory. Outside Git, the launch directory must contain `AGENTS.md` or `.agents/skills` |
+| Codex history | `$CODEX_HOME/sessions`, usually `~/.codex/sessions`. An explicit `CODEX_HOME` keeps the search within that profile |
+| Review folder | The first folder containing a readable Git-tracked `SKILL.md` in `.agents/skills`, `skills`, then `.codex/skills` under the project. Otherwise Obo checks personal skills, including links to a single shared skills checkout |
+| Skill scope | Project only for folders in the same checkout. A separate checkout or personal library defaults to shared, which allows diagnosis only |
+
+Use **Change** or **Choose** to select folders. **Use default** restores a
+detected history or review folder. Remove the review folder to browse
+without selecting an edit target. Expand **Personal and system folders**
+to change the paths for global instructions, personal skills, Codex skills,
+system skills, admin skills and the plugin cache individually. Reset an
+override with **Use default** or **Clear override**.
+
+Saved choices belong to each project and take priority on restart. If a
+saved project, history or review folder is unavailable, Settings flags it
+for repair. Missing optional read-only overrides are skipped until repaired
+or reset. Obo never creates a missing source directory.
+
 ## First review
 
-1. Pick the project root and Codex history folder (usually `~/.codex/sessions`).
-   Optionally choose one Git folder for reviews, and confirm whether its skills
-   are project-specific or shared. Register Git worktrees individually. Check
-   the read-only sources in Settings, then choose **Save and index**. Existing
-   profiles can opt into personal and plugin discovery in Settings.
+1. Check the project and Codex history paths in Settings. Confirm the optional
+   review folder and skill scope. Register Git worktrees individually. Check
+   the read-only sources and choose **Save and index**. Existing profiles can
+   opt into personal and plugin discovery in Settings.
 2. Search words or a quoted phrase with **Ranked**, or use **Literal** for
    punctuation such as `--format` or `A|B`. Select the agent's command and
    your correction. **Review skill** ranks skills by overlapping terms.

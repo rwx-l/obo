@@ -19,6 +19,7 @@ import {
   type Entry,
   type Filters,
   type Info,
+  type Draft,
   type Turn,
   type Catalog,
 } from "./api";
@@ -37,7 +38,7 @@ const tabs = ["Conversations", "Skills", "Improvements"];
 function App() {
   const [tab, select] = useState(0);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
-  const [settings, configure] = useState(false);
+  const [settings, configure] = useState<Draft>();
   const [report, showReport] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState("");
@@ -59,14 +60,13 @@ function App() {
     async function boot() {
       const data = await call("info");
       update(data);
-      if (data.config.project) await refresh();
+      if (data.config.project && !data.needs_setup) await refresh();
       else await options();
     }
     boot();
   }, []);
   async function options() {
-    await call("settings");
-    configure(true);
+    configure(await call("settings"));
   }
   async function find(filters: Filters) {
     const matches = await call("search", filters);
@@ -90,7 +90,7 @@ function App() {
     }
   }
   async function activate(data: Info) {
-    configure(false);
+    configure(undefined);
     update(data);
     warn("");
     if (
@@ -175,9 +175,11 @@ function App() {
                 aria-label="Active project"
                 title={project}
                 value={project}
-                onChange={async (e) =>
-                  activate(await call("switch", e.target.value))
-                }
+                onChange={async (e) => {
+                  const result = await call("switch", e.target.value);
+                  if ("draft" in result) configure(result.draft);
+                  else await activate(result);
+                }}
               >
                 {info.profiles.map((p) => (
                   <option key={p} value={p}>
@@ -267,12 +269,13 @@ function App() {
       {settings && (
         <Settings
           info={info}
-          close={() => configure(false)}
+          draft={settings}
+          close={() => configure(undefined)}
           activate={activate}
           deleted={() => {
             history([]);
             display(undefined);
-            configure(false);
+            configure(undefined);
             select(0);
           }}
         />

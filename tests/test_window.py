@@ -25,7 +25,11 @@ def test_window(tmp_path, monkeypatch):
     user = tmp_path / "account/.agents/skills"
     user.mkdir(parents=True)
     (user / "release").symlink_to(fixture.path.parent)
-    choices = iter([fixture.project, fixture.source, fixture.skills])
+    alternate = tmp_path / "other-sessions"
+    alternate.mkdir()
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex/sessions").symlink_to(fixture.source)
+    choices = iter([alternate, fixture.path.parent])
     bridge = Bridge(fixture.app, lambda: str(next(choices)))
     errors = []
     with playwright.sync_playwright() as pw:
@@ -33,6 +37,7 @@ def test_window(tmp_path, monkeypatch):
         # Keep the inventory deterministic even if the test host has custom skills.
         monkeypatch.setenv("HOME", str(tmp_path / "account"))
         monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+        monkeypatch.chdir(fixture.path.parent)
         page = browser.new_page(viewport={"width": 1240, "height": 800})
         page.set_default_timeout(4000)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -52,14 +57,33 @@ def test_window(tmp_path, monkeypatch):
         try:
             page.get_by_text("Set up Obo").wait_for()
             screenshot("setup")
-            for i in range(3):
-                page.locator(".path").nth(i).get_by_role("button", name="Choose").click()
-            page.get_by_label("Skill scope").select_option("project")
+            for index, expected in enumerate([fixture.project, fixture.source, fixture.skills]):
+                assert page.locator(".path code").nth(index).text_content() == str(expected)
+            assert page.get_by_label("Skill scope").input_value() == "project"
+            assert not fixture.app.config and not fixture.app.report
+            page.locator('[data-picker="source"]').click()
+            page.get_by_text(str(alternate), exact=True).wait_for()
+            page.locator(".path").nth(1).get_by_text("Use default").click()
+            page.get_by_text(str(fixture.source), exact=True).wait_for()
+            click("Remove review folder")
+            page.get_by_text("No review folder selected").wait_for()
+            page.locator(".path").nth(2).get_by_text("Use default").click()
+            page.get_by_text(str(fixture.skills), exact=True).wait_for()
             page.get_by_text("Model connection · optional").click()
             page.get_by_label("Chat Completions URL").fill(
                 "http://127.0.0.1:9981/v1/chat/completions"
             )
             page.get_by_label("Model ID").fill("test")
+            click("Save and index")
+            click("Settings")
+            page.get_by_text("Personal and system folders").click()
+            page.locator('[data-picker="plugins"]').click()
+            page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
+            click("Save and index")
+            click("Settings")
+            page.get_by_text("Personal and system folders").click()
+            page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
+            click("Clear override")
             click("Save and index")
             click("Skill context")
             page.get_by_text("What could have shaped this turn?").wait_for()
