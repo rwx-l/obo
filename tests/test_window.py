@@ -13,18 +13,26 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 
 @pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_window(tmp_path):
+def test_window(tmp_path, monkeypatch):
     fixture = Fixture(tmp_path)
     fixture.file.write_text(
         fixture.file.read_text().replace(
             "Build the release SBOM.", "<img src=x onerror=alert(1)> Write another file."
         )
     )
+    rules = fixture.project / "AGENTS.md"
+    rules.write_text("Always preserve the separate vulnerability scan.")
+    user = tmp_path / "account/.agents/skills"
+    user.mkdir(parents=True)
+    (user / "release").symlink_to(fixture.path.parent)
     choices = iter([fixture.project, fixture.source, fixture.skills])
     bridge = Bridge(fixture.app, lambda: str(next(choices)))
     errors = []
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        # Keep the inventory deterministic even if the test host has custom skills.
+        monkeypatch.setenv("HOME", str(tmp_path / "account"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
         page = browser.new_page(viewport={"width": 1240, "height": 800})
         page.set_default_timeout(4000)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -53,6 +61,19 @@ def test_window(tmp_path):
             )
             page.get_by_label("Model ID").fill("test")
             click("Save and index")
+            click("Skill context")
+            page.get_by_text("What could have shaped this turn?").wait_for()
+            screenshot("inventory")
+            page.get_by_label("Filter sources").select_option("Instructions")
+            page.locator("aside .result").filter(has_text="AGENTS.md").click()
+            page.get_by_text("Always preserve the separate vulnerability scan.").wait_for()
+            assert not page.get_by_text("Preview request").count()
+            page.get_by_label("Your assessment").select_option("Followed")
+            page.wait_for_function(
+                """document.querySelector('[aria-label="Your assessment"]').value === 'Followed'"""
+            )
+            screenshot("instructions")
+            click("Conversations")
             page.get_by_label("Search conversations").fill("spdx-json")
             click("Search")
             page.locator("main mark").first.wait_for()
@@ -62,6 +83,8 @@ def test_window(tmp_path):
             screenshot("conversation")
             click("Review skill")
             page.locator("aside .result").filter(has_text="release/SKILL.md").click()
+            page.get_by_text("Source and version").click()
+            page.get_by_text("Linked from", exact=False).first.wait_for()
             page.get_by_text("Standing rule for this project").click()
             screenshot("skill")
             click("Preview request")

@@ -122,6 +122,9 @@ export function Settings({
   deleted: () => void;
 }) {
   const [cfg, set] = useState<Partial<Config>>(info.config);
+  const [personal, setPersonal] = useState(
+    cfg.personal ?? !info.config.project,
+  );
   const [scope, setScope] = useState(cfg.scope || "");
   const [conn, connect] = useState<Connection>({ ...empty, ...cfg.connection });
   const [erase, confirm] = useState("");
@@ -132,6 +135,7 @@ export function Settings({
     set(next);
     if (k === "project") {
       setScope(next.scope || "");
+      setPersonal(next.personal ?? !next.source);
       connect({ ...empty, ...next.connection });
     }
   }
@@ -142,14 +146,16 @@ export function Settings({
     >
       <div className="scroll pad">
         <p>
-          Choose a project, its Codex sessions and a Git folder containing your
-          skills. Check the resolved paths before indexing. Search works
-          offline.
+          Choose a project and its Codex sessions. Obo finds project skills and
+          instructions automatically. Choose a Git folder to review tracked
+          skills.
         </p>
         {(["project", "source", "skills"] as const).map((k, i) => (
           <div key={k} className="path">
             <div>
-              <b>{["Project", "Codex history", "Skills"][i]}</b>
+              <b>
+                {["Project", "Codex history", "Review folder · optional"][i]}
+              </b>
               <code>
                 {cfg[k] ||
                   [
@@ -159,6 +165,16 @@ export function Settings({
                   ][i]}
               </code>
             </div>
+            {k === "skills" && cfg.skills && (
+              <button
+                aria-label="Remove review folder"
+                onClick={async () =>
+                  set(await call("remove_folder", "skills", 0))
+                }
+              >
+                <X />
+              </button>
+            )}
             <button disabled={!cfg.project && i > 0} onClick={() => pick(k)}>
               <FolderOpen />
               {cfg[k] ? "Change" : "Choose"}
@@ -169,6 +185,7 @@ export function Settings({
           <label>Skill scope</label>
           <select
             aria-label="Skill scope"
+            disabled={!cfg.skills}
             value={scope}
             onChange={(e) => setScope(e.target.value)}
           >
@@ -177,6 +194,39 @@ export function Settings({
             <option value="shared">Shared · diagnosis only</option>
           </select>
         </div>
+        <h3>Read-only sources</h3>
+        <label className="radio">
+          <input
+            type="checkbox"
+            checked={personal}
+            onChange={(e) => setPersonal(e.target.checked)}
+          />
+          Include personal skills, global instructions, system skills and cached
+          plugins
+        </label>
+        <small>
+          Reads local Codex folders and linked user skills. Obo saves paths,
+          file hashes and Git revisions on first scan. Only the review folder
+          can supply an edit target.
+        </small>
+        <Fold title={"Additional skill folders · " + (cfg.extra?.length || 0)}>
+          {cfg.extra?.map((folder, i) => (
+            <div className="row" key={folder}>
+              <code>{folder}</code>
+              <button
+                onClick={async () =>
+                  set(await call("remove_folder", "extra", i))
+                }
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <button disabled={!cfg.project} onClick={() => pick("extra")}>
+            <FolderOpen />
+            Add folder
+          </button>
+        </Fold>
         <Fold title="Additional Git worktrees">
           {cfg.worktrees?.map((w) => (
             <code key={w}>{w}</code>
@@ -211,11 +261,9 @@ export function Settings({
                 spellCheck={false}
                 value={conn[k]}
                 placeholder={
-                  [
-                    "https://…/v1/chat/completions",
-                    "Model ID",
-                    "OBO_API_KEY",
-                  ][i]
+                  ["https://…/v1/chat/completions", "Model ID", "OBO_API_KEY"][
+                    i
+                  ]
                 }
                 onChange={(e) => connect({ ...conn, [k]: e.target.value })}
               />
@@ -232,9 +280,9 @@ export function Settings({
               Rebuild index
             </button>
             <p>
-              Deleting reviews permanently removes all saved decisions, outcomes
-              and undo copies for {info.config.project}. Applied files stay
-              unchanged.
+              Deleting reviews permanently removes all saved decisions,
+              outcomes, undo copies, assessments and first-scan snapshots for{" "}
+              {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
               <input
@@ -261,8 +309,10 @@ export function Settings({
         <span>Local data stays in your private state directory.</span>
         <button
           className="primary"
-          disabled={!scope || !cfg.project || !cfg.source || !cfg.skills}
-          onClick={async () => activate(await call("configure", scope, conn))}
+          disabled={!cfg.project || !cfg.source || (!!cfg.skills && !scope)}
+          onClick={async () =>
+            activate(await call("configure", scope, conn, personal))
+          }
         >
           Save and index
         </button>

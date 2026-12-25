@@ -7,7 +7,6 @@ import secrets
 import stat
 import subprocess
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -129,32 +128,18 @@ def terms(text):
     }
 
 
-def catalog(config, evidence):
-    root = Path(config["skills"])
-    matches: list[dict[str, Any]] = []
-    warnings = []
-    tokens = terms(" ".join(t["text"] for t in evidence))
-    for path in tracked(root):
-        try:
-            skill = read(root, path)
-            text = skill.pop("text")
-            _, body, _ = split(text)
-            names = terms(skill["name"] + " " + skill["description"])
-            common = tokens & (terms(body) | names)
-            score = len(common) + 2 * len(tokens & names)
-            line = max(body.splitlines(), key=lambda s: len(terms(s) & tokens), default="")
-            matches.append(
-                {
-                    **skill,
-                    "score": score,
-                    "matched": sorted(common)[:8],
-                    "passage": line[:300] if terms(line) & tokens else "",
-                }
-            )
-        except (Problem, OSError, UnicodeError):
-            warnings.append(path)
-    matches.sort(key=lambda x: (-x["score"], x["name"]))
-    return {"skills": matches, "warnings": warnings}
+def rank(name, description, body, tokens):
+    if not tokens:
+        return {"score": 0, "matched": [], "passage": ""}
+    names = terms(name + " " + description)
+    common = tokens & (terms(body) | names)
+    score = len(common) + 2 * len(tokens & names)
+    line = max(body.splitlines(), key=lambda s: len(terms(s) & tokens), default="")
+    return {
+        "score": score,
+        "matched": sorted(common)[:8],
+        "passage": line[:300] if terms(line) & tokens else "",
+    }
 
 
 def skill(config, key):
@@ -169,6 +154,7 @@ def skill(config, key):
     index = git(root, "cat-file", "blob", ":" + prefix + path)
     return {
         **result,
+        "sha256": digest(result["text"].encode()),
         "revision": revision.decode().strip() if revision else "",
         "staged": index != base,
         "dirty": index != result["text"].encode(),

@@ -20,7 +20,7 @@ import {
   type Filters,
   type Info,
   type Turn,
-  type Summary,
+  type Catalog,
 } from "./api";
 import { Conversations, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
@@ -43,10 +43,8 @@ function App() {
   const [busy, wait] = useState("");
   const [state, set] = useState(blank);
   const [refs, choose] = useState<string[]>([]);
-  const [skillList, catalog] = useState<{
-    skills: Summary[];
-    warnings: string[];
-  }>({ skills: [], warnings: [] });
+  const [skillList, catalog] = useState<Catalog>({ skills: [], warnings: [] });
+  const [revision, bump] = useState(0);
   const [turns, evidence] = useState<Turn[]>([]);
   const [entries, history] = useState<Entry[]>([]);
   const [details, display] = useState<Details>();
@@ -85,7 +83,7 @@ function App() {
     try {
       update(await call("refresh"));
       await find(state.filters);
-      if (tab === 1) await browse();
+      if (tab === 1) await browse(refs, skillList.context?.ref);
       if (tab === 2) await improvements();
     } finally {
       wait("");
@@ -100,10 +98,13 @@ function App() {
       project === data.config.project &&
       info.config.source === data.config.source &&
       info.config.skills === data.config.skills &&
-      info.config.scope === data.config.scope
+      info.config.scope === data.config.scope &&
+      JSON.stringify(info.config.worktrees) ===
+        JSON.stringify(data.config.worktrees)
     ) {
       if (tab === 2) await improvements();
       else if (tab === 0) await find(state.filters);
+      else await browse(refs, skillList.context?.ref);
       return;
     }
     choose([]);
@@ -119,9 +120,10 @@ function App() {
     const turns = await call("context", ref);
     set((s) => ({ ...s, turns, focus: ref }));
   }
-  async function browse(ids = refs) {
-    const data = await call("catalog", ids);
+  async function browse(ids = refs, focus = ids.at(-1) || state.focus) {
+    const data = await call("catalog", ids, focus);
     catalog(data);
+    bump((n) => n + 1);
     evidence(await call("evidence", ids));
     history(await call("reviews"));
     select(1);
@@ -208,6 +210,7 @@ function App() {
         clear={() => choose([])}
         toggle={toggle}
         review={() => browse()}
+        sources={(id) => browse(refs, id)}
         open={open}
         find={find}
         visible={tab === 0}
@@ -217,7 +220,8 @@ function App() {
           {...shared}
           config={info.config}
           {...skillList}
-          initial=""
+          key={revision}
+          focusTurn={(id) => browse(refs, id)}
           remove={toggle}
           turns={turns}
           related={(q) => {

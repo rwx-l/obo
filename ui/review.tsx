@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  FileText,
   History,
   Search,
   Undo2,
@@ -19,8 +18,10 @@ import {
   type Preview,
   type Turn,
   type Summary,
+  type Catalog,
 } from "./api";
 import { Citation, Dialog, Diff, Fold } from "./common";
+import { Sources, Overview, Provenance } from "./inventory";
 
 type Shared = {
   entries: Entry[];
@@ -28,20 +29,20 @@ type Shared = {
   open: (ref: string) => void;
   selected: string[];
 };
-type SkillsProps = Shared & {
-  config: Partial<Config>;
-  skills: Summary[];
-  warnings: string[];
-  initial: string;
-  related: (q: string) => void;
-  remove: (ref: string) => void;
-  turns: Turn[];
-};
+type SkillsProps = Shared &
+  Catalog & {
+    config: Partial<Config>;
+    focusTurn: (ref: string) => void;
+    related: (q: string) => void;
+    remove: (ref: string) => void;
+    turns: Turn[];
+  };
 export function Skills({
   config,
   skills,
   warnings,
-  initial,
+  context,
+  focusTurn,
   related,
   remove,
   turns,
@@ -50,17 +51,34 @@ export function Skills({
   open,
   selected,
 }: SkillsProps) {
-  const [key, choose] = useState(initial);
+  const [key, choose] = useState("");
+  const item = skills.find((s) => s.id === key);
+  const [readOnly, showText] = useState("");
+  const inventory = { skills, warnings, context };
+  const [stale, warn] = useState(false);
   const [skill, show] = useState<Skill>();
   const [intent, decide] = useState("");
   const [contrary, flag] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview>();
   const [sending, send] = useState(false);
-  const [filter, query] = useState("");
-  async function select(id: string) {
-    const current = await call("skill", id);
-    choose(id);
-    show(current);
+  async function select(source: Summary) {
+    const result = source.tracked ? await call("skill", source.id) : undefined;
+    const read =
+      source.tracked || source.missing
+        ? undefined
+        : await call("read_source", source.id, context?.ref || "");
+    if (
+      (read && read.sha256 !== source.sha256) ||
+      (result && result.sha256 !== source.sha256)
+    ) {
+      warn(true);
+      return;
+    }
+    warn(false);
+    choose(source.id);
+    show(result);
+    showText(read?.text || "");
+    decide("");
   }
   async function prepare() {
     const p = await call(
@@ -84,74 +102,56 @@ export function Skills({
     }
   }
   const history = entries.filter((e) => e.skill === key);
-  const matches = skills.filter((s) =>
-    (s.name + " " + s.description + " " + s.path)
-      .toLowerCase()
-      .includes(filter.toLowerCase()),
-  );
   const shown = turns.filter((t) => selected.includes(t.ref));
   const allowed = intent === "standing" && config.scope === "project";
   return (
     <section className="split">
-      <aside>
-        <div className="pad">
-          <h2>{selected.length ? "Choose a skill" : "Skills"}</h2>
-          <input
-            type="search"
-            placeholder="Filter skills"
-            value={filter}
-            onChange={(e) => query(e.target.value)}
-          />
-          <small>
-            {config.skills} · {config.scope}
-          </small>
-        </div>
-        <div className="scroll results">
-          {matches.map((s) => (
-            <button
-              key={s.id}
-              className={"result " + (key === s.id ? "active" : "")}
-              onClick={() => select(s.id)}
-            >
-              <b>
-                <FileText />
-                {s.name}
-              </b>
-              <span>{s.description}</span>
-              {!!s.matched.length && (
-                <small className="match">Matches {s.matched.join(", ")}</small>
-              )}
-              {s.passage && <code>{s.passage}</code>}
-              <small>{s.path}</small>
-            </button>
-          ))}
-          {!matches.length && (
-            <p className="pad">
-              No tracked skills found. Check your folder and filter.
-            </p>
-          )}
-          {warnings.length > 0 && (
-            <p className="notice">
-              Skipped invalid or unsafe skills · {warnings.join(", ")}
-            </p>
-          )}
-        </div>
-      </aside>
+      <Sources
+        {...inventory}
+        selected={key}
+        choose={select}
+        turns={shown}
+        focusTurn={focusTurn}
+      />
       <main>
-        {!skill ? (
-          <div className="empty">
-            <FileText />
-            <h2>
-              {selected.length
-                ? "Confirm the target skill"
-                : "Inspect a working copy"}
-            </h2>
-            <p>
-              {selected.length
-                ? "Choose a skill from the list. Matching words help rank candidates."
-                : "Choose a skill to read its instructions and find related conversations."}
-            </p>
-          </div>
+        {stale && (
+          <p className="notice">
+            The file has changed. Refresh before reviewing it.
+          </p>
+        )}
+        {!item ? (
+          <Overview {...inventory} open={open} />
+        ) : !skill ? (
+          <>
+            <header>
+              <div>
+                <h2>{item.name}</h2>
+                <small>{item.absolute}</small>
+              </div>
+              <button onClick={() => choose("")}>Overview</button>
+            </header>
+            <div className="scroll paper" key={key}>
+              <Provenance item={item} context={context} />
+              {item.missing ? (
+                <p>
+                  This source is absent from the current inventory. Transcript
+                  paths are never opened directly.
+                </p>
+              ) : (
+                <>
+                  <h3>Current instructions</h3>
+                  <pre>{readOnly}</pre>
+                </>
+              )}
+            </div>
+            <footer>
+              <span>Local inspection only</span>
+              <button onClick={() => related(item.name)}>
+                <Search />
+                Find related turns
+              </button>
+            </footer>
+          </>
         ) : (
           <>
             <header>
@@ -161,25 +161,29 @@ export function Skills({
                   {config.skills}/{skill.path}
                 </small>
               </div>
-              <button
-                onClick={() =>
-                  related(
-                    [
-                      skill.name,
-                      ...(
-                        skill.description.match(
-                          /[\p{L}\p{N}][\p{L}\p{N}-]{3,}/gu,
-                        ) || []
-                      ).slice(0, 6),
-                    ].join(" "),
-                  )
-                }
-              >
-                <Search />
-                Find related turns
-              </button>
+              <div className="actions">
+                <button onClick={() => choose("")}>Overview</button>
+                <button
+                  onClick={() =>
+                    related(
+                      [
+                        skill.name,
+                        ...(
+                          skill.description.match(
+                            /[\p{L}\p{N}][\p{L}\p{N}-]{3,}/gu,
+                          ) || []
+                        ).slice(0, 6),
+                      ].join(" "),
+                    )
+                  }
+                >
+                  <Search />
+                  Find related turns
+                </button>
+              </div>
             </header>
             <div className="scroll paper" key={key}>
+              <Provenance item={item} context={context} />
               <div className="row">
                 <b>Working copy</b>
                 <small>
@@ -289,6 +293,7 @@ export function Skills({
               <button
                 className="primary"
                 disabled={
+                  stale ||
                   !intent ||
                   !shown.length ||
                   shown.every((t) => contrary.includes(t.ref)) ||
@@ -345,6 +350,17 @@ export function Skills({
       )}
     </section>
   );
+}
+
+function signalLabel(
+  signals?: "Unknown" | { event: string; line: number; via_alias?: boolean }[],
+) {
+  if (!signals || signals === "Unknown") return "Historical skill use unknown";
+  return signals
+    .map(
+      (s) => s.event + " · L" + s.line + (s.via_alias ? " (linked path)" : ""),
+    )
+    .join(", ");
 }
 
 type DetailProps = Shared & {
@@ -476,9 +492,10 @@ export function Improvements({
                   {details.evidence.map((t) => (
                     <Citation key={t.ref} turn={t} open={open}>
                       {r.contrary.includes(t.ref) && <b>Counterexample</b>}
+                      <small>{signalLabel(r.usage?.[t.ref])}</small>
                     </Citation>
                   ))}
-                  <small>Historical skill use is unknown.</small>
+                  <small>These signals cannot establish compliance.</small>
                 </div>
                 <div>
                   <h3>{p ? "Diagnosis" : "Local decision"}</h3>

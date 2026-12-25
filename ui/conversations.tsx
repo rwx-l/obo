@@ -38,6 +38,7 @@ type Props = {
   refs: string[];
   toggle: (ref: string) => void;
   review: () => void;
+  sources: (ref: string) => void;
   open: (ref: string) => void;
   find: (f: Filters) => Promise<void>;
   visible: boolean;
@@ -48,6 +49,7 @@ export function Conversations({
   refs,
   toggle,
   review,
+  sources,
   open,
   find,
   visible,
@@ -259,7 +261,10 @@ export function Conversations({
                 <div className="eyebrow">Codex session</div>
                 <h3>{turns[0].session}</h3>
               </div>
-              <span className="muted">Select turns to review</span>
+              <button onClick={() => sources(focus)}>
+                <BookOpen />
+                Skill context
+              </button>
             </header>
             <div className="scroll paper">
               {turns.map((t) => (
@@ -274,19 +279,24 @@ export function Conversations({
                 >
                   <div className="row">
                     <Speaker turn={t} />
-                    <button
-                      aria-pressed={refs.includes(t.ref)}
-                      onClick={() => toggle(t.ref)}
-                    >
-                      {refs.includes(t.ref) ? (
-                        <>
-                          <Check />
-                          Selected
-                        </>
-                      ) : (
-                        "Select"
-                      )}
-                    </button>
+                    <div className="actions">
+                      <button className="link" onClick={() => sources(t.ref)}>
+                        View context
+                      </button>
+                      <button
+                        aria-pressed={refs.includes(t.ref)}
+                        onClick={() => toggle(t.ref)}
+                      >
+                        {refs.includes(t.ref) ? (
+                          <>
+                            <Check />
+                            Selected
+                          </>
+                        ) : (
+                          "Select"
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <p className="plain">
                     <Mark text={t.text} filters={filters} />
