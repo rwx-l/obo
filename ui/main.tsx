@@ -19,6 +19,7 @@ import {
   type Entry,
   type Filters,
   type Info,
+  type Skill,
   type Turn,
   type Summary,
 } from "./api";
@@ -43,6 +44,7 @@ function App() {
   const [busy, wait] = useState("");
   const [state, set] = useState(blank);
   const [refs, choose] = useState<string[]>([]);
+  const [skill, setSkill] = useState<Skill>();
   const [skillList, catalog] = useState<{
     skills: Summary[];
     warnings: string[];
@@ -107,6 +109,7 @@ function App() {
       return;
     }
     choose([]);
+    setSkill(undefined);
     set(blank);
     display(undefined);
     history([]);
@@ -121,14 +124,20 @@ function App() {
   }
   async function browse(ids = refs) {
     const data = await call("catalog", ids);
+    const target =
+      skill && data.skills.some((s) => s.id === skill.id)
+        ? await call("skill", skill.id)
+        : undefined;
     catalog(data);
     evidence(await call("evidence", ids));
     history(await call("reviews"));
+    setSkill(target);
     select(1);
   }
   async function inspect(id: string) {
     display(await call("inspect", id));
     history(await call("reviews"));
+    setSkill(undefined);
     select(2);
   }
   async function improvements() {
@@ -136,6 +145,7 @@ function App() {
     history(list);
     const id = list.find((e) => e.id === details?.review.id)?.id || list[0]?.id;
     display(id ? await call("inspect", id) : undefined);
+    setSkill(undefined);
     select(2);
   }
   function toggle(id: string) {
@@ -217,7 +227,8 @@ function App() {
           {...shared}
           config={info.config}
           {...skillList}
-          initial=""
+          skill={skill}
+          setSkill={setSkill}
           remove={toggle}
           turns={turns}
           related={(q) => {
@@ -268,6 +279,7 @@ function App() {
           deleted={() => {
             history([]);
             display(undefined);
+            setSkill(undefined);
             configure(false);
             select(0);
           }}

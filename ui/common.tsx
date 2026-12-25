@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, FolderOpen, X } from "lucide-react";
 import {
   call,
   type Turn,
   type Config,
-  type Connection,
+  type CodexStatus,
   type Info,
 } from "./api";
 
@@ -110,6 +110,13 @@ export function Citation({
 }
 
 const empty = { endpoint: "", model: "", secret: "" };
+
+function connection(cfg: Partial<Config>) {
+  const c = cfg.connection;
+  if (c?.provider === "codex") return { mode: "codex", api: empty };
+  return { mode: c?.endpoint ? "api" : "off", api: { ...empty, ...c } };
+}
+
 export function Settings({
   info,
   close,
@@ -123,7 +130,26 @@ export function Settings({
 }) {
   const [cfg, set] = useState<Partial<Config>>(info.config);
   const [scope, setScope] = useState(cfg.scope || "");
-  const [conn, connect] = useState<Connection>({ ...empty, ...cfg.connection });
+  const [{ mode, api }, connect] = useState(() => connection(cfg));
+  const [login, setLogin] = useState<CodexStatus>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (mode !== "codex") return;
+    let active = true;
+    setLogin(undefined);
+    call("codex_status").then(
+      (result) => {
+        if (active) setLogin(result);
+      },
+      () => {
+        if (active)
+          setLogin({ ready: false, message: "Could not check Codex sign-in." });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [mode, attempt]);
   const [erase, confirm] = useState("");
   const first = !info.config.project;
   async function pick(k: string) {
@@ -132,7 +158,7 @@ export function Settings({
     set(next);
     if (k === "project") {
       setScope(next.scope || "");
-      connect({ ...empty, ...next.connection });
+      connect(connection(next));
     }
   }
   return (
@@ -192,36 +218,68 @@ export function Settings({
             )}
           </div>
         </Fold>
-        <Fold title="Model connection · optional" open={!!conn.endpoint}>
-          <p>
-            Only Analyse sends the previewed text. Remote requests may incur
-            charges. Leave all fields blank to disable.
-          </p>
-          {(["endpoint", "model", "secret"] as const).map((k, i) => (
-            <label className="field" key={k}>
-              {
-                [
-                  "Chat Completions URL",
-                  "Model ID",
-                  "Environment variable name · optional",
-                ][i]
-              }
-              <input
-                autoComplete="off"
-                spellCheck={false}
-                value={conn[k]}
-                placeholder={
+        <div className="row">
+          <label htmlFor="connection">Model connection</label>
+          <select
+            id="connection"
+            value={mode}
+            onChange={(e) => connect({ mode: e.target.value, api })}
+          >
+            <option value="off">Off · local only</option>
+            <option value="codex">Codex subscription</option>
+            <option value="api">Chat Completions API</option>
+          </select>
+        </div>
+        {mode === "codex" && (
+          <>
+            <div className="row">
+              <span role="status" className={login?.ready ? "muted" : "notice"}>
+                {login?.message ?? "Checking Codex sign-in…"}
+              </span>
+              <button disabled={!login} onClick={() => retry(attempt + 1)}>
+                Check again
+              </button>
+            </div>
+            <p>
+              Analyse runs a read-only review through your local Codex CLI. Your
+              plan’s usage limits apply.
+            </p>
+          </>
+        )}
+        {mode === "api" && (
+          <>
+            <p>
+              Only Analyse sends the previewed text. Remote requests may incur
+              charges.
+            </p>
+            {(["endpoint", "model", "secret"] as const).map((k, i) => (
+              <label className="field" key={k}>
+                {
                   [
-                    "https://…/v1/chat/completions",
+                    "Chat Completions URL",
                     "Model ID",
-                    "OBO_API_KEY",
+                    "Environment variable name · optional",
                   ][i]
                 }
-                onChange={(e) => connect({ ...conn, [k]: e.target.value })}
-              />
-            </label>
-          ))}
-        </Fold>
+                <input
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={api[k]}
+                  placeholder={
+                    [
+                      "https://…/v1/chat/completions",
+                      "Model ID",
+                      "OBO_API_KEY",
+                    ][i]
+                  }
+                  onChange={(e) =>
+                    connect({ mode, api: { ...api, [k]: e.target.value } })
+                  }
+                />
+              </label>
+            ))}
+          </>
+        )}
         {!first && (
           <Fold title="Manage local data">
             <p>
@@ -261,8 +319,27 @@ export function Settings({
         <span>Local data stays in your private state directory.</span>
         <button
           className="primary"
-          disabled={!scope || !cfg.project || !cfg.source || !cfg.skills}
-          onClick={async () => activate(await call("configure", scope, conn))}
+          disabled={
+            !scope ||
+            !cfg.project ||
+            !cfg.source ||
+            !cfg.skills ||
+            (mode === "codex" && !login?.ready) ||
+            (mode === "api" && (!api.endpoint.trim() || !api.model.trim()))
+          }
+          onClick={async () =>
+            activate(
+              await call(
+                "configure",
+                scope,
+                mode === "codex"
+                  ? { provider: "codex" }
+                  : mode === "api"
+                    ? api
+                    : empty,
+              ),
+            )
+          }
         >
           Save and index
         </button>

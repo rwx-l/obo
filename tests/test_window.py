@@ -47,7 +47,7 @@ def test_window(tmp_path):
             for i in range(3):
                 page.locator(".path").nth(i).get_by_role("button", name="Choose").click()
             page.get_by_label("Skill scope").select_option("project")
-            page.get_by_text("Model connection · optional").click()
+            page.get_by_label("Model connection").select_option("api")
             page.get_by_label("Chat Completions URL").fill(
                 "http://127.0.0.1:9981/v1/chat/completions"
             )
@@ -61,6 +61,7 @@ def test_window(tmp_path):
             page.locator(".turn").nth(2).get_by_text("Select", exact=True).click()
             screenshot("conversation")
             click("Review skill")
+            page.get_by_text("Confirm the target skill").wait_for()
             page.locator("aside .result").filter(has_text="release/SKILL.md").click()
             page.get_by_text("Standing rule for this project").click()
             screenshot("skill")
@@ -92,3 +93,71 @@ def test_window(tmp_path):
         finally:
             browser.close()
             fixture.app.close()
+
+
+@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
+def test_subscription_settings_and_preview(tmp_path, monkeypatch):
+    fixture = Fixture(tmp_path)
+    fixture.setup("shared")
+    other = fixture.skills / "audit/SKILL.md"
+    other.parent.mkdir()
+    other.write_text(fixture.path.read_text().replace("name: release", "name: audit"))
+    fixture.git("add", str(other))
+    cli = tmp_path / "codex"
+    cli.write_text("#!/bin/sh\necho 'Logged in using ChatGPT' >&2\n")
+    cli.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    bridge = Bridge(fixture.app, lambda: None)
+    try:
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+            page = browser.new_page(viewport={"width": 1240, "height": 800})
+            page.set_default_timeout(4000)
+            page.expose_function("invoke", bridge.invoke)
+            page.set_content(document())
+            page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                            dispatchEvent(new Event("pywebviewready"))}""")
+
+            def click(name):
+                page.get_by_role("button", name=name, exact=True).first.click()
+
+            page.locator(".turn").first.wait_for()
+            click("Settings")
+            selector = page.get_by_label("Model connection")
+            assert selector.input_value() == "api"
+            selector.select_option("codex")
+            page.get_by_text("Signed in with ChatGPT.", exact=True).wait_for()
+            assert not page.get_by_label("Chat Completions URL").count()
+            click("Save and index")
+            page.locator(".status").get_by_text("Codex subscription").wait_for()
+            click("Settings")
+            assert selector.input_value() == "codex"
+            selector.select_option("off")
+            click("Close")
+            click("Skills")
+            page.locator("aside .result").filter(has_text="release/SKILL.md").click()
+            click("Find related turns")
+            page.locator(".caption", has_text="Related turns").wait_for()
+            fixture.path.write_text(fixture.path.read_text() + "\nUpdated instructions.\n" * 60)
+            click("Select")
+            click("Review skill")
+            page.get_by_role("heading", name="release", exact=True).wait_for()
+            assert "audit/SKILL.md" in page.locator("aside .result:visible").first.inner_text()
+            assert "Updated instructions." in page.locator("main .paper > pre").inner_text()
+            playwright.expect(page.get_by_text("Selected evidence · 1")).to_be_in_viewport()
+            page.get_by_text("Standing rule for this project").click()
+            click("Preview request")
+            dialog = page.get_by_role("dialog")
+            assert "Diagnosis only" in dialog.inner_text()
+            assert "Codex subscription" in dialog.inner_text()
+            assert "Updated instructions." in dialog.inner_text()
+            assert "API use" not in dialog.inner_text()
+            click("Back")
+            click("Browse conversations")
+            fixture.path.unlink()
+            click("Review skill")
+            page.get_by_text("Confirm the target skill").wait_for()
+            assert not fixture.calls
+            browser.close()
+    finally:
+        fixture.app.close()

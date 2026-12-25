@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,7 +32,8 @@ type SkillsProps = Shared & {
   config: Partial<Config>;
   skills: Summary[];
   warnings: string[];
-  initial: string;
+  skill?: Skill;
+  setSkill: (skill: Skill) => void;
   related: (q: string) => void;
   remove: (ref: string) => void;
   turns: Turn[];
@@ -41,7 +42,8 @@ export function Skills({
   config,
   skills,
   warnings,
-  initial,
+  skill,
+  setSkill,
   related,
   remove,
   turns,
@@ -50,18 +52,18 @@ export function Skills({
   open,
   selected,
 }: SkillsProps) {
-  const [key, choose] = useState(initial);
-  const [skill, show] = useState<Skill>();
+  const key = skill?.id;
+  const evidence = useRef<HTMLDivElement>(null);
+  const active = useRef<HTMLButtonElement>(null);
   const [intent, decide] = useState("");
   const [contrary, flag] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview>();
   const [sending, send] = useState(false);
   const [filter, query] = useState("");
-  async function select(id: string) {
-    const current = await call("skill", id);
-    choose(id);
-    show(current);
-  }
+  useLayoutEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest" });
+    if (selected.length) evidence.current?.scrollIntoView({ block: "start" });
+  }, []);
   async function prepare() {
     const p = await call(
       "preview",
@@ -95,7 +97,7 @@ export function Skills({
     <section className="split">
       <aside>
         <div className="pad">
-          <h2>{selected.length ? "Choose a skill" : "Skills"}</h2>
+          <h2>{selected.length && !skill ? "Choose a skill" : "Skills"}</h2>
           <input
             type="search"
             placeholder="Filter skills"
@@ -110,8 +112,9 @@ export function Skills({
           {matches.map((s) => (
             <button
               key={s.id}
+              ref={key === s.id ? active : null}
               className={"result " + (key === s.id ? "active" : "")}
-              onClick={() => select(s.id)}
+              onClick={async () => setSkill(await call("skill", s.id))}
             >
               <b>
                 <FileText />
@@ -207,7 +210,7 @@ export function Skills({
                   ))}
                 </Fold>
               )}
-              <div className="row">
+              <div className="row" ref={evidence}>
                 <h3>Selected evidence · {shown.length}</h3>
                 <button className="link" onClick={() => related("")}>
                   Browse conversations
@@ -314,17 +317,21 @@ export function Skills({
             </b>
             <code>{preview.endpoint}</code>
             <p className="notice">
-              Analyse sends this material once. API use may be billable. Go back
-              to remove sensitive excerpts.
+              {config.connection?.provider === "codex"
+                ? "Analyse sends the instructions, skill and evidence below to Codex for a read-only review using your ChatGPT plan."
+                : "Analyse sends this material once. API use may be billable."}{" "}
+              Go back to remove sensitive excerpts.
             </p>
             <Fold title="Model instructions" open>
               <pre>{preview.data.messages[0].content}</pre>
             </Fold>
             <h3>Scope, current skill and evidence</h3>
             <pre>{preview.data.messages[1].content}</pre>
-            <small>
-              Output limit · {preview.data.max_completion_tokens} tokens
-            </small>
+            {preview.data.max_completion_tokens && (
+              <small>
+                Output limit · {preview.data.max_completion_tokens} tokens
+              </small>
+            )}
           </div>
           <footer>
             <button

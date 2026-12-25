@@ -16,6 +16,7 @@ ACTIONS = frozenset(
     [
         "info",
         "settings",
+        "codex_status",
         "configure",
         "switch",
         "refresh",

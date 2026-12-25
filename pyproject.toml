@@ -10,7 +10,11 @@ license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 description = "Review corrections from local Codex conversations"
 requires-python = ">=3.11"
-dependencies = ["pywebview==6.2.1", "PyYAML>=6.0.2,<7"]
+dependencies = [
+    "pywebview==6.2.1",
+    "PyYAML>=6.0.2,<7",
+    "backports.zstd>=1,<2; python_version < '3.14'",
+]
 
 [project.gui-scripts]
 obo = "obo.desktop:main"

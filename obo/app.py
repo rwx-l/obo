@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import model, skills
+from . import codex, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -84,6 +84,10 @@ class App:
 
     def info(self):
         return {"config": self.config, "profiles": list(self.profiles), "report": self.report}
+
+    @staticmethod
+    def codex_status():
+        return codex.status()
 
     def choose(self, kind, path):
         # Called only with the native folder chooser result.

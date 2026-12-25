@@ -1,4 +1,10 @@
-export type Connection = { endpoint: string; model: string; secret: string };
+export type Connection = {
+  endpoint: string;
+  model: string;
+  secret: string;
+  provider?: "codex";
+};
+export type CodexStatus = { ready: boolean; message: string };
 export type Config = {
   project: string;
   worktrees: string[];
@@ -106,12 +112,13 @@ export type Preview = {
   data: {
     model: string;
     messages: { content: string }[];
-    max_completion_tokens: number;
+    max_completion_tokens?: number;
   };
 };
 type Results = {
   info: Info;
   settings: Partial<Config>;
+  codex_status: CodexStatus;
   choose: Partial<Config> | null;
   configure: Info;
   switch: Info;

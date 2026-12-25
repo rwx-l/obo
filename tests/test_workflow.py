@@ -1,5 +1,6 @@
 import json
 import stat
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -11,6 +12,11 @@ from obo.common import Problem
 from obo.desktop import Bridge
 
 from .support import CONNECTION, NEW, OLD, Fixture
+
+if sys.version_info >= (3, 14):
+    from compression import zstd
+else:
+    from backports import zstd
 
 
 @pytest.fixture
@@ -63,6 +69,73 @@ def test_refresh_and_search(f):
     assert b"Build the release SBOM." not in (f.home / "private.sqlite").read_bytes()
     assert stat.S_IMODE(f.home.stat().st_mode) == 0o700
     assert f.app.catalog(f.refs)["skills"][0]["matched"]
+
+
+def test_zstd_rollout_search_and_evidence(f):
+    archive = f.source / "2026/09/18/rollout.jsonl.zst"
+    archive.parent.mkdir(parents=True)
+    compressed = zstd.compress(f.file.read_bytes())
+    archive.write_bytes(compressed)
+    f.file.unlink()
+
+    report = f.app.refresh()["report"]
+    assert not report["notes"]
+    assert report["count"] == 3
+    (command,) = matches(f, "spdx-json")
+    assert command["path"] == "2026/09/18/rollout.jsonl.zst"
+    assert matches(f, "--format", literal=True) == [command]
+    assert [t["native"] for t in f.app.context(command["ref"])] == [
+        "request",
+        "command",
+        "correction",
+    ]
+    assert f.app.evidence([command["ref"]])[0]["text"] == OLD
+    assert archive.read_bytes() == compressed
+
+
+def test_zstd_guardian_review_is_not_a_user_conversation(f):
+    lines = f.file.read_bytes().splitlines(keepends=True)
+    header = json.loads(lines[0])
+    header["payload"].update(
+        thread_source="guardian_review", session_id="parent", parent_thread_id="parent"
+    )
+    lines[0] = json.dumps(header).encode() + b"\n"
+    (f.source / "guardian.jsonl.zst").write_bytes(zstd.compress(b"".join(lines)))
+    assert f.app.refresh()["report"]["notes"] == {"Internal Codex approval review": 1}
+    assert len(matches(f)) == 3
+
+
+def test_zstd_refresh_after_append_rewrite_and_corruption(f):
+    archive = f.source / "rollout.jsonl.zst"
+    original = zstd.compress(f.file.read_bytes())
+    archive.write_bytes(original)
+    f.file.unlink()
+    f.app.refresh()
+    (command,) = matches(f, "spdx-json")
+
+    with archive.open("ab") as stream:
+        stream.write(zstd.compress(event("additional").encode()))
+    assert f.app.refresh()["report"]["count"] == 4
+    assert matches(f, "spdx-json") == [command]
+    archive.write_bytes(original)
+    assert f.app.refresh()["report"]["count"] == 3
+    assert not matches(f, "additional")
+
+    archive.write_bytes(b"bad frame")
+    with pytest.raises(Problem, match="Evidence changed"):
+        f.app.evidence([command["ref"]])
+    assert f.app.refresh()["report"]["notes"] == {"Unreadable or unsafe source": 1}
+    assert not matches(f)
+
+
+@pytest.mark.parametrize("suffix", [zstd.compress(b"more")[:-1], b"bad frame"])
+def test_zstd_incomplete_or_corrupt_frame_drops_partial_results(f, suffix):
+    data = zstd.compress(f.file.read_bytes().replace(b"session-release", b"second-session"))
+    (f.source / "broken.jsonl.zst").write_bytes(data + suffix)
+    report = f.app.refresh()["report"]
+    assert report["notes"] == {"Unreadable or unsafe source": 1}
+    assert report["count"] == 3
+    assert not matches(f, session="second-session")
 
 
 def test_partial_replacement_truncation_delete_unavailable(f):

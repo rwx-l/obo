@@ -1,4 +1,4 @@
-"""One explicit, bounded Chat Completions request. No tools, retries or redirects."""
+"""Prepare one previewed review and validate its recommendation."""
 
 import http.client
 import ipaddress
@@ -9,6 +9,7 @@ import socket
 import threading
 from urllib.parse import urlsplit
 
+from . import codex
 from .common import Problem, require
 
 VERSION = "review-1"
@@ -32,6 +33,9 @@ inserting. Use actual line breaks encoded as JSON escapes. Keep the change minim
 
 
 def validate(settings):
+    if settings.get("provider") == "codex":
+        return {"provider": "codex", "model": "Codex subscription", "endpoint": "codex exec"}
+    require("provider" not in settings, "Unknown model connection.")
     endpoint, model, secret = (settings[k].strip() for k in ("endpoint", "model", "secret"))
     if not (endpoint or model or secret):
         return {}
@@ -72,13 +76,13 @@ def request(settings, context):
     require(settings, "Configure a model in Settings before analysis.")
     data = {
         "model": settings["model"],
-        "max_completion_tokens": 1800,
-        "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": PROMPT},
             {"role": "user", "content": json.dumps(context, ensure_ascii=False, indent=2)},
         ],
     }
+    if settings.get("provider") != "codex":
+        data.update(max_completion_tokens=1800, response_format={"type": "json_object"})
     require(
         len(json.dumps(data, ensure_ascii=False).encode()) <= LIMIT,
         "Input exceeds 64 KiB. Narrow the selection before sending.",
@@ -87,6 +91,8 @@ def request(settings, context):
 
 
 def send(settings, data):
+    if settings.get("provider") == "codex":
+        return codex.review("\n\n".join(m["content"] for m in data["messages"]), LIMIT)
     url = urlsplit(settings["endpoint"])
     headers = {"Content-Type": "application/json"}
     if settings["secret"]:

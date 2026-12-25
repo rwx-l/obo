@@ -5,11 +5,18 @@ import json
 import os
 import re
 import sqlite3
+import sys
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from .common import Problem, digest, directory, open_regular, require
+
+if sys.version_info >= (3, 14):
+    from compression import zstd
+else:
+    from backports import zstd
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(
@@ -76,7 +83,9 @@ def check_header(state, kind, p, roots):
     if kind == "session_meta":
         sid = p.get("id") or p.get("session_id")
         workspace_roots = p.get("runtime_workspace_roots", [])
-        if (
+        if p.get("thread_source") == "guardian_review":
+            state["reason"] = "Internal Codex approval review"
+        elif (
             state["lines"] != 1
             or not isinstance(sid, str)
             or not sid
@@ -105,13 +114,27 @@ def check_header(state, kind, p, roots):
         state["mirrors"] = 1
 
 
+@contextmanager
+def open_rollout(path):
+    # Index and seek in JSONL bytes, even when the underlying file is compressed.
+    with directory(path.parent) as fd, open_regular(fd, path.name) as raw:
+        if path.name.endswith(".jsonl.zst"):
+            try:
+                with zstd.open(raw, "rb") as stream:
+                    yield stream
+            except (EOFError, zstd.ZstdError) as exc:
+                raise OSError("Invalid Zstandard rollout") from exc
+        else:
+            yield raw
+
+
 def prefix_hash(stream, count):
     # Reading the prefix catches even same-inode edits followed by appends.
     hasher = hashlib.sha256()
     while count:
         data = stream.read(min(count, 1024 * 1024))
         if not data:
-            raise OSError("source shortened")
+            return None  # The source shrank. Reindex from the beginning.
         hasher.update(data)
         count -= len(data)
     return hasher
@@ -167,15 +190,9 @@ class History:
         info = os.fstat(stream.fileno())
         inode = f"{info.st_dev}:{info.st_ino}"
         old = self.db.execute("SELECT * FROM sources WHERE path=?", (path,)).fetchone()
-        hasher = hashlib.sha256()
-        state: dict[str, Any] = {}
-        if old is not None and old["inode"] == inode and old["pos"] <= info.st_size:
-            hasher = prefix_hash(stream, old["pos"])
-            if hasher.hexdigest() != old["prefix"]:
-                old = None
-        else:
-            old = None
-        if old is not None:
+        hasher = prefix_hash(stream, old["pos"]) if old and old["inode"] == inode else None
+        state: dict[str, Any]
+        if hasher is not None and hasher.hexdigest() == old["prefix"]:
             state = dict(old)
         else:
             self.clear(path)
@@ -249,12 +266,12 @@ class History:
             for folder, _, filenames in os.walk(root, onerror=failed):
                 for name in sorted(filenames):
                     path = str((Path(folder) / name).relative_to(root))
-                    if not name.endswith(".jsonl"):
+                    if not name.endswith((".jsonl", ".jsonl.zst")):
                         if ".jsonl." in name or name.endswith(".json"):
                             note("Unsupported file format", path)
                         continue
                     try:
-                        with directory(Path(folder)) as fd, open_regular(fd, name) as f:
+                        with open_rollout(Path(folder) / name) as f:
                             self.ingest(path, f, roots)
                         seen.add(path)
                     except (OSError, Problem, RuntimeError):
@@ -303,7 +320,7 @@ class History:
         )
         path = Path(config["source"]) / row["path"]
         try:
-            with directory(path.parent) as fd, open_regular(fd, path.name) as stream:
+            with open_rollout(path) as stream:
                 stream.seek(row["pos"])
                 raw = stream.readline()
             kind, p, stamp = record(raw)
