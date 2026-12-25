@@ -1,4 +1,4 @@
-"""Only index completed visible messages. Never index a response_item fallback."""
+"""Search only completed visible messages. Keep instruction metadata in a separate index."""
 
 import hashlib
 import json
@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from . import signals
 from .common import Problem, digest, directory, open_regular, require
 
 if sys.version_info >= (3, 14):
@@ -19,6 +20,8 @@ else:
     from backports import zstd
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS instruction_events(path TEXT, line INTEGER, cwd TEXT, data TEXT);
+CREATE INDEX IF NOT EXISTS events_by_line ON instruction_events(path,line);
 CREATE TABLE IF NOT EXISTS sources(
  path TEXT PRIMARY KEY, inode TEXT, pos INTEGER, lines INTEGER, prefix TEXT,
  session TEXT, family TEXT, warnings INTEGER, pending INTEGER, running INTEGER,
@@ -144,13 +147,21 @@ class History:
     def __init__(self, db):
         require(sqlite3.sqlite_version_info >= (3, 43, 0), "SQLite 3.43 or newer is required.")
         try:
+            upgrade = not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='instruction_events'"
+            ).fetchone()
             db.executescript(SCHEMA)
         except sqlite3.OperationalError as exc:
             raise Problem("SQLite with FTS5 contentless-delete is required.") from exc
         self.db = db
+        # Previous checkpoints omitted instruction events. Reparse once on refresh.
+        if upgrade:
+            with db:
+                self.clear()
 
     def clear(self, path=None):
         if path is None:
+            self.db.execute("DELETE FROM instruction_events")
             self.db.execute("DELETE FROM words")
             self.db.execute("DELETE FROM turns")
             self.db.execute("DELETE FROM sources")
@@ -158,6 +169,7 @@ class History:
             self.db.execute(
                 "DELETE FROM words WHERE rowid IN (SELECT id FROM turns WHERE path=?)", (path,)
             )
+            self.db.execute("DELETE FROM instruction_events WHERE path=?", (path,))
             self.db.execute("DELETE FROM turns WHERE path=?", (path,))
             self.db.execute("DELETE FROM sources WHERE path=?", (path,))
 
@@ -226,6 +238,7 @@ class History:
             try:
                 kind, p, stamp = record(raw)
                 check_header(state, kind, p, roots)
+                signals.record(self.db, state, kind, p)
                 if kind == "event_msg" and (body := message(p)):
                     if not isinstance(stamp, str) or not stamp:
                         raise ValueError

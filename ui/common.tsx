@@ -4,6 +4,7 @@ import {
   call,
   type Turn,
   type Config,
+  type Draft,
   type CodexStatus,
   type Info,
 } from "./api";
@@ -117,18 +118,31 @@ function connection(cfg: Partial<Config>) {
   return { mode: c?.endpoint ? "api" : "off", api: { ...empty, ...c } };
 }
 
+const rootLabels = {
+  global: "Global instructions",
+  user: "Personal skills",
+  legacy: "Codex skills",
+  system: "System skills",
+  plugins: "Plugin cache",
+  admin: "Admin skills",
+};
 export function Settings({
   info,
+  draft,
   close,
   activate,
   deleted,
 }: {
   info: Info;
+  draft: Draft;
   close: () => void;
   activate: (i: Info) => void;
   deleted: () => void;
 }) {
-  const [cfg, set] = useState<Partial<Config>>(info.config);
+  const [cfg, set] = useState(draft);
+  const [personal, setPersonal] = useState(
+    cfg.personal ?? !info.config.project,
+  );
   const [scope, setScope] = useState(cfg.scope || "");
   const [{ mode, api }, connect] = useState(() => connection(cfg));
   const [login, setLogin] = useState<CodexStatus>();
@@ -156,11 +170,23 @@ export function Settings({
     const next = await call("choose", k);
     if (!next) return;
     set(next);
+    if (k === "skills" || k === "project") setScope(next.scope || "");
     if (k === "project") {
-      setScope(next.scope || "");
+      setPersonal(next.personal ?? false);
       connect(connection(next));
     }
   }
+  async function restore(key: string) {
+    const next = await call("restore_folder", key);
+    set(next);
+    if (key === "skills") setScope(next.scope || "");
+  }
+  const blocked = cfg.missing.some((k) =>
+    ["project", "source", "skills"].includes(k),
+  );
+  const rootCount = Object.keys(rootLabels).filter(
+    (k) => (cfg.roots?.[k] || cfg.detected[k]) && !cfg.missing.includes(k),
+  ).length;
   return (
     <Dialog
       title={first ? "Set up Obo" : "Project settings"}
@@ -168,33 +194,80 @@ export function Settings({
     >
       <div className="scroll pad">
         <p>
-          Choose a project, its Codex sessions and a Git folder containing your
-          skills. Check the resolved paths before indexing. Search works
-          offline.
+          {first
+            ? "Obo filled in the folders it could find. Check the paths before indexing."
+            : "Saved folders stay in use until you change them. Use a default to switch back."}
         </p>
-        {(["project", "source", "skills"] as const).map((k, i) => (
-          <div key={k} className="path">
-            <div>
-              <b>{["Project", "Codex history", "Skills"][i]}</b>
-              <code>
-                {cfg[k] ||
-                  [
-                    "Project root",
-                    "Usually ~/.codex/sessions",
-                    "Folder with tracked SKILL.md files",
-                  ][i]}
-              </code>
+        {(["project", "source", "skills"] as const).map((k, i) => {
+          const label = [
+            "Project",
+            "Codex history",
+            "Review folder · optional",
+          ][i];
+          const suggested = k === "project" ? undefined : cfg.defaults[k];
+          const missing = cfg.missing.includes(k);
+          return (
+            <div key={k} className="path">
+              <div>
+                <b>
+                  {label}
+                  {missing ? (
+                    <span className="caution">Unavailable</span>
+                  ) : (
+                    cfg[k] &&
+                    (k === "project"
+                      ? first && cfg.project === draft.project
+                      : suggested === cfg[k]) && (
+                      <span className="badge">Detected</span>
+                    )
+                  )}
+                </b>
+                <code>
+                  {cfg[k] ||
+                    [
+                      "Choose a project root",
+                      "No sessions folder found at " + cfg.history_hint,
+                      "No review folder selected",
+                    ][i]}
+                </code>
+                {suggested && cfg[k] !== suggested && (
+                  <button
+                    className="link defaultChoice"
+                    title={suggested}
+                    onClick={() => restore(k)}
+                  >
+                    Use default · {suggested}
+                  </button>
+                )}
+              </div>
+              {k === "skills" && cfg.skills && (
+                <button
+                  aria-label="Remove review folder"
+                  title="Remove review folder"
+                  onClick={async () => {
+                    set(await call("remove_folder", "skills", 0));
+                    setScope("");
+                  }}
+                >
+                  <X />
+                </button>
+              )}
+              <button
+                data-picker={k}
+                disabled={!cfg.project && i > 0}
+                onClick={() => pick(k)}
+              >
+                <FolderOpen />
+                {cfg[k] ? "Change" : "Choose"}
+              </button>
             </div>
-            <button disabled={!cfg.project && i > 0} onClick={() => pick(k)}>
-              <FolderOpen />
-              {cfg[k] ? "Change" : "Choose"}
-            </button>
-          </div>
-        ))}
+          );
+        })}
         <div className="row">
           <label>Skill scope</label>
           <select
             aria-label="Skill scope"
+            disabled={!cfg.skills}
             value={scope}
             onChange={(e) => setScope(e.target.value)}
           >
@@ -203,6 +276,80 @@ export function Settings({
             <option value="shared">Shared · diagnosis only</option>
           </select>
         </div>
+        <h3>Read-only sources</h3>
+        <label className="radio">
+          <input
+            type="checkbox"
+            checked={personal}
+            onChange={(e) => setPersonal(e.target.checked)}
+          />
+          Include personal skills, global instructions, system skills and cached
+          plugins
+        </label>
+        <small>
+          Reads local Codex folders and linked user skills. Obo saves paths,
+          file hashes and Git revisions on first scan. Only the review folder
+          can supply an edit target.
+        </small>
+        {personal && (
+          <Fold
+            title={"Personal and system folders · " + rootCount + " available"}
+          >
+            {Object.entries(rootLabels).map(([key, name]) => {
+              const override = cfg.roots?.[key];
+              const location = override || cfg.detected[key];
+              return (
+                <div className="path" key={key}>
+                  <div>
+                    <b>
+                      {name}
+                      {cfg.missing.includes(key) && (
+                        <span className="caution">Unavailable</span>
+                      )}
+                    </b>
+                    <code>{location || "No default detected"}</code>
+                    {override && (
+                      <button
+                        className="link defaultChoice"
+                        onClick={() => restore(key)}
+                      >
+                        {cfg.detected[key]
+                          ? "Use default · " + cfg.detected[key]
+                          : "Clear override"}
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    data-picker={key}
+                    disabled={!cfg.project}
+                    onClick={() => pick(key)}
+                  >
+                    <FolderOpen />
+                    {location ? "Change" : "Choose"}
+                  </button>
+                </div>
+              );
+            })}
+          </Fold>
+        )}
+        <Fold title={"Additional skill folders · " + (cfg.extra?.length || 0)}>
+          {cfg.extra?.map((folder, i) => (
+            <div className="row" key={folder}>
+              <code>{folder}</code>
+              <button
+                onClick={async () =>
+                  set(await call("remove_folder", "extra", i))
+                }
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <button disabled={!cfg.project} onClick={() => pick("extra")}>
+            <FolderOpen />
+            Add folder
+          </button>
+        </Fold>
         <Fold title="Additional Git worktrees">
           {cfg.worktrees?.map((w) => (
             <code key={w}>{w}</code>
@@ -290,9 +437,9 @@ export function Settings({
               Rebuild index
             </button>
             <p>
-              Deleting reviews permanently removes all saved decisions, outcomes
-              and undo copies for {info.config.project}. Applied files stay
-              unchanged.
+              Deleting reviews permanently removes all saved decisions,
+              outcomes, undo copies, assessments and first-scan snapshots for{" "}
+              {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
               <input
@@ -316,14 +463,18 @@ export function Settings({
         )}
       </div>
       <footer>
-        <span>Local data stays in your private state directory.</span>
+        <span>
+          {blocked
+            ? "Change or remove unavailable folders to continue."
+            : "Local data stays in your private state directory."}
+        </span>
         <button
           className="primary"
           disabled={
-            !scope ||
+            blocked ||
+            (!!cfg.skills && !scope) ||
             !cfg.project ||
             !cfg.source ||
-            !cfg.skills ||
             (mode === "codex" && !login?.ready) ||
             (mode === "api" && (!api.endpoint.trim() || !api.model.trim()))
           }
@@ -337,6 +488,7 @@ export function Settings({
                   : mode === "api"
                     ? api
                     : empty,
+                personal,
               ),
             )
           }

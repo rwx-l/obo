@@ -532,6 +532,19 @@ footer b {
   border-bottom: 1px solid var(--line);
   padding: 11px 0;
 }
+.path > div {
+  flex: 1;
+}
+.path button.defaultChoice {
+  text-align: left;
+  padding-left: 0;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.path .caution {
+  font-size: 12px;
+}
 .path button {
   flex-shrink: 0;
 }
@@ -660,4 +673,104 @@ details .actions {
   .reviewGrid .speaker time {
     display: block;
   }
+}
+.sources {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 16px;
+}
+.sources h2 {
+  font-size: 17px;
+}
+.sources .scope {
+  background: #ebf0f9;
+  border-radius: 8px;
+  display: grid;
+  padding: 12px;
+  gap: 5px;
+}
+.scope b {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.scope select {
+  font-size: 12px;
+  padding: 4px;
+}
+.scope small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sourceTags {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.signal {
+  color: #017058;
+  font-weight: 600;
+}
+.caution {
+  color: #955826;
+  font-weight: 550;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 22px 0;
+  background: var(--soft);
+}
+.metrics div {
+  padding: 16px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.metrics div + div {
+  border-left: 1px solid var(--line);
+}
+.metrics strong {
+  display: block;
+  font-size: 26px;
+  color: var(--ink);
+}
+.overview h2 {
+  margin: 6px 0 12px;
+  font-size: 23px;
+}
+.overview h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.provenance {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+}
+.provenance .row {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.provenance label {
+  font-size: 13px;
+}
+.provenance select {
+  padding: 5px;
+}
+.provenance code {
+  margin: 4px 0;
+}
+.provenance details {
+  margin: 10px 0 0;
+}
+.provenance small {
+  margin-top: 8px;
+}
+header .actions {
+  flex: none;
 }

@@ -1,7 +1,7 @@
 # Obo
 
-Search local Codex history, choose a correction, and review a change to one
-tracked `SKILL.md`. Obo runs in its own desktop window. Your coding agent
+Search local Codex history, inspect the skills and instructions around a turn,
+and review a change to one tracked `SKILL.md`. Obo runs in its own desktop window. Your coding agent
 continues running independently when you close it.
 
 ## Install on Linux
@@ -25,13 +25,37 @@ the build and installation after source changes. The desktop app uses
 pywebview's GTK bridge and an inline local document. No web server or
 Node process is needed at runtime.
 
+## Folder settings
+
+On first launch, Obo fills in readable folders it can identify. It waits for
+**Save and index** before reading conversations. Launch Obo from inside a
+checkout to suggest that project, or choose one in Settings.
+
+| Setting | How Obo chooses a default for a new project |
+| --- | --- |
+| Project | The Git worktree containing the launch directory. Outside Git, the launch directory must contain `AGENTS.md` or `.agents/skills` |
+| Codex history | `$CODEX_HOME/sessions`, usually `~/.codex/sessions`. An explicit `CODEX_HOME` keeps the search within that profile |
+| Review folder | The first folder containing a readable Git-tracked `SKILL.md` in `.agents/skills`, `skills`, then `.codex/skills` under the project. Otherwise Obo checks personal skills, including links to a single shared skills checkout |
+| Skill scope | Project only for folders in the same checkout. A separate checkout or personal library defaults to shared, which allows diagnosis only |
+
+Use **Change** or **Choose** to select folders. **Use default** restores a
+detected history or review folder. Remove the review folder to browse
+without selecting an edit target. Expand **Personal and system folders**
+to change the paths for global instructions, personal skills, Codex skills,
+system skills, admin skills and the plugin cache individually. Reset an
+override with **Use default** or **Clear override**.
+
+Saved choices belong to each project and take priority on restart. If a
+saved project, history or review folder is unavailable, Settings flags it
+for repair. Missing optional read-only overrides are skipped until repaired
+or reset. Obo never creates a missing source directory.
+
 ## First review
 
-1. Pick the project root, Codex history folder (usually `~/.codex/sessions`)
-   and a Git folder with tracked skills. Confirm the resolved locations and
-   whether the skills are project-specific or shared. Register additional Git
-   worktrees individually. Save and index. The project menu switches between
-   saved configurations. The status bar opens the import report.
+1. Check the project and Codex history paths in Settings. Confirm the optional
+   review folder and skill scope. Register Git worktrees individually. Check
+   the read-only sources and choose **Save and index**. Existing profiles can
+   opt into personal and plugin discovery in Settings.
 2. Search words or a quoted phrase with **Ranked**, or use **Literal** for
    punctuation such as `--format` or `A|B`. Select the agent's command and
    your correction. **Review skill** ranks skills by overlapping terms.
@@ -53,7 +77,57 @@ Node process is needed at runtime.
    Select one later turn in Conversations and link it from Improvements, or
    enter an observation. Unchecked changes remain **untested**.
 
-### Model connection
+## Inspect skills and instructions
+
+In **Conversations**, use **Skill context** for the focused result or **View
+context** on any turn. In **Skills**, use the turn selector to compare selected
+evidence from different times or directories. Filter by name, path or scope,
+or choose a group such as **In transcript** or **Duplicate names**. Select
+a source to inspect the current file and expand **Source and version**.
+
+| Source | What Obo checks |
+| --- | --- |
+| Project or registered worktree | Each directory from the root through the recorded working directory, including its `.agents/skills` and first nonempty `AGENTS.override.md` or `AGENTS.md` |
+| Personal, when enabled | `~/.agents/skills`, `$CODEX_HOME/skills`, its `.system` directory, global instructions in `$CODEX_HOME`, and `/etc/codex/skills`. The default Codex home is `~/.codex` |
+| Plugins | Local skills under `$CODEX_HOME/plugins/cache` when personal sources are enabled. Cached versions may be disabled or obsolete |
+| Additional folders | Read-only skill directories selected through Settings, including a separate skills checkout |
+| Review folder | Tracked Git skills. The existing project-only edit and shared diagnosis rules still apply |
+
+For example, link individual skills from a personal checkout into
+`~/.agents/skills`. Obo combines aliases of the same file while keeping
+distinct files with the same name separate. A project link outside the
+approved folders needs its target registered separately. Obo does not install
+or activate skills. It cannot reconstruct custom Codex configuration,
+unavailable remote installations or every historical plugin state.
+
+### Reading the evidence
+
+Obo records the model and CLI version when present. Signals cover the start
+of the session through the selected line. **Listed** means a path appeared in
+a recognised catalog. **Skill block** means the transcript contains a skill
+instruction block. **File read** covers a successful simple `cat` command
+or a recognised `skills.read` result with a local skill root. Combined
+`AGENTS.md` blocks have their own line numbers and hashes. A transcript
+can contain pasted or ambiguous content. Missing signals remain **Unknown**.
+No signal proves that an instruction caused a response or remained in context.
+
+Use **Your assessment** to record your own judgement for that source and
+turn. Assessments stay local. The preview for a review includes only the
+selected skill's signal types, lines and alias flags alongside the existing
+evidence. Obo checks the signals again before analysis and application.
+Changing a symlink target can invalidate a review.
+
+Obo preserves its first local scan per project, history folder, session file,
+session ID and working directory. This records resolved paths, aliases,
+scopes, file hashes and checkout revisions. The first scan can be much
+later than the conversation. It is a baseline for detecting changed, newly
+discovered or missing files. It cannot recover earlier file contents.
+A changed inventory can also reflect a change to Settings.
+Rebuilding search preserves these snapshots. **Delete reviews** also clears
+the project's assessments and snapshots. A future refresh can create a new
+baseline for sessions still on disk.
+
+## Model connection
 
 Choose a connection in Settings and click **Save and index**. The choice is
 saved per project. **Off · local only** keeps search, skill inspection and
@@ -94,7 +168,10 @@ before accepting it.
   a loopback stub. It has shortened metadata and an added correction.
   The reader uses completed UserMessage and AgentMessage text. Separate
   legacy event files with user_message / agent_message are fixture-tested.
-  It ignores response_item mirrors, reasoning, tools and configuration.
+  Search excludes response mirrors, reasoning, tools and configuration.
+  A separate local index extracts only instruction references and session
+  metadata from recognised events. It never opens a path supplied solely by
+  a transcript or stores the raw tool output in the search index.
   Unknown or mixed formats appear in the report. Other versions are unverified.
 - Refresh checks the indexed prefix hash before parsing new complete lines.
   This costs a sequential read of the prefix and catches in-place edits.
@@ -105,11 +182,11 @@ before accepting it.
   may require reselection.
 - The private directory is `$XDG_STATE_HOME/obo` or
   `~/.local/state/obo`, outside checkouts. Its SQLite file can reveal
-  terms, paths, model responses and complete skill backups. It is unencrypted.
+  terms, paths, instruction metadata, model responses and complete skill backups. It is unencrypted.
   Settings can delete the active project's reviews and undo copies without
   changing any working files. Backups outside the app are unaffected.
-- Only regular, tracked UTF-8 skills up to 2 MB with YAML name and description
-  are supported. Mixed line endings require manual resolution. Writes preserve
+- Editing requires regular, tracked UTF-8 skills up to 2 MB with YAML name and description.
+  Read-only inventory also supports untracked skills and instruction files. Mixed line endings require manual resolution. Writes preserve
   the original LF or CRLF convention and mode. Recovery compares both known
   versions after an interrupted write. Custom ACLs and extended attributes
   are outside the replacement guarantee.
@@ -135,7 +212,7 @@ packaged interface to the real Python actions with a synthetic chooser and
 deterministic model. The native smoke test selects all three folders in GTK,
 loads the synthetic session and checks that navigation is blocked. No personal transcripts or model credentials are required.
 
-### Verification record · 25 December 2026
+### Original MVP verification · 25 December 2026
 
 The production TypeScript and Vite build, Ruff, strict ty and 60 pytest
 cases passed locally. An isolated Python process loaded the

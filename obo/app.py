@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import codex, model, skills
+from . import codex, folders, inventory, model, skills
 from .common import Problem, digest, require
 from .history import History
 
@@ -59,12 +59,12 @@ class App:
             raise Problem("Obo is already open.") from exc
         self.db = sqlite3.connect(home / "private.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DB)
+        self.db.executescript(DB + inventory.SCHEMA)
         self.db.execute("PRAGMA secure_delete=ON")
         self.history = History(self.db)
         self.config = self.setting("active", {})
         self.profiles = self.setting("projects", {})
-        self.draft = dict(self.config)
+        self.draft: dict[str, Any] = dict(self.config)
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
         )
@@ -83,7 +83,48 @@ class App:
         return json.loads(row[0]) if row else default
 
     def info(self):
-        return {"config": self.config, "profiles": list(self.profiles), "report": self.report}
+        return {
+            "config": self.config,
+            "profiles": list(self.profiles),
+            "report": self.report,
+            "needs_setup": bool(self.missing_folders(self.config)),
+        }
+
+    def missing_folders(self, config):
+        return [
+            key
+            for key in ("project", "source", "skills")
+            if config.get(key)
+            and folders.existing(Path(config[key]), self.home) != Path(config[key])
+        ]
+
+    def draft_view(self, defaults=None):
+        if defaults is None:
+            defaults = folders.suggestions(self.draft.get("project"), self.home)
+        roots = {k: str(v) for k, v in folders.detected_roots(self.home).items()}
+        missing = self.missing_folders(self.draft)
+        missing.extend(
+            k
+            for k, v in self.draft.get("roots", {}).items()
+            if folders.existing(Path(v), self.home) != Path(v)
+        )
+        return {
+            **self.draft,
+            "defaults": defaults,
+            "history_hint": str(folders.codex_home() / "sessions"),
+            "detected": roots,
+            "missing": missing,
+        }
+
+    def start_project(self, project):
+        defaults = folders.suggestions(project, self.home)
+        if project in self.profiles:
+            self.draft = dict(self.profiles[project])
+        else:
+            self.draft = {"personal": True, **defaults}
+            if project:
+                self.draft["project"] = project
+        return self.draft_view(defaults)
 
     @staticmethod
     def codex_status():
@@ -91,44 +132,88 @@ class App:
 
     def choose(self, kind, path):
         # Called only with the native folder chooser result.
-        require(kind in ("project", "skills", "source", "worktree"), "Unknown folder type.")
-        resolved = path.resolve(strict=True)
-        require(resolved.is_dir() and resolved.parent != resolved, "Choose a directory below /.")
         require(
-            not self.home.is_relative_to(resolved) and not resolved.is_relative_to(self.home),
-            "The private state directory must be outside selected folders.",
+            kind in ("project", "skills", "source", "worktree", "extra", *folders.personal_roots()),
+            "Unknown folder type.",
         )
-        if kind == "worktree":
-            self.draft["worktrees"] = sorted({*self.draft.get("worktrees", []), str(resolved)})
+        resolved = folders.validate(path, self.home)
+        if kind in ("worktree", "extra"):
+            key = "worktrees" if kind == "worktree" else "extra"
+            self.draft[key] = sorted({*self.draft.get(key, []), str(resolved)})
+        elif kind in folders.personal_roots():
+            self.draft["roots"] = {**self.draft.get("roots", {}), kind: str(resolved)}
+        elif kind == "project":
+            if str(resolved) != self.draft.get(kind):
+                return self.start_project(str(resolved))
         else:
-            if kind == "project" and str(resolved) != self.draft.get(kind):
-                self.draft = dict(self.profiles.get(str(resolved), {}))
             self.draft[kind] = str(resolved)
-        return self.draft
+            if kind == "skills" and self.draft.get("project"):
+                self.draft["scope"] = folders.review_scope(Path(self.draft["project"]), resolved)
+        return self.draft_view()
 
     def settings(self, reset_worktrees=False):
-        if not reset_worktrees:
-            self.draft = dict(self.config)
         if reset_worktrees:
             self.draft["worktrees"] = []
-        return self.draft
+        elif self.config:
+            self.draft = dict(self.config)
+        else:
+            project = folders.launch_project(self.home)
+            return self.start_project(str(project) if project else "")
+        return self.draft_view()
 
-    def configure(self, scope, connection):
+    def restore_folder(self, kind):
+        if kind in folders.personal_roots():
+            self.draft["roots"] = {
+                k: v for k, v in self.draft.get("roots", {}).items() if k != kind
+            }
+        else:
+            require(kind in ("source", "skills"), "Unknown folder type.")
+            defaults = folders.suggestions(self.draft.get("project"), self.home)
+            require(kind in defaults, "No readable default found. Choose a folder.")
+            self.draft[kind] = defaults[kind]
+            if kind == "skills":
+                self.draft["scope"] = defaults["scope"]
+            return self.draft_view(defaults)
+        return self.draft_view()
+
+    def remove_folder(self, kind, index):
+        require(kind in ("skills", "extra"), "Unknown folder type.")
+        if kind == "skills":
+            self.draft["skills"] = ""
+            self.draft["scope"] = "shared"
+        else:
+            extra = self.draft.get("extra", [])
+            require(isinstance(index, int) and 0 <= index < len(extra), "Unknown folder.")
+            self.draft["extra"] = extra[:index] + extra[index + 1 :]
+        return self.draft_view()
+
+    def configure(self, scope, connection, personal=False):
         cfg = dict(self.draft)
         require(
-            all(cfg.get(k) for k in ("project", "source", "skills")), "Choose all three folders."
+            all(cfg.get(k) for k in ("project", "source")), "Choose a project and history folder."
         )
+        require(
+            not self.missing_folders(cfg),
+            "A selected folder is unavailable or moved. Choose it again.",
+        )
+        cfg.setdefault("skills", "")
+        cfg["personal"] = personal is True
+        if not cfg["skills"]:
+            scope = "shared"
         require(scope in ("project", "shared"), "Choose a skill scope.")
         cfg.update(
             scope=scope, connection=model.validate(connection), worktrees=cfg.get("worktrees", [])
         )
         for worktree in cfg["worktrees"]:
             skills.worktree(Path(cfg["project"]), Path(worktree))
-        list(skills.tracked(Path(cfg["skills"])))
+        if cfg["skills"]:
+            list(skills.tracked(Path(cfg["skills"])))
         return self.activate(cfg)
 
     def switch(self, project):
         require(project in self.profiles, "Unknown project.")
+        if self.missing_folders(self.profiles[project]):
+            return {"draft": self.start_project(project)}
         return self.activate(self.profiles[project])
 
     def activate(self, cfg):
@@ -151,6 +236,7 @@ class App:
         require(self.config, "Choose a project first.")
         with self.db:
             self.report = self.history.refresh(self.config, rebuild)
+            inventory.observe(self.db, self.config, now(), self.home)
         return self.info()
 
     def search(self, filters):
@@ -168,10 +254,39 @@ class App:
         )
         return [self.history.resolve(self.config, ref) for ref in refs]
 
-    def catalog(self, refs):
-        return skills.catalog(self.config, self.evidence(refs))
+    def catalog(self, refs, focus=""):
+        selected = self.evidence(refs)
+        turn = (
+            self.history.resolve(self.config, focus)
+            if focus
+            else (selected[0] if selected else None)
+        )
+        return inventory.catalog(self.db, self.config, selected, turn, self.home)
+
+    def source_item(self, key, focus):
+        catalog = self.catalog([], focus)
+        item = next((s for s in catalog["skills"] if s["id"] == key), None)
+        require(item, "Source no longer available. Refresh the inventory.")
+        return item
+
+    def read_source(self, key, focus):
+        item = self.source_item(key, focus)
+        require(not item.get("missing"), "Only recorded metadata is available.")
+        text = inventory.read_text(Path(item["absolute"]))
+        require(digest(text.encode()) == item["sha256"], "Source changed. Refresh the inventory.")
+        return {"text": text, "sha256": item["sha256"]}
+
+    def assess(self, key, focus, judgement):
+        require(focus and judgement in inventory.JUDGEMENTS, "Choose a turn and assessment.")
+        self.source_item(key, focus)
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO assessments VALUES(?,?,?,?)",
+                (self.config["project"], focus, key, judgement),
+            )
 
     def skill(self, key):
+        require(self.config.get("skills"), "Choose a tracked review folder first.")
         return skills.skill(self.config, key)
 
     def save(self, r):
@@ -238,7 +353,10 @@ class App:
         self.refresh()
         turns = self.evidence(refs)
         skill = self.skill(key)
+        source = str(Path(self.config["skills"]) / skill["path"])
+        usage = inventory.usage(self.db, self.config, turns, source)
         r = {
+            "usage": usage,
             "id": secrets.token_hex(16),
             "created": now(),
             "target": target(self.config),
@@ -270,6 +388,7 @@ class App:
                     "id": t["ref"],
                     "role": t["role"],
                     "contrary": t["ref"] in contrary,
+                    "source_signals": usage[t["ref"]],
                     "text": t["text"],
                 }
                 for t in turns
@@ -287,7 +406,14 @@ class App:
     def check_inputs(self, r):
         require(r["target"] == target(self.config), "Project settings changed. Start a new review.")
         self.refresh()
-        for t in self.evidence(r["refs"]):
+        turns = self.evidence(r["refs"])
+        if "usage" in r:
+            source = str(Path(self.config["skills"]) / r["path"])
+            require(
+                inventory.usage(self.db, self.config, turns, source) == r["usage"],
+                "Source evidence changed. Start a new review.",
+            )
+        for t in turns:
             require(
                 t["checksum"] == r["checksums"][t["ref"]], "Evidence changed. Start a new review."
             )
@@ -428,4 +554,5 @@ class App:
         )
         with self.db:
             self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
+            inventory.forget(self.db, self.config["project"])
         self.discard()

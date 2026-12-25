@@ -1,4 +1,4 @@
-"""Packaged, offline GTK WebView. Only the native chooser can introduce paths."""
+"""Packaged, offline GTK WebView. Folder paths come from native picks or local discovery."""
 
 import os
 import secrets
@@ -24,6 +24,10 @@ ACTIONS = frozenset(
         "context",
         "evidence",
         "catalog",
+        "remove_folder",
+        "restore_folder",
+        "read_source",
+        "assess",
         "skill",
         "preview",
         "discard",

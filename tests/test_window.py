@@ -13,18 +13,31 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 
 @pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_window(tmp_path):
+def test_window(tmp_path, monkeypatch):
     fixture = Fixture(tmp_path)
     fixture.file.write_text(
         fixture.file.read_text().replace(
             "Build the release SBOM.", "<img src=x onerror=alert(1)> Write another file."
         )
     )
-    choices = iter([fixture.project, fixture.source, fixture.skills])
+    rules = fixture.project / "AGENTS.md"
+    rules.write_text("Always preserve the separate vulnerability scan.")
+    user = tmp_path / "account/.agents/skills"
+    user.mkdir(parents=True)
+    (user / "release").symlink_to(fixture.path.parent)
+    alternate = tmp_path / "other-sessions"
+    alternate.mkdir()
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex/sessions").symlink_to(fixture.source)
+    choices = iter([alternate, fixture.path.parent])
     bridge = Bridge(fixture.app, lambda: str(next(choices)))
     errors = []
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        # Keep the inventory deterministic even if the test host has custom skills.
+        monkeypatch.setenv("HOME", str(tmp_path / "account"))
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+        monkeypatch.chdir(fixture.path.parent)
         page = browser.new_page(viewport={"width": 1240, "height": 800})
         page.set_default_timeout(4000)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -44,15 +57,47 @@ def test_window(tmp_path):
         try:
             page.get_by_text("Set up Obo").wait_for()
             screenshot("setup")
-            for i in range(3):
-                page.locator(".path").nth(i).get_by_role("button", name="Choose").click()
-            page.get_by_label("Skill scope").select_option("project")
+            for index, expected in enumerate([fixture.project, fixture.source, fixture.skills]):
+                assert page.locator(".path code").nth(index).text_content() == str(expected)
+            assert page.get_by_label("Skill scope").input_value() == "project"
+            assert not fixture.app.config and not fixture.app.report
+            page.locator('[data-picker="source"]').click()
+            page.get_by_text(str(alternate), exact=True).wait_for()
+            page.locator(".path").nth(1).get_by_text("Use default").click()
+            page.get_by_text(str(fixture.source), exact=True).wait_for()
+            click("Remove review folder")
+            page.get_by_text("No review folder selected").wait_for()
+            page.locator(".path").nth(2).get_by_text("Use default").click()
+            page.get_by_text(str(fixture.skills), exact=True).wait_for()
             page.get_by_label("Model connection").select_option("api")
             page.get_by_label("Chat Completions URL").fill(
                 "http://127.0.0.1:9981/v1/chat/completions"
             )
             page.get_by_label("Model ID").fill("test")
             click("Save and index")
+            click("Settings")
+            page.get_by_text("Personal and system folders").click()
+            page.locator('[data-picker="plugins"]').click()
+            page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
+            click("Save and index")
+            click("Settings")
+            page.get_by_text("Personal and system folders").click()
+            page.get_by_text(str(fixture.path.parent), exact=True).wait_for()
+            click("Clear override")
+            click("Save and index")
+            click("Skill context")
+            page.get_by_text("What could have shaped this turn?").wait_for()
+            screenshot("inventory")
+            page.get_by_label("Filter sources").select_option("Instructions")
+            page.locator("aside .result").filter(has_text="AGENTS.md").click()
+            page.get_by_text("Always preserve the separate vulnerability scan.").wait_for()
+            assert not page.get_by_text("Preview request").count()
+            page.get_by_label("Your assessment").select_option("Followed")
+            page.wait_for_function(
+                """document.querySelector('[aria-label="Your assessment"]').value === 'Followed'"""
+            )
+            screenshot("instructions")
+            click("Conversations")
             page.get_by_label("Search conversations").fill("spdx-json")
             click("Search")
             page.locator("main mark").first.wait_for()
@@ -61,8 +106,10 @@ def test_window(tmp_path):
             page.locator(".turn").nth(2).get_by_text("Select", exact=True).click()
             screenshot("conversation")
             click("Review skill")
-            page.get_by_text("Confirm the target skill").wait_for()
+            page.get_by_text("What could have shaped this turn?").wait_for()
             page.locator("aside .result").filter(has_text="release/SKILL.md").click()
+            page.get_by_text("Source and version").click()
+            page.get_by_text("Linked from", exact=False).first.wait_for()
             page.get_by_text("Standing rule for this project").click()
             screenshot("skill")
             click("Preview request")
@@ -156,7 +203,7 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             click("Browse conversations")
             fixture.path.unlink()
             click("Review skill")
-            page.get_by_text("Confirm the target skill").wait_for()
+            page.get_by_text("What could have shaped this turn?").wait_for()
             assert not fixture.calls
             browser.close()
     finally:

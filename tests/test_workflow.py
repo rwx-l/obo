@@ -90,6 +90,10 @@ def test_zstd_rollout_search_and_evidence(f):
         "correction",
     ]
     assert f.app.evidence([command["ref"]])[0]["text"] == OLD
+    context = f.app.catalog([command["ref"]])["context"]
+    assert context["path"] == command["path"]
+    assert context["cwd"] == str(f.project)
+    assert context["observed"]
     assert archive.read_bytes() == compressed
 
 

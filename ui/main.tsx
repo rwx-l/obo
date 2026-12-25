@@ -20,8 +20,9 @@ import {
   type Filters,
   type Info,
   type Skill,
+  type Draft,
   type Turn,
-  type Summary,
+  type Catalog,
 } from "./api";
 import { Conversations, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
@@ -38,17 +39,15 @@ const tabs = ["Conversations", "Skills", "Improvements"];
 function App() {
   const [tab, select] = useState(0);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
-  const [settings, configure] = useState(false);
+  const [settings, configure] = useState<Draft>();
   const [report, showReport] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState("");
   const [state, set] = useState(blank);
   const [refs, choose] = useState<string[]>([]);
   const [skill, setSkill] = useState<Skill>();
-  const [skillList, catalog] = useState<{
-    skills: Summary[];
-    warnings: string[];
-  }>({ skills: [], warnings: [] });
+  const [skillList, catalog] = useState<Catalog>({ skills: [], warnings: [] });
+  const [revision, bump] = useState(0);
   const [turns, evidence] = useState<Turn[]>([]);
   const [entries, history] = useState<Entry[]>([]);
   const [details, display] = useState<Details>();
@@ -63,14 +62,13 @@ function App() {
     async function boot() {
       const data = await call("info");
       update(data);
-      if (data.config.project) await refresh();
+      if (data.config.project && !data.needs_setup) await refresh();
       else await options();
     }
     boot();
   }, []);
   async function options() {
-    await call("settings");
-    configure(true);
+    configure(await call("settings"));
   }
   async function find(filters: Filters) {
     const matches = await call("search", filters);
@@ -87,14 +85,14 @@ function App() {
     try {
       update(await call("refresh"));
       await find(state.filters);
-      if (tab === 1) await browse();
+      if (tab === 1) await browse(refs, skillList.context?.ref);
       if (tab === 2) await improvements();
     } finally {
       wait("");
     }
   }
   async function activate(data: Info) {
-    configure(false);
+    configure(undefined);
     update(data);
     warn("");
     if (
@@ -102,10 +100,13 @@ function App() {
       project === data.config.project &&
       info.config.source === data.config.source &&
       info.config.skills === data.config.skills &&
-      info.config.scope === data.config.scope
+      info.config.scope === data.config.scope &&
+      JSON.stringify(info.config.worktrees) ===
+        JSON.stringify(data.config.worktrees)
     ) {
       if (tab === 2) await improvements();
       else if (tab === 0) await find(state.filters);
+      else await browse(refs, skillList.context?.ref);
       return;
     }
     choose([]);
@@ -122,13 +123,19 @@ function App() {
     const turns = await call("context", ref);
     set((s) => ({ ...s, turns, focus: ref }));
   }
-  async function browse(ids = refs) {
-    const data = await call("catalog", ids);
-    const target =
-      skill && data.skills.some((s) => s.id === skill.id)
-        ? await call("skill", skill.id)
-        : undefined;
+  async function browse(
+    ids = refs,
+    focus = ids.at(-1) || state.focus,
+    targetId = skill?.id,
+  ) {
+    const data = await call("catalog", ids, focus);
+    const source = data.skills.find((s) => s.tracked && s.id === targetId);
+    const target = source ? await call("skill", source.id) : undefined;
+    if (target && target.sha256 !== source?.sha256) {
+      throw new Error("The skill changed. Refresh before reviewing it.");
+    }
     catalog(data);
+    bump((n) => n + 1);
     evidence(await call("evidence", ids));
     history(await call("reviews"));
     setSkill(target);
@@ -183,9 +190,11 @@ function App() {
                 aria-label="Active project"
                 title={project}
                 value={project}
-                onChange={async (e) =>
-                  activate(await call("switch", e.target.value))
-                }
+                onChange={async (e) => {
+                  const result = await call("switch", e.target.value);
+                  if ("draft" in result) configure(result.draft);
+                  else await activate(result);
+                }}
               >
                 {info.profiles.map((p) => (
                   <option key={p} value={p}>
@@ -218,6 +227,7 @@ function App() {
         clear={() => choose([])}
         toggle={toggle}
         review={() => browse()}
+        sources={(id) => browse(refs, id, "")}
         open={open}
         find={find}
         visible={tab === 0}
@@ -229,6 +239,8 @@ function App() {
           {...skillList}
           skill={skill}
           setSkill={setSkill}
+          key={revision}
+          focusTurn={(id) => browse(refs, id)}
           remove={toggle}
           turns={turns}
           related={(q) => {
@@ -274,13 +286,14 @@ function App() {
       {settings && (
         <Settings
           info={info}
-          close={() => configure(false)}
+          draft={settings}
+          close={() => configure(undefined)}
           activate={activate}
           deleted={() => {
             history([]);
             display(undefined);
             setSkill(undefined);
-            configure(false);
+            configure(undefined);
             select(0);
           }}
         />

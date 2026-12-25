@@ -41,7 +41,7 @@ def choose(window, index, folder):
         return time.monotonic() < deadline
 
     glib.timeout_add(100, select)
-    window.run_js(f'document.querySelectorAll(".path button")[{index}].click()')
+    window.run_js(f'document.querySelectorAll(".path [data-picker]")[{index}].click()')
     wait_for(
         window,
         f'document.querySelectorAll(".path code")[{index}].textContent',
@@ -64,7 +64,7 @@ def main():
                 "Set up Obo",
                 "first launch",
             )
-            for index, folder in enumerate((fixture.project, fixture.source, fixture.skills)):
+            for index, folder in enumerate((fixture.project, fixture.source, fixture.path.parent)):
                 choose(window, index, folder)
             window.run_js("""{
                 const scope = document.querySelector('.dialog select');
