@@ -210,8 +210,7 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
         fixture.app.close()
 
 
-@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_deployments_and_review_navigation(tmp_path, monkeypatch):
+def deployment_projects(tmp_path, monkeypatch):
     from .support import CONNECTION
 
     monkeypatch.setenv("HOME", str(tmp_path / "account"))
@@ -241,10 +240,17 @@ def test_deployments_and_review_navigation(tmp_path, monkeypatch):
         f.app.choose("skills", f.skills)
         f.app.configure("shared", CONNECTION, True)
     f.app.switch(str(f.project))
-    bridge = Bridge(f.app, lambda: None)
-    try:
-        with playwright.sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    return f
+
+
+@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
+def test_deployments_and_review_navigation(tmp_path, monkeypatch):
+    with playwright.sync_playwright() as pw:
+        # Resolve the browser from the runner's cache before isolating Obo's home.
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        f = deployment_projects(tmp_path, monkeypatch)
+        bridge = Bridge(f.app, lambda: None)
+        try:
             page = browser.new_page(viewport={"width": 1240, "height": 800})
             page.set_default_timeout(5000)
             page.expose_function("invoke", bridge.invoke)
@@ -303,6 +309,6 @@ def test_deployments_and_review_navigation(tmp_path, monkeypatch):
             click("Find related turns")
             page.locator(".caption", has_text="Related turns").wait_for()
             assert not f.calls
+        finally:
             browser.close()
-    finally:
-        f.app.close()
+            f.app.close()
