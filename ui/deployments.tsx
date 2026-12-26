@@ -13,27 +13,24 @@ import {
   short,
   type Deployment,
   type Matrix,
+  type Library,
   type Placement,
   type ProjectLink,
 } from "./api";
 import { Dialog, Fold } from "./common";
 import { Libraries } from "./libraries";
+import { SourceName, ProviderIcon } from "./source";
 
 function conflict(row: Deployment) {
   return Object.values(row.cells).some((c) => c.conflict);
 }
 
 function scope(cell: Placement) {
-  const installs = cell.scopes.filter(
-    (s) => !["Review folder", "Additional", "Plugin cache"].includes(s),
-  );
-  if (installs.length)
-    return installs.map((s) => (s === "User" ? "Personal" : s)).join(" + ");
-  return cell.scopes.includes("Plugin cache") ? "Cache" : "Library";
+  return cell.scopes.join(" + ");
 }
 
 function owner(row: Deployment) {
-  return row.repository ? short(row.repository) : "No Git source";
+  return row.repository ? short(row.repository) : "Local directory";
 }
 
 type Props = {
@@ -41,7 +38,7 @@ type Props = {
   origin: string;
   locate: (path: string) => void;
   browse: (id: string, sha: string) => void;
-  related: (name: string, id: string, sha: string, tracked: boolean) => void;
+  related: (name: string, id: string, sha: string, registered: boolean) => void;
   settings: () => void;
   reload: (path: string) => void;
 };
@@ -115,6 +112,7 @@ function Coverage({
   const [group, pick] = useState("All skills");
   const groups: Record<string, (r: Deployment) => boolean> = {
     "All skills": () => true,
+    Registered: (r) => !!r.library,
     "Multiple projects": (r) => r.coverage > 1,
     "Different versions": (r) => r.versions > 1,
     "Name conflicts": conflict,
@@ -123,7 +121,8 @@ function Coverage({
     "No installation": (r) => !r.coverage,
   };
   const matches = groups[group] || ((r: Deployment) => r.library === group);
-  const roots = libraries.map((lib) => short(lib.root));
+  const sources = new Map(libraries.map((lib) => [lib.id, lib]));
+  const sourceFor = (r: Deployment) => sources.get(r.library || "");
   const visible = rows.filter(
     (r) =>
       matches(r) &&
@@ -131,6 +130,8 @@ function Coverage({
         r.name,
         r.absolute,
         r.repository,
+        sourceFor(r)?.label,
+        sourceFor(r)?.via,
         ...Object.values(r.cells).flatMap((c) => c.aliases),
       ]
         .join(" ")
@@ -182,23 +183,25 @@ function Coverage({
             ))}
             {libraries.map((lib) => (
               <option key={lib.id} value={lib.id}>
-                Library ·{" "}
-                {roots.filter((name) => name === short(lib.root)).length > 1
-                  ? lib.root
-                  : short(lib.root)}{" "}
+                {lib.label}
+                {libraries.some(
+                  (other) => other.id !== lib.id && other.label === lib.label,
+                )
+                  ? " · " + lib.root
+                  : ""}{" "}
                 ({lib.count})
               </option>
             ))}
           </select>
           <button
             onClick={() => manage(true)}
-            aria-label="Git libraries"
+            aria-label="Skill sources"
             className={
               libraries.some((l) => l.unavailable || l.partial) ? "caution" : ""
             }
           >
             <FolderGit2 />
-            Git libraries · {libraries.length}
+            Skill sources · {libraries.length}
           </button>
         </div>
       </header>
@@ -270,6 +273,7 @@ function Coverage({
         <div className="scroll">
           {row ? (
             <Grid
+              sourceFor={sourceFor}
               visible={visible}
               row={row}
               project={project}
@@ -295,7 +299,7 @@ function Coverage({
                 </button>
               ) : (
                 <button className="link" onClick={settings}>
-                  Choose skill folders
+                  Register skill sources
                 </button>
               )}
             </div>
@@ -304,6 +308,7 @@ function Coverage({
         {row && (
           <Impact
             key={row.key}
+            source={sourceFor(row)}
             row={row}
             columns={columns}
             project={project}
@@ -317,8 +322,8 @@ function Coverage({
         )}
       </div>
       <footer>
-        Personal skills are inherited. Library and cache entries alone do not
-        count as installations. A scan cannot confirm use in a conversation.
+        Only project and worktree installations are counted. A scan cannot
+        confirm use in a conversation.
       </footer>
       {plan && (
         <Dialog
@@ -366,6 +371,7 @@ function Coverage({
 }
 
 type ImpactProps = Pick<Props, "project" | "browse" | "related"> & {
+  source?: Library;
   manage: () => void;
   row: Deployment;
   columns: Matrix["projects"];
@@ -375,6 +381,7 @@ type ImpactProps = Pick<Props, "project" | "browse" | "related"> & {
 };
 
 function Impact({
+  source,
   row,
   columns,
   project,
@@ -386,10 +393,11 @@ function Impact({
   check,
 }: ImpactProps) {
   const current = row.cells[project];
+  const sourceId = row.review || current?.id;
   return (
     <section className="scroll deploymentDetail">
       <div className="eyebrow">
-        {row.library ? "Git library · " + owner(row) : "Project impact"}
+        {source ? "Registered skill" : "Project impact"}
       </div>
       <h2>{row.name}</h2>
       <p>
@@ -418,18 +426,23 @@ function Impact({
           change independently.
         </p>
       )}
-      <b>
-        <FolderGit2 />
-        {owner(row)}
-      </b>
-      <code>{row.absolute}</code>
-      {row.repository && (
-        <small>
-          <GitBranch /> {row.commit?.slice(0, 10) || "Unknown HEAD"} ·{" "}
-          {row.change || "Change unknown"}
-        </small>
+      {source ? (
+        <SourceName source={source} />
+      ) : (
+        <b>
+          <FolderGit2 />
+          {owner(row)}
+        </b>
       )}
+      {row.change && <small>{row.change}</small>}
       <Fold title="Source and version">
+        <code>{row.absolute}</code>
+        {source?.url && <code>Remote · {source.url}</code>}
+        {source?.branch && (
+          <small>
+            <GitBranch /> {source.branch}
+          </small>
+        )}
         {row.repository && <code>Repository · {row.repository}</code>}
         {row.commit && <code>HEAD · {row.commit}</code>}
         <code>File SHA-256 · {row.sha256}</code>
@@ -450,41 +463,32 @@ function Impact({
           )}
         </button>
       )}
-      {current && !row.unstable && (
+      {sourceId && !row.unstable && (
         <div className="deploymentActions">
-          {current.review && (
+          {row.review && (
             <button
               className="primary"
-              onClick={() => browse(current.id, row.sha256)}
+              onClick={() => browse(sourceId, row.sha256)}
             >
               Open in Skills <ArrowRight />
             </button>
           )}
           <button
             onClick={() =>
-              related(row.name, current.id, row.sha256, !!current.review)
+              related(row.name, sourceId, row.sha256, !!row.review)
             }
           >
             <Search />
             Find related turns
           </button>
-          <small>
-            {label(project)} ·{" "}
-            {current.review === "shared"
-              ? "Diagnosis only"
-              : current.review
-                ? "Project review"
-                : "Read only"}
-          </small>
         </div>
       )}
-      {!current && !link && !row.library && (
+      {!row.library && (
         <div className="deploymentActions">
           <small>
-            To link a shared skill to {label(project)}, register its Git
-            checkout first.
+            Register the source in Settings to review or deploy this skill.
           </small>
-          <button onClick={manage}>Manage Git libraries</button>
+          <button onClick={manage}>Manage skill sources</button>
         </div>
       )}
       {!current && !link && row.library && (
@@ -529,11 +533,30 @@ function ReadSkill({ row }: { row: Deployment }) {
   );
 }
 
+function GridSource({ row, source }: { row: Deployment; source?: Library }) {
+  return source ? (
+    <>
+      <ProviderIcon source={source} /> {source.label}
+    </>
+  ) : (
+    owner(row)
+  );
+}
+
 type GridProps = Pick<ImpactProps, "row" | "project" | "columns" | "label"> & {
   locate: Props["locate"];
   visible: Deployment[];
+  sourceFor: (row: Deployment) => Library | undefined;
 };
-function Grid({ visible, row, project, columns, label, locate }: GridProps) {
+function Grid({
+  sourceFor,
+  visible,
+  row,
+  project,
+  columns,
+  label,
+  locate,
+}: GridProps) {
   const active = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -549,13 +572,7 @@ function Grid({ visible, row, project, columns, label, locate }: GridProps) {
               <span className={p.path === project ? "here" : ""}>
                 {label(p.path)}
               </span>
-              <small>
-                {p.warnings.length
-                  ? "Partial scan"
-                  : p.personal
-                    ? "Personal included"
-                    : "Personal off"}
-              </small>
+              {!!p.warnings.length && <small>Partial scan</small>}
             </th>
           ))}
         </tr>
@@ -584,7 +601,8 @@ function Grid({ visible, row, project, columns, label, locate }: GridProps) {
                   )}
                 </b>
                 <small>
-                  {owner(r)} · {r.sha256.slice(0, 8)}
+                  <GridSource row={r} source={sourceFor(r)} /> ·{" "}
+                  {r.sha256.slice(0, 8)}
                   {r.change === "Modified" && " · Modified"}
                 </small>
               </button>

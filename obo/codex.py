@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 from pathlib import Path
@@ -55,6 +56,26 @@ def status():
     }
 
 
+def failure(events, stderr):
+    # Only interpret failure events. Normal model output can discuss usage limits.
+    messages = [stderr[-8192:].decode(errors="replace")]
+    for line in events.splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(event, dict) and event.get("type") in ("error", "turn.failed"):
+            messages.append(line.decode(errors="replace"))
+    detail = " ".join(messages).lower().replace("_", " ")
+    if any(term in detail for term in ("usage limit", "quota exceeded", "insufficient quota")):
+        return "Codex reported a subscription usage limit. Check your plan and retry after reset."
+    if re.search(r"rate limit|too many requests|\b429\b", detail):
+        return "Codex reported a rate limit. Wait before trying again."
+    if "unauthorized" in detail or "token expired" in detail:
+        return "Codex authentication failed. Run codex login and sign in with ChatGPT again."
+    return "Codex review failed. Check the CLI version and sign-in, then try again."
+
+
 def review(prompt, limit):
     login = status()
     require(login["ready"], login["message"])
@@ -67,6 +88,7 @@ def review(prompt, limit):
                 "never",
                 "exec",
                 "--ephemeral",
+                "--json",
                 "--ignore-user-config",
                 "--ignore-rules",
                 "--skip-git-repo-check",
@@ -101,11 +123,11 @@ def review(prompt, limit):
                 env=environment(),
                 start_new_session=True,
                 stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             ) as proc:
                 try:
-                    proc.communicate(prompt.encode(), timeout=TIMEOUT)
+                    events, stderr = proc.communicate(prompt.encode(), timeout=TIMEOUT)
                 except subprocess.TimeoutExpired as exc:
                     # The npm launcher can have a separate native CLI child.
                     try:
@@ -113,10 +135,8 @@ def review(prompt, limit):
                     except ProcessLookupError:
                         pass
                     raise Problem("Codex review timed out. Try a smaller selection.") from exc
-                require(
-                    proc.returncode == 0,
-                    "Codex review failed. Check the CLI version, login and usage limits.",
-                )
+                if proc.returncode != 0:
+                    raise Problem(failure(events, stderr))
             with output.open("rb") as stream:
                 raw = stream.read(limit + 1)
             require(len(raw) <= limit, "Model response exceeded 64 KiB.")

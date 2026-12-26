@@ -49,11 +49,6 @@ def insert(f, before, text):
     f.file.write_text("".join(lines))
 
 
-def enable(f):
-    f.setup()
-    f.app.configure("project", CONNECTION, True)
-
-
 def rows(f, ref=None):
     return {s["absolute"]: s for s in f.app.catalog([], ref or f.refs[0])["skills"]}
 
@@ -75,11 +70,11 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
     local_skill = write(nested / ".agents/skills/release/SKILL.md", f.path.read_text())
     ((Path.home() / ".agents/skills") / "linked").symlink_to(f.path.parent)
     insert(f, 7, entry("turn_context", cwd=str(nested), model="test-model"))
-    enable(f)
+    f.setup()
     view = f.app.catalog(f.refs, f.refs[1])
     assert view["context"]["model"] == "test-model"
     assert view["context"]["cli"] == "0.172.0-alpha.2"
-    docs = rows(f)
+    docs = {s["absolute"]: s for s in f.app.catalog([], f.refs[0], True)["skills"]}
     assert {
         str(root),
         str(override),
@@ -94,7 +89,7 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
     assert str(override) not in rows(f, f.app.search({})["items"][-1]["ref"])
     skill = docs[str(f.path)]
     assert skill["aliases"] == [str((Path.home() / ".agents/skills") / "linked/SKILL.md")]
-    assert skill["scopes"] == ["Project", "User"] and skill["duplicate"]
+    assert skill["scopes"] == ["Registered", "User"] and skill["duplicate"]
     assert skill["repository"] == str(f.project)
     assert skill["commit"] == f.git("rev-parse", "HEAD").decode().strip()
     assert docs[str(plugin)]["scopes"] == ["Plugin cache"]
@@ -102,8 +97,8 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
     assert docs[str(override)]["scopes"] == ["Directory"]
     for path in (local_skill, plugin, global_file):
         key = docs[str(path)]["id"]
-        assert not docs[str(path)]["tracked"]
-        assert f.app.read_source(key, f.refs[0])["text"] == path.read_text()
+        assert not docs[str(path)]["registered"]
+        assert f.app.read_source(key, f.refs[0], True)["text"] == path.read_text()
         with pytest.raises(Problem):
             f.app.preview(f.refs, [], key, "standing")
 
@@ -128,7 +123,8 @@ def test_related_turns_require_evidence_for_the_selected_file(local):
 
 def test_related_replies_follow_verified_links_once_and_filter_before_paging(local):
     f = local
-    link = Path.home() / ".agents/skills/linked"
+    link = f.project / ".agents/skills/linked"
+    link.parent.mkdir(parents=True)
     link.symlink_to(f.path.parent)
     read = entry(
         "event_msg", type="exec_command_end", command=["cat", str(link / "SKILL.md")], exit_code=0
@@ -137,9 +133,10 @@ def test_related_replies_follow_verified_links_once_and_filter_before_paging(loc
     reply = f.file.read_text().splitlines()[8] + "\n"
     with f.file.open("a") as stream:
         stream.write(reply + (read + reply) * 40)
-    for kind in ("project", "source", "skills"):
+    f.app.register_library(f.skills)
+    for kind in ("project", "source"):
         f.app.choose(kind, getattr(f, kind))
-    f.app.configure("project", CONNECTION, True)
+    f.app.configure(CONNECTION)
     query = {"related": {"id": f.app.catalog([])["skills"][0]["id"]}}
     first = f.app.search(query)
     assert first["more"] and len(first["items"]) == 40
@@ -282,24 +279,34 @@ def test_snapshot_immutable_rebuild_and_removal(local):
         assert not f.app.db.execute(f"SELECT * FROM {table}").fetchall()
 
 
-def test_inventory_without_review_folder_and_custom_plugin(local, tmp_path):
+def test_register_transcript_skill_requires_matching_native_selection(local, tmp_path):
     f = local
-    extra = write(tmp_path / "custom/foo/SKILL.md", f.path.read_text())
-    for kind, path in [
-        ("project", f.project),
-        ("source", f.source),
-        ("extra", extra.parent.parent),
-    ]:
-        f.app.choose(kind, path)
-    f.app.remove_folder("skills", 0)
-    f.app.configure("", CONNECTION, True)
-    doc = f.app.catalog([])["skills"][0]
-    assert doc["scopes"] == ["Additional"]
-    with pytest.raises(Problem):
-        f.app.skill(doc["id"])
-    f.app.remove_folder("extra", 0)
-    f.app.configure("", CONNECTION, False)
-    assert not f.app.catalog([])["skills"]
+    external = write(tmp_path / "external/foo/SKILL.md", f.path.read_text())
+    insert(
+        f,
+        7,
+        entry("event_msg", type="exec_command_end", command=["cat", str(external)], exit_code=0),
+    )
+    f.setup()
+    ref = f.refs[0]
+    item = rows(f)[str(external)]
+    assert item["missing"] and not item["registered"]
+    args = [item["id"], ref, False]
+    choices = iter([None, str(f.skills), str(external.parent)])
+    bridge = Bridge(f.app, lambda: next(choices))
+    assert "error" in bridge.invoke("register_observed", [*args, str(external.parent)])
+    assert "error" in bridge.invoke(
+        "register_observed", [item["id"], f.app.search({})["items"][-1]["ref"], False]
+    )
+    assert bridge.invoke("register_observed", args) == {"value": None}
+    assert "error" in bridge.invoke("register_observed", args)
+    assert f.app.library_folders() == [str(f.skills)]
+    key = bridge.invoke("register_observed", args)["value"]
+    current = rows(f)[str(external)]
+    assert current["id"] == key and current["registered"] and current["events"] == item["events"]
+    assert f.app.skill(key, [ref])["usage"][ref][0]["event"] == "File read"
+    assert not (f.project / ".agents/skills/release").exists()
+    assert "error" in bridge.invoke("register_observed", [key, ref, False])
 
 
 def test_reindex_preexisting_database_and_invalidate_mixed_session(local):
@@ -321,7 +328,8 @@ def test_reindex_preexisting_database_and_invalidate_mixed_session(local):
 
 def test_compact_listing_current_and_retargeted_symlink(local, tmp_path):
     f = local
-    root = Path.home() / ".agents/skills"
+    root = f.project / ".agents/skills"
+    root.mkdir(parents=True)
     link = root / "release"
     link.symlink_to(f.path.parent)
     insert(
@@ -331,9 +339,10 @@ def test_compact_listing_current_and_retargeted_symlink(local, tmp_path):
             f"<skills_instructions>\n- `r0` = `{root}`\n- release [r0]\n- older: (file: r0/older/SKILL.md)\n</skills_instructions>"
         ),
     )
-    for kind in ("project", "source", "skills"):
+    f.app.register_library(f.skills)
+    for kind in ("project", "source"):
         f.app.choose(kind, getattr(f, kind))
-    f.app.configure("project", CONNECTION, True)
+    f.app.configure(CONNECTION)
     f.refs = [t["ref"] for t in f.app.search({})["items"][:2]]
     docs = rows(f)
     f.key = docs[str(f.path)]["id"]
@@ -345,7 +354,7 @@ def test_compact_listing_current_and_retargeted_symlink(local, tmp_path):
     dest = write(tmp_path / "kit/release/SKILL.md", f.path.read_text())
     link.symlink_to(dest.parent)
     docs = rows(f)
-    assert "events" not in docs[str(dest)] and "events" not in docs[str(f.path)]
+    assert str(dest) not in docs and "events" not in docs[str(f.path)]
     assert docs[str(link / "SKILL.md")]["missing"]
     with pytest.raises(Problem, match="Source evidence"):
         f.app.analyse(preview["token"])

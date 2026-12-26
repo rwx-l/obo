@@ -24,7 +24,7 @@ def identity(fd, name, source):
 
 
 def options(db, config, rows):
-    """Offer only registered, external Git sources and links created by this app."""
+    """Offer only registered sources and links created by this app."""
     project = Path(config["project"])
     if project == Path.home():
         return []
@@ -56,19 +56,14 @@ def options(db, config, rows):
         if cell and cell["installed"]:
             occupied.add(row["name"])
     for row in rows:
-        cell = row["cells"].get(str(project))
         name = row["name"]
         source = Path(row["absolute"]).parent
         if (
             row.get("unstable")
             or name in occupied
-            or not (
-                row.get("library")
-                or (cell and (cell["review"] == "shared" or "Additional" in cell["scopes"]))
-            )
-            or not row.get("repository")
-            or source.is_relative_to(project)
-            or project.is_relative_to(source)
+            or not row.get("library")
+            or source.is_relative_to(folder)
+            or folder.is_relative_to(source)
             or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", name)
             or os.path.lexists(folder / name)
         ):
@@ -110,10 +105,9 @@ def prepare(config, state, choices, key, action, sha256):
     destination = Path(choice["destination"])
     check_project(project, destination, state)
     if action == "install":
-        source = Path(choice["source"])
         require(
-            choice["sha256"] == sha256 and "SKILL.md" in skills.tracked(source),
-            "Select an unchanged, Git-tracked library skill. Refresh deployments.",
+            choice["sha256"] == sha256,
+            "Select an unchanged, registered skill. Refresh deployments.",
         )
         require(
             not os.path.lexists(destination)

@@ -14,6 +14,7 @@ from . import (
     codex,
     deployments,
     discovery,
+    discussion,
     folders,
     inventory,
     libraries,
@@ -39,11 +40,28 @@ def binding(review):
 
 
 def target(config):
-    return {k: config[k] for k in ("project", "source", "worktrees", "skills", "scope")}
+    return {k: config[k] for k in ("project", "source", "worktrees")}
 
 
 def now():
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def describe_source(entry):
+    root = Path(entry["root"])
+    result = {**entry, "label": root.name, "provider": entry["kind"]}
+    listed = result.pop("skills_sh_repo", None)
+    if entry["kind"] == "git" and not entry.get("unavailable"):
+        try:
+            result.update(updates.status(root))
+            remote = libraries.configured_remote(root, result.get("remote", "origin"))
+            if remote:
+                result.update(vars(remote))
+                if remote.provider == "github" and remote.label == listed:
+                    result["via"] = "skills.sh"
+        except folders.UNAVAILABLE:
+            result["unavailable"] = True
+    return result
 
 
 def state_directory(path):
@@ -70,17 +88,35 @@ class App:
             raise Problem("Obo is already open.") from exc
         self.db = sqlite3.connect(home / "private.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(DB + inventory.SCHEMA + links.SCHEMA + libraries.SCHEMA)
+        self.db.executescript(
+            DB + discussion.SCHEMA + inventory.SCHEMA + links.SCHEMA + libraries.SCHEMA
+        )
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(libraries)")}
+        if "kind" not in columns:
+            self.db.execute("ALTER TABLE libraries ADD COLUMN kind TEXT DEFAULT 'git'")
+        if "skills_sh_repo" not in columns:
+            self.db.execute("ALTER TABLE libraries ADD COLUMN skills_sh_repo TEXT")
         self.db.execute("PRAGMA secure_delete=ON")
         self.history = History(self.db)
         self.config = self.setting("active", {})
         self.profiles = self.setting("projects", {})
+        # Legacy project choices never implicitly register a writable source.
+        for profile in [self.config, *self.profiles.values()]:
+            if previous := profile.pop("skills", ""):
+                profile["previous_folder"] = previous
+            for key in ("scope", "personal", "roots", "extra"):
+                profile.pop(key, None)
         self.draft: dict[str, Any] = dict(self.config)
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
         )
         self.link_plan: tuple[str, dict[str, str]] | None = None
-        self.discovery_plan: tuple[str, str, list[str], str] | None = None
+        self.clone_plan: tuple[str, libraries.Clone] | None = None
+        self.active_scan: tuple[str, str, int] | None = None
+        self.stop_scan = threading.Event()
+        self.scan_plan: discovery.Plan | None = None
+        self.discussion_plan: discussion.Plan | None = None
+        self.discovery_plan: tuple[str, str, list[str], str, bool] | None = None
         self.update_plan: tuple[str, dict[str, Any]] | None = None
         self.report = None
         self.sender = sender
@@ -107,35 +143,28 @@ class App:
     def missing_folders(self, config):
         return [
             key
-            for key in ("project", "source", "skills")
+            for key in ("project", "source")
             if config.get(key)
             and folders.existing(Path(config[key]), self.home) != Path(config[key])
         ]
 
     def draft_view(self, defaults=None):
         if defaults is None:
-            defaults = folders.suggestions(self.draft.get("project"), self.home)
-        roots = {k: str(v) for k, v in folders.detected_roots(self.home).items()}
-        missing = self.missing_folders(self.draft)
-        missing.extend(
-            k
-            for k, v in self.draft.get("roots", {}).items()
-            if folders.existing(Path(v), self.home) != Path(v)
-        )
+            defaults = folders.suggestions(self.home)
         return {
             **self.draft,
             "defaults": defaults,
             "history_hint": str(folders.codex_home() / "sessions"),
-            "detected": roots,
-            "missing": missing,
+            "repository_parent": str(folders.repository_parent()),
+            "missing": self.missing_folders(self.draft),
         }
 
     def start_project(self, project):
-        defaults = folders.suggestions(project, self.home)
+        defaults = folders.suggestions(self.home)
         if project in self.profiles:
             self.draft = dict(self.profiles[project])
         else:
-            self.draft = {"personal": True, **defaults}
+            self.draft = defaults.copy()
             if project:
                 self.draft["project"] = project
         return self.draft_view(defaults)
@@ -147,26 +176,17 @@ class App:
     def choose(self, kind, path):
         # Called only with the native folder chooser result.
         require(
-            kind in ("project", "skills", "source", "worktree", "extra", *folders.personal_roots()),
+            kind in ("project", "source", "worktree"),
             "Unknown folder type.",
         )
-        if kind == "extra":
-            paths = path if isinstance(path, list) else [path]
-            selected = {str(folders.validate(p, self.home)) for p in paths}
-            self.draft["extra"] = sorted(selected.union(self.draft.get("extra", [])))
-            return self.draft_view()
         resolved = folders.validate(path, self.home)
         if kind == "worktree":
             self.draft["worktrees"] = sorted({*self.draft.get("worktrees", []), str(resolved)})
-        elif kind in folders.personal_roots():
-            self.draft["roots"] = {**self.draft.get("roots", {}), kind: str(resolved)}
         elif kind == "project":
             if str(resolved) != self.draft.get(kind):
                 return self.start_project(str(resolved))
         else:
             self.draft[kind] = str(resolved)
-            if kind == "skills" and self.draft.get("project"):
-                self.draft["scope"] = folders.review_scope(Path(self.draft["project"]), resolved)
         return self.draft_view()
 
     def settings(self, reset_worktrees=False):
@@ -180,32 +200,13 @@ class App:
         return self.draft_view()
 
     def restore_folder(self, kind):
-        if kind in folders.personal_roots():
-            self.draft["roots"] = {
-                k: v for k, v in self.draft.get("roots", {}).items() if k != kind
-            }
-        else:
-            require(kind in ("source", "skills"), "Unknown folder type.")
-            defaults = folders.suggestions(self.draft.get("project"), self.home)
-            require(kind in defaults, "No readable default found. Choose a folder.")
-            self.draft[kind] = defaults[kind]
-            if kind == "skills":
-                self.draft["scope"] = defaults["scope"]
-            return self.draft_view(defaults)
-        return self.draft_view()
+        require(kind == "source", "Unknown folder type.")
+        defaults = folders.suggestions(self.home)
+        require(kind in defaults, "No readable default found. Choose a folder.")
+        self.draft[kind] = defaults[kind]
+        return self.draft_view(defaults)
 
-    def remove_folder(self, kind, index):
-        require(kind in ("skills", "extra"), "Unknown folder type.")
-        if kind == "skills":
-            self.draft["skills"] = ""
-            self.draft["scope"] = "shared"
-        else:
-            extra = self.draft.get("extra", [])
-            require(isinstance(index, int) and 0 <= index < len(extra), "Unknown folder.")
-            self.draft["extra"] = extra[:index] + extra[index + 1 :]
-        return self.draft_view()
-
-    def configure(self, scope, connection, personal=False):
+    def configure(self, connection):
         cfg = dict(self.draft)
         require(
             all(cfg.get(k) for k in ("project", "source")), "Choose a project and history folder."
@@ -214,18 +215,12 @@ class App:
             not self.missing_folders(cfg),
             "A selected folder is unavailable or moved. Choose it again.",
         )
-        cfg.setdefault("skills", "")
-        cfg["personal"] = personal is True
-        if not cfg["skills"]:
-            scope = "shared"
-        require(scope in ("project", "shared"), "Choose a skill scope.")
         cfg.update(
-            scope=scope, connection=model.validate(connection), worktrees=cfg.get("worktrees", [])
+            connection=model.validate(connection),
+            worktrees=cfg.get("worktrees", []),
         )
         for worktree in cfg["worktrees"]:
             skills.worktree(Path(cfg["project"]), Path(worktree))
-        if cfg["skills"]:
-            list(skills.tracked(Path(cfg["skills"])))
         return self.activate(cfg)
 
     def switch(self, project):
@@ -244,6 +239,7 @@ class App:
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
         self.link_plan = None
+        self.clone_plan = None
         self.update_plan = None
         self.config = cfg
         self.profiles = profiles
@@ -259,33 +255,169 @@ class App:
             inventory.observe(self.db, self.config, now(), self.home)
         return self.info()
 
+    def scan_batch(self, offset=0):
+        require(type(offset) is int and offset >= 0, "Choose a valid page.")
+        rows, refs, scanned, candidates = discovery.pending(self.db, self.config, offset)
+        return {
+            "pending": len(refs),
+            "refs": refs,
+            "candidates": candidates,
+            "runs": discovery.runs(self.db, self.config),
+            "scanned": scanned,
+            "size": discovery.BATCH,
+            "items": [
+                {
+                    "ref": row["ref"],
+                    "stamp": row["stamp"],
+                    "session": row["session"],
+                    "text": discovery.excerpt(
+                        self.history.resolve(self.config, row["ref"])["text"], 180
+                    ),
+                }
+                for row in rows
+            ],
+        }
+
+    def scan_scope(self):
+        return digest([target(self.config), self.config["connection"]])
+
+    def preview_scan(self, refs, include_previous=True, all_pending=False):
+        self.discard()
+        require(
+            isinstance(refs, list)
+            and refs
+            and all(isinstance(ref, str) for ref in refs)
+            and len(set(refs)) == len(refs)
+            and type(include_previous) is bool
+            and type(all_pending) is bool,
+            "Select distinct pending exchanges.",
+        )
+        self.refresh()
+        # Only an explicit all-pending selection can expand, and only before preview.
+        selection = self.scan_batch() if all_pending else None
+        if selection:
+            require(selection["pending"], "No exchanges pending. Refresh Discoveries.")
+        self.scan_plan, preview = discovery.preview(
+            self.db,
+            self.config,
+            self.history,
+            selection["refs"] if selection else refs,
+            include_previous,
+            secrets.token_hex(24),
+            self.scan_scope(),
+            discovery.registry(self.db, self.home),
+        )
+        if selection and set(selection["refs"]) != set(refs):
+            preview["selection"] = selection
+        return preview
+
+    def analyse_scan(self, token):
+        plan, self.scan_plan = self.scan_plan, None
+        if plan is None or plan.token != token:
+            raise Problem("Preview expired. Review the request again.")
+        total = sum(len(part.refs) for part in plan.parts)
+        run = discovery.start_run(self.db, self.config, now(), total)
+        completed = 0
+        found = {}
+        self.stop_scan.clear()
+        try:
+            for part in plan.parts:
+                self.active_scan = (token, "checking", completed)
+                if self.stop_scan.is_set():
+                    break
+                self.refresh()
+                require(self.scan_scope() == plan.scope, "Settings changed. Preview again.")
+                sources = discovery.registry(self.db, self.home)
+                data, context, rows, matches = discovery.prepare_part(
+                    self.db, self.config, self.history, part, {**found, **plan.previous}, sources
+                )
+                if self.stop_scan.is_set():
+                    break
+                self.active_scan = (token, "waiting", completed)
+                result = self.sender(self.config["connection"], data)
+                self.active_scan = (token, "saving", completed)
+                saved = completed + len(rows)
+                with self.db:
+                    labels = discovery.save_scan(
+                        self.db, self.config, context, rows, matches, result, now(), sources
+                    )
+                    combined = {**labels, **found}
+                    discovery.update_run(
+                        self.db,
+                        run,
+                        "complete" if saved == total else "running",
+                        saved,
+                        len(combined),
+                    )
+                completed, found = saved, combined
+            if completed < total:
+                with self.db:
+                    discovery.update_run(self.db, run, "stopped", completed, len(found))
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, Problem) else "Scan failed. Refresh and try again."
+            with self.db:
+                discovery.update_run(self.db, run, "failed", completed, len(found), reason)
+            if not isinstance(exc, Problem):
+                raise Problem(reason) from exc
+            raise
+        finally:
+            self.active_scan = None
+
     def discoveries(self):
-        return discovery.cards(self.db, self.config, self.history)
+        return discovery.cards(self.db, self.config, discovery.registry(self.db, self.home))
+
+    def _exchange(self, row):
+        request, reply, correction = self.evidence([row["question"], row["answer"], row["ref"]])
+        example = {"request": request, "reply": reply, "correction": correction}
+        discovery.highlight(example, row["title"])
+        return example
+
+    def discovery_citation(self, key, ref):
+        report = discovery.assessment(self.db, self.config, key)
+        require(report and ref in report["citations"], "Choose a cited exchange.")
+        row = self.db.execute(
+            """SELECT * FROM discovery_scans
+               WHERE project=? AND source=? AND pattern=? AND ref=?""",
+            (self.config["project"], self.config["source"], key, ref),
+        ).fetchone()
+        require(row, "Citation unavailable. Refresh Discoveries.")
+        return self._exchange(row)
 
     def discovery(self, key):
-        rows = discovery.groups(self.db).get(key)
+        rows = discovery.groups(self.db, self.config).get(key)
         require(rows, "This pattern is no longer present. Refresh discoveries.")
-        examples = []
-        for row in rows[:8]:
-            request, reply, correction = self.evidence([row["question"], row["answer"], row["ref"]])
-            examples.append(
-                {
-                    "request": request,
-                    "reply": reply,
-                    "correction": correction,
-                }
-            )
-        inventory.annotate_examples(self.db, self.config, self.home, examples)
+        examples = [self._exchange(row) for row in rows[:8]]
+        observed = inventory.annotate_examples(self.db, self.config, self.home, examples)
+        tokens = skills.terms(rows[0]["title"])
+        for example in examples:
+            for role in ("request", "reply", "correction"):
+                turn = example[role]
+                tokens.update(skills.terms(turn.get("excerpt", turn["text"])))
+        instructions = {}
+        for skill_id, source in observed.items():
+            try:
+                text = skills.read(source.folder, source.path)["text"]
+                instructions[skill_id] = discovery.instruction(text, tokens)
+            except inventory.ERRORS:
+                continue
         _, diagnosis = discovery.feedback(self.db, self.config, key)
+        sources = discovery.registry(self.db, self.home)
         return {
             "id": key,
             "examples": examples,
+            "instructions": instructions,
+            "assessment": discovery.assessment(self.db, self.config, key),
             "diagnosis": diagnosis,
-            "version": discovery.version(rows),
+            "sources": sources,
+            "registration": discovery.REGISTRATION,
+            "version": discovery.version(rows, sources),
         }
 
     def dismiss_discovery(self, key, dismissed):
-        require(type(dismissed) is bool and key in discovery.groups(self.db), "Unknown discovery.")
+        require(
+            type(dismissed) is bool and key in discovery.groups(self.db, self.config),
+            "Unknown discovery.",
+        )
         self.discard()
         with self.db:
             self.db.execute(
@@ -294,25 +426,125 @@ class App:
                 (self.config["project"], self.config["source"], key, dismissed),
             )
 
-    def discovery_request(self, key, refs):
+    def resolve_discovery(self, key, version, resolved, registration=None):
+        require(type(resolved) is bool, "Choose a resolution.")
+        sources = discovery.registry(self.db, self.home)
+        rows = discovery.groups(self.db, self.config).get(key)
+        require(
+            rows and version == discovery.version(rows, sources),
+            "Evidence changed. Refresh Discoveries.",
+        )
+        if registration is not None:
+            require(
+                resolved
+                and isinstance(registration, str)
+                and discovery.registered(sources, registration),
+                "Choose one available registered source.",
+            )
+            # Check this source live. Unrelated registrations cannot reopen it.
+            version = discovery.version(rows, [])
+        self.discard()
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO discovery_decisions VALUES(?,?,?,?,?,?)",
+                (
+                    self.config["project"],
+                    self.config["source"],
+                    key,
+                    version,
+                    resolved,
+                    registration,
+                ),
+            )
+
+    def discussion(self, key, refs):
+        self.discard()
+        require(isinstance(refs, list) and 0 < len(refs) <= 8, "Choose one to eight examples.")
+        detail = self.discovery(key)
+        return self.prepare_discussion(
+            key, refs, discussion.evidence(detail, refs), detail["sources"]
+        )
+
+    def prepare_discussion(self, key, refs, context, sources):
+        state, signature, _ = discussion.prepare(self.db, self.config, key, context, sources)
+        token = secrets.token_hex(24)
+        self.discussion_plan = discussion.Plan(
+            token, key, list(refs), signature, state["context"], sources
+        )
+        return {**state, "token": token, "sources": sources}
+
+    def preview_discussion(self, token, question):
+        plan = self.discussion_plan
+        if plan is None or plan.token != token:
+            raise Problem("Discussion expired. Reopen it to review the context.")
+        require(isinstance(question, str) and len(question) <= 8000, "Invalid message.")
+        return discussion.payload(plan.context, plan.sources, question.strip())
+
+    def send_discussion(self, token, question):
+        plan, self.discussion_plan = self.discussion_plan, None
+        if plan is None or plan.token != token:
+            raise Problem("Discussion expired. Reopen it to review the context.")
+        key, refs, signature = plan.key, plan.refs, plan.signature
+        require(
+            isinstance(question, str) and 0 < len(question.strip()) <= 8000,
+            "Enter a message of up to 8,000 characters.",
+        )
+        self.refresh()
+        detail = self.discovery(key)
+        sources = detail["sources"]
+        context = discussion.evidence(detail, refs)
+        state, current, fingerprint = discussion.prepare(
+            self.db, self.config, key, context, sources
+        )
+        require(current == signature, "Discussion context changed. Review it before sending.")
+        settings = self.config["connection"]
+        question = question.strip()
+        data = model.request(
+            settings, discussion.payload(state["context"], sources, question), discussion.PROMPT
+        )
+        result = self.sender(settings, data)
+        discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+        return self.prepare_discussion(key, refs, context, sources)
+
+    def clear_discussion(self, token):
+        plan = self.discussion_plan
+        if plan is None or plan.token != token:
+            raise Problem("Discussion expired. Reopen it before clearing.")
+        key, refs = plan.key, plan.refs
+        with self.db:
+            self.db.execute(
+                "DELETE FROM discussions WHERE project=? AND source=? AND pattern=?",
+                (self.config["project"], self.config["source"], key),
+            )
+        return self.discussion(key, refs)
+
+    def discovery_request(self, key, refs, assess):
         self.refresh()
         detail = self.discovery(key)
         settings = self.config["connection"]
-        data = model.request(settings, discovery.context(detail, refs), discovery.PROMPT)
+        prompt = discovery.ASSESS_PROMPT if assess else discovery.PROMPT
+        context = discovery.context(detail, refs)
+        data = model.request(settings, context, prompt)
         return (
             data,
             detail["version"],
             digest([target(self.config), settings, detail["version"], data]),
+            context["examples"],
         )
 
-    def preview_discovery(self, key, refs):
+    def preview_discovery(self, key, refs, assess=False):
         self.discard()
         require(isinstance(refs, list) and 0 < len(refs) <= 8, "Select up to eight examples.")
-        data, _, signature = self.discovery_request(key, refs)
+        require(
+            type(assess) is bool and (not assess or len(refs) >= 2),
+            "Choose at least two conversations for an assessment.",
+        )
+        data, _, signature, _ = self.discovery_request(key, refs, assess)
         token = secrets.token_hex(24)
-        self.discovery_plan = (token, key, list(refs), signature)
+        self.discovery_plan = (token, key, list(refs), signature, assess)
         return {
             "token": token,
+            "assessment": assess,
             "endpoint": self.config["connection"]["endpoint"],
             "data": data,
             "allowed": False,
@@ -322,11 +554,18 @@ class App:
         plan, self.discovery_plan = self.discovery_plan, None
         if plan is None or plan[0] != token:
             raise Problem("Preview expired. Review the request again.")
-        _, key, refs, signature = plan
-        data, version, current = self.discovery_request(key, refs)
+        _, key, refs, signature, assess = plan
+        data, version, current, examples = self.discovery_request(key, refs, assess)
         require(current == signature, "Evidence changed. Review the request again.")
         settings = self.config["connection"]
-        result = discovery.validate(self.sender(settings, data), refs)
+        response = self.sender(settings, data)
+        if assess:
+            report = discovery.validate_assessment(response, refs)
+            with self.db:
+                return discovery.save_assessment(
+                    self.db, self.config, key, report, refs, version, now(), examples
+                )
+        result = discovery.validate(response, refs)
         diagnosis = {**result, "model": settings["model"], "created": now(), "version": version}
         with self.db:
             self.db.execute(
@@ -356,27 +595,87 @@ class App:
         )
         return [self.history.resolve(self.config, ref) for ref in refs]
 
-    def catalog(self, refs, focus=""):
+    def catalog(self, refs, focus="", external=False):
+        require(not external or (external is True and focus), "Choose a turn to inspect.")
         selected = self.evidence(refs)
         turn = (
             self.history.resolve(self.config, focus)
             if focus
             else (selected[0] if selected else None)
         )
-        return inventory.catalog(self.db, self.config, selected, turn, self.home)
+        return inventory.catalog(self.db, self.config, selected, turn, self.home, external=external)
 
     def library_folders(self):
         return [row[0] for row in self.db.execute("SELECT folder FROM libraries ORDER BY folder")]
 
-    def register_library(self, path):
-        # Only the native chooser supplies this path.
-        key = libraries.register(self.db, self.home, path)
+    def library_sources(self):
+        return [describe_source(info) for info, _ in libraries.listing(self.db, self.home)]
+
+    def library_uri(self, key, location):
+        record = self.db.execute("SELECT * FROM libraries WHERE id=?", (key,)).fetchone()
+        require(record, "Unknown library.")
+        _, folder = libraries.validate(record, self.home)
+        if location == "folder":
+            return folder.as_uri()
+        source = describe_source(dict(record))
+        require(
+            location == "repository" and source["provider"] in ("github", "gitlab"),
+            "No supported repository page for this source.",
+        )
+        return f"https://{source['provider']}.com/{source['label']}"
+
+    def preview_clone(self, url, pick=None):
+        repository = libraries.repository_input(url)
+        folder = pick() if pick else folders.repository_parent()
+        if not folder:
+            return None
+        self.clone_plan = None
+        plan = libraries.plan_clone(repository, Path(folder), self.home, create_parent=pick is None)
+        token = secrets.token_hex(24)
+        self.clone_plan = (token, plan)
+        return {"token": token, "destination": str(plan.destination), **vars(repository)}
+
+    def cancel_clone(self):
+        self.clone_plan = None
+
+    def apply_clone(self, token):
+        pending, self.clone_plan = self.clone_plan, None
+        if pending is None or pending[0] != token:
+            raise Problem("Repository preview expired. Choose a destination again.")
+        plan = pending[1]
+        libraries.clone(plan)
+        try:
+            listed = plan.repository.label if plan.repository.via is not None else None
+            return self.register_library(plan.destination, listed)
+        except Problem as exc:
+            raise Problem(f"Cloned to {plan.destination}. Registration failed. {exc}") from exc
+
+    def register_library(self, path, skills_sh_repo=None):
+        key = libraries.register(self.db, self.home, path, skills_sh_repo)
         self.cancel_link()
         self.cancel_update()
         return key
 
+    def register_directories(self, paths):
+        keys = libraries.register_directories(self.db, self.home, paths)
+        self.cancel_link()
+        self.cancel_update()
+        return keys
+
+    def register_observed(self, key, focus, external, pick):
+        item = self.source_item(key, focus, external)
+        require(item["kind"] == "Skill" and not item["registered"], "Choose an unregistered skill.")
+        selected = pick()
+        if not selected:
+            return None
+        skill = libraries.register_observed(self.db, self.home, Path(selected), item["absolute"])
+        self.cancel_link()
+        self.cancel_update()
+        return skill
+
     def unregister_library(self, key):
         libraries.unregister(self.db, key)
+        self.discard()
         self.cancel_link()
         self.cancel_update()
 
@@ -413,12 +712,7 @@ class App:
         require(self.config, "Choose a project first.")
         result = deployments.matrix(self.db, self.profiles, self.home)
         result["links"] = links.options(self.db, self.config, result["rows"])
-        for entry in result["libraries"]:
-            if not entry.get("unavailable"):
-                try:
-                    entry.update(updates.status(Path(entry["root"])))
-                except folders.UNAVAILABLE:
-                    entry["unavailable"] = True
+        result["libraries"] = [describe_source(item) for item in result["libraries"]]
         return result
 
     def _link_action(self, key, action, sha256):
@@ -446,22 +740,22 @@ class App:
         links.apply(self.db, self.config, current)
         self.discard()
 
-    def source_item(self, key, focus):
-        catalog = self.catalog([], focus)
+    def source_item(self, key, focus, external=False):
+        catalog = self.catalog([], focus, external)
         item = next((s for s in catalog["skills"] if s["id"] == key), None)
         require(item, "Source no longer available. Refresh the inventory.")
         return item
 
-    def read_source(self, key, focus):
-        item = self.source_item(key, focus)
+    def read_source(self, key, focus, external=False):
+        item = self.source_item(key, focus, external)
         require(not item.get("missing"), "Only recorded metadata is available.")
         text = inventory.read_text(Path(item["absolute"]))
         require(digest(text.encode()) == item["sha256"], "Source changed. Refresh the inventory.")
         return {"text": text, "sha256": item["sha256"]}
 
-    def assess(self, key, focus, judgement):
+    def assess(self, key, focus, judgement, external=False):
         require(focus and judgement in inventory.JUDGEMENTS, "Choose a turn and assessment.")
-        self.source_item(key, focus)
+        self.source_item(key, focus, external)
         with self.db:
             self.db.execute(
                 "INSERT OR REPLACE INTO assessments VALUES(?,?,?,?)",
@@ -469,15 +763,42 @@ class App:
             )
 
     def skill(self, key, refs=None):
-        require(self.config.get("skills"), "Choose a tracked review folder first.")
-        skill = skills.skill(self.config, key)
+        source = libraries.resolve(self.db, self.home, key)
+        skill = skills.skill(source)
+        skill["target"] = {
+            **target(self.config),
+            "skills": str(source.folder),
+            "scope": source.kind,
+            "library": source.library,
+            "identity": source.identity,
+        }
         if refs is not None:
-            skill["usage"] = self.skill_usage(skill["path"], self.evidence(refs))
+            skill["usage"] = self.skill_usage(skill, self.evidence(refs))
         return skill
 
-    def skill_usage(self, path, turns):
-        source = str(Path(self.config["skills"]) / path)
-        return inventory.usage(self.db, self.config, turns, source)
+    def skill_usage(self, skill, turns):
+        path = str(Path(skill["target"]["skills"]) / skill["path"])
+        return inventory.usage(self.db, self.config, turns, path)
+
+    def reviewed_skill(self, review):
+        current = self.skill(review["skill"])
+        original = review["target"]
+        # Old decisions predate registration. Only allow recovery of a completed
+        # project edit after the same tracked Git source was explicitly registered.
+        if (
+            "library" not in original
+            and original["scope"] == "project"
+            and review["status"] in ("applied", "undoing")
+            and current["target"]["scope"] == "git"
+            and current["target"]["skills"] == original["skills"]
+            and target(original) == target(self.config)
+        ):
+            return current
+        require(
+            current["target"] == original,
+            "Project or registered source changed. Start a new review.",
+        )
+        return current
 
     def save(self, r):
         with self.db:
@@ -487,7 +808,7 @@ class App:
             )
         return r
 
-    def reviews(self):
+    def reviews(self, pattern=None):
         if not self.config:
             return []
         rows = self.db.execute(
@@ -495,7 +816,12 @@ class App:
             (self.config["project"],),
         )
         keys = ("id", "name", "skill", "created", "status", "intent", "outcome")
-        return [{key: r[key] for key in keys} for r in (json.loads(row[0]) for row in rows)]
+        return [
+            {key: r[key] for key in keys}
+            for r in (json.loads(row[0]) for row in rows)
+            if pattern is None
+            or (r.get("pattern") == pattern and r["target"]["source"] == self.config["source"])
+        ]
 
     def get(self, rid):
         row = self.db.execute(
@@ -509,8 +835,8 @@ class App:
         errors = []
         evidence = []
         current = None
-        if r["target"] != target(self.config):
-            errors.append("Project settings changed. Restore the original folders and scope.")
+        if target(r["target"]) != target(self.config):
+            errors.append("Project settings changed. Restore the original project and history.")
         else:
             for ref in r["refs"]:
                 try:
@@ -518,13 +844,15 @@ class App:
                 except Problem as exc:
                     errors.append(str(exc))
             try:
-                current = self.skill(r["skill"])
+                current = self.reviewed_skill(r)
                 expected = r["after"] if r["status"] == "applied" else r["before"]
                 if current["text"] != expected or current["mode"] != r["mode"]:
                     errors.append("Working file or mode changed. Review again before writing.")
                     r["external"] = skills.diff(expected, current["text"], r["path"])
             except (Problem, OSError, UnicodeError):
-                errors.append("The selected skill is missing, invalid or no longer tracked.")
+                errors.append(
+                    "The original registered source is unavailable or changed. Check registration and start a new review."
+                )
         if r["status"] in ("applied", "conflict"):
             r["reverse"] = skills.diff(r["after"], r["before"], r["path"])
         return {
@@ -534,7 +862,7 @@ class App:
             "current": current,
         }
 
-    def preview(self, refs, contrary, key, intent):
+    def preview(self, refs, contrary, key, intent, origin=None):
         self.discard()
         require(
             intent in INTENTS and refs and set(contrary) < set(refs),
@@ -544,10 +872,10 @@ class App:
         turns = self.evidence(refs)
         skill = self.skill(key)
         r = {
-            "usage": self.skill_usage(skill["path"], turns),
+            "usage": self.skill_usage(skill, turns),
             "id": secrets.token_hex(16),
             "created": now(),
-            "target": target(self.config),
+            "target": skill["target"],
             "refs": refs,
             "contrary": contrary,
             "skill": key,
@@ -563,12 +891,31 @@ class App:
             "proposal": None,
             "checksums": {t["ref"]: t["checksum"] for t in turns},
         }
+        if origin is not None:
+            require(
+                isinstance(origin, dict) and isinstance(origin.get("id"), str),
+                "Choose a discovery.",
+            )
+            pattern = origin["id"]
+            rows = discovery.groups(self.db, self.config).get(pattern, [])
+            require(
+                rows
+                and discovery.version(rows, discovery.registry(self.db, self.home))
+                == origin.get("version"),
+                "Evidence changed. Refresh Discoveries.",
+            )
+            allowed_refs = {row[k] for row in rows[:8] for k in ("question", "answer", "ref")}
+            require(set(refs) <= allowed_refs, "Choose evidence from the current discovery.")
+            require(
+                skill["sha256"] == origin.get("sha256"), "The skill changed. Reopen the review."
+            )
+            r["pattern"] = pattern
         if intent == "exception":
             return {"saved": self.save(r)["id"]}
-        allowed = intent == "standing" and self.config["scope"] == "project"
+        allowed = intent == "standing"
         context = {
             "intent": intent,
-            "scope": self.config["scope"],
+            "scope": "Registered skill. Changes affect every project linked to this file.",
             "edits_allowed": allowed,
             "skill": skill["text"],
             "evidence": [
@@ -590,27 +937,34 @@ class App:
 
     def discard(self):
         self.previewed = None
+        self.scan_plan = None
+        self.discussion_plan = None
         self.discovery_plan = None
 
     def check_inputs(self, r):
-        require(r["target"] == target(self.config), "Project settings changed. Start a new review.")
+        require(
+            target(r["target"]) == target(self.config),
+            "Project settings changed. Start a new review.",
+        )
         self.refresh()
         turns = self.evidence(r["refs"])
         if "usage" in r:
             require(
-                self.skill_usage(r["path"], turns) == r["usage"],
+                self.skill_usage(r, turns) == r["usage"],
                 "Source evidence changed. Start a new review.",
             )
         for t in turns:
             require(
                 t["checksum"] == r["checksums"][t["ref"]], "Evidence changed. Start a new review."
             )
-        current = self.skill(r["skill"])
+        current = self.reviewed_skill(r)
         require(
             (current["path"], current["text"], current["mode"])
             == (r["path"], r["before"], r["mode"]),
             "Working file changed. Inspect the difference and start a new review.",
         )
+
+        return current
 
     def analyse(self, token):
         pending, self.previewed = self.previewed, None
@@ -644,9 +998,8 @@ class App:
         require(
             status in ("proposed", "accepted")
             and r["intent"] == "standing"
-            and r["target"]["scope"] == "project"
             and r["proposal"]["decision"] == "edit",
-            "Only a validated project edit can be decided.",
+            "Only a validated skill edit can be decided.",
         )
         if action == "reject":
             require(value.strip(), "Enter a reason for rejection.")
@@ -665,14 +1018,13 @@ class App:
         require(
             r["status"] == ("applied" if undo else "accepted")
             and r["intent"] == "standing"
-            and self.config["scope"] == "project"
-            and r["target"] == target(self.config)
+            and target(r["target"]) == target(self.config)
             and r["acceptance"] == binding(r),
             "The selected review does not authorize this write.",
         )
         if undo:
             original, desired = r["after"], r["before"]
-            current = self.skill(r["skill"])
+            current = self.reviewed_skill(r)
             require(
                 current["path"] == r["path"]
                 and current["text"] == original
@@ -680,13 +1032,18 @@ class App:
                 "Working file changed. Inspect the reverse diff for manual recovery.",
             )
         else:
-            self.check_inputs(r)
+            current = self.check_inputs(r)
             original, desired = r["before"], r["after"]
             r["result_digest"] = digest(desired.encode())
         r["status"] = "undoing" if undo else "applying"
         self.save(r)  # Durable intent and both byte strings before any working-tree write.
         try:
-            skills.write(self.config, r["path"], original, desired, r["mode"])
+            source = libraries.resolve(self.db, self.home, r["skill"])
+            require(
+                source.identity == current["target"]["identity"] and source.path == r["path"],
+                "Registered source changed.",
+            )
+            skills.write(source, original, desired, r["mode"])
         finally:
             self.reconcile(r)
         require(
@@ -697,7 +1054,7 @@ class App:
     def reconcile(self, r):
         undo = r["status"] == "undoing"
         try:
-            current = self.skill(r["skill"])
+            current = self.reviewed_skill(r)
             state = "conflict"
             if current["mode"] == r["mode"] and current["path"] == r["path"]:
                 if digest(current["text"].encode()) == r["result_digest"]:
@@ -713,7 +1070,7 @@ class App:
         for item in self.reviews():
             if item["status"] in ("applying", "undoing"):
                 r = self.get(item["id"])
-                if r["target"] == target(self.config):
+                if target(r["target"]) == target(self.config):
                     self.reconcile(r)
 
     def follow(self, rid, outcome, note, ref):
@@ -727,7 +1084,9 @@ class App:
             "Link a later turn or enter an observation.",
         )
         if ref:
-            require(r["target"] == target(self.config), "Restore the original project settings.")
+            require(
+                target(r["target"]) == target(self.config), "Restore the original project settings."
+            )
             later = self.history.resolve(self.config, ref)
             require(
                 datetime.fromisoformat(later["stamp"])
@@ -745,5 +1104,16 @@ class App:
             self.db.execute(
                 "DELETE FROM discovery_feedback WHERE project=?", (self.config["project"],)
             )
+            self.db.execute(
+                "DELETE FROM discovery_scans WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_assessments WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_decisions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute("DELETE FROM discussions WHERE project=?", (self.config["project"],))
+            self.db.execute("DELETE FROM discovery_runs WHERE project=?", (self.config["project"],))
             inventory.forget(self.db, self.config["project"])
         self.discard()

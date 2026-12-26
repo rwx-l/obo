@@ -7,7 +7,86 @@ import {
   type Turn,
   type SessionContext,
 } from "./api";
-import { Fold } from "./common";
+import { Dialog, Fold } from "./common";
+
+export function RegisterObserved({
+  id,
+  path,
+  focus,
+  external = false,
+  registered,
+}: {
+  id: string;
+  path: string;
+  focus: string;
+  external?: boolean;
+  registered: (id: string) => Promise<void>;
+}) {
+  const [open, show] = useState(false);
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  async function register() {
+    wait(true);
+    warn("");
+    let key;
+    try {
+      key = await call("register_observed", id, focus, external);
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Could not register this source.");
+    } finally {
+      wait(false);
+    }
+    if (key) {
+      show(false);
+      await registered(key);
+    }
+  }
+  return (
+    <>
+      <button
+        className="link"
+        onClick={() => {
+          warn("");
+          show(true);
+        }}
+      >
+        Register with Obo
+      </button>
+      {open && (
+        <Dialog
+          title="Register skill source"
+          close={busy ? undefined : () => show(false)}
+        >
+          <div className="scroll pad">
+            <p>
+              Choose the original skill folder or a local checkout containing
+              this file.
+            </p>
+            <code>{path}</code>
+            <p>
+              Obo registers all eligible skills in the selected source for every
+              project. Only tracked files qualify in Git. You can link skills
+              separately in Deployments.
+            </p>
+            {error && (
+              <p role="alert" className="notice">
+                {error}
+              </p>
+            )}
+          </div>
+          <footer>
+            <button disabled={busy} onClick={() => show(false)}>
+              Cancel
+            </button>
+            <button className="primary" disabled={busy} onClick={register}>
+              Choose folder and register
+            </button>
+          </footer>
+        </Dialog>
+      )}
+    </>
+  );
+}
 
 function signal(s: Summary) {
   if (s.events?.some((e) => e.event === "Skill block")) return "Skill block";
@@ -17,7 +96,7 @@ function signal(s: Summary) {
 }
 
 function change(s: Summary) {
-  if (s.missing) return "Unavailable";
+  if (s.missing) return s.scopes.includes("Transcript") ? "" : "Unavailable";
   if (s.new) return "New since scan";
   if (s.previous && s.previous.sha256 !== s.sha256) return "Changed since scan";
   return "";
@@ -48,7 +127,11 @@ export function Sources({
   const groups: Record<string, (s: Summary) => boolean> = {
     "All sources": () => true,
     "In transcript": (s) => !!s.events?.length,
-    "Review folder": (s) => s.tracked,
+    Registered: (s) => s.registered,
+    Unregistered: (s) => s.kind === "Skill" && !s.registered,
+    ...(context?.external
+      ? { "External instructions": (s: Summary) => !!s.external }
+      : {}),
     Instructions: (s) => s.kind === "Instructions",
     "Duplicate names": (s) => s.duplicate,
     Changes: (s) => !!change(s),
@@ -138,13 +221,18 @@ export function Sources({
                   {signal(s)}
                 </span>
               )}
+              {s.kind === "Skill" && !s.registered && (
+                <span className="muted">Unregistered</span>
+              )}
               {s.duplicate && <span className="caution">Same name</span>}
               {change(s) && <span className="caution">{change(s)}</span>}
             </span>
             {s.matched.length > 0 && (
               <small className="match">Matches {s.matched.join(", ")}</small>
             )}
-            <small title={s.absolute}>{s.path}</small>
+            <small title={s.absolute}>
+              {s.duplicate ? s.absolute : s.path}
+            </small>
           </button>
         ))}
         {!matches.length && (
@@ -167,9 +255,17 @@ export function Overview({
   skills,
   context,
   open,
-}: Catalog & { open: (ref: string) => void }) {
+  inspectExternal,
+  choose,
+}: Catalog & {
+  open: (ref: string) => void;
+  inspectExternal: (ref: string, include: boolean) => void;
+  choose: Props["choose"];
+}) {
   const mentioned = skills.filter((s) => s.events?.length);
   const read = mentioned.filter((s) => signal(s) !== "Listed");
+  const externalCount = skills.filter((s) => s.external).length;
+  const unregistered = read.filter((s) => s.kind === "Skill" && !s.registered);
   const same = new Set(skills.filter((s) => s.duplicate).map((s) => s.name));
   return (
     <div className="scroll paper overview">
@@ -205,6 +301,37 @@ export function Overview({
             read suggests the agent saw the instructions. Judge compliance
             against the response.
           </p>
+          {unregistered.length > 0 && (
+            <>
+              <h3>Unregistered skills in this conversation</h3>
+              <small>
+                Select a skill to check the evidence and register its source.
+              </small>
+              {unregistered.map((s) => (
+                <div key={s.id}>
+                  <button className="link" onClick={() => choose(s)}>
+                    {s.name} · {signal(s)}
+                  </button>
+                  <code>{s.absolute}</code>
+                </div>
+              ))}
+            </>
+          )}
+          <h3>External instructions</h3>
+          <p>
+            {context.external
+              ? externalCount
+                ? `Found ${externalCount} additional files. Filter by External instructions to see them. Their presence does not prove Codex used them.`
+                : "No additional files found for this turn."
+              : "Check personal and system skills, global instructions and cached plugins for conflicts. This read-only scan applies to this turn only."}
+          </p>
+          <button
+            onClick={() => inspectExternal(context.ref, !context.external)}
+          >
+            {context.external
+              ? "Hide external instructions"
+              : "Inspect external instructions"}
+          </button>
           {context.guidance.length > 0 && (
             <Fold title="Recorded AGENTS.md instructions" open>
               <p>
@@ -236,8 +363,8 @@ export function Overview({
       </h3>
       <p>
         Choose a source to inspect its instructions, location and version. Only
-        tracked skills in the review folder can enter a review. Matching words
-        affect ranking only. Cached plugins may be inactive.
+        registered skills can be reviewed and deployed. Matching words affect
+        ranking only.
       </p>
       {!!same.size && (
         <p className="notice">
@@ -263,13 +390,13 @@ export function Provenance({
     <div className="provenance">
       <div className="row">
         <b>{s.scopes.join(" · ")}</b>
-        {s.kind === "Skill" && !s.missing && (
+        {s.kind === "Skill" && !s.missing && !s.external && (
           <button className="link" onClick={() => impact(s.absolute)}>
             Check project impact
           </button>
         )}
         <span className="badge">
-          {s.tracked ? "Review folder" : "Read only"}
+          {s.registered ? "Review available" : "Read only"}
         </span>
       </div>
       {s.duplicate && (
@@ -291,7 +418,7 @@ export function Provenance({
                 value={judgement}
                 onChange={async (e) => {
                   const value = e.target.value;
-                  await call("assess", s.id, context.ref, value);
+                  await call("assess", s.id, context.ref, value, !!s.external);
                   set(value);
                 }}
               >

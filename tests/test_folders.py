@@ -23,53 +23,45 @@ def f(tmp_path, monkeypatch):
         item.app.close()
 
 
-def test_first_launch_project_and_git_precedence(f):
+def test_first_launch_does_not_auto_register_project_skills(f):
     history = Path.home() / ".codex/sessions"
     history.mkdir(parents=True)
     preferred = f.project / ".agents/skills"
     skill = preferred / "deploy/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_bytes(f.path.read_bytes())
-    assert f.app.settings()["skills"] == str(f.skills)  # untracked
+    assert "skills" not in f.app.settings()  # untracked
     f.git("add", ".agents")
     draft = f.app.settings()
+    assert "personal" not in draft and "detected" not in draft
     assert draft["project"] == str(f.project)
     assert draft["source"] == str(history)
-    assert draft["skills"] == str(preferred) and draft["scope"] == "project"
-    assert draft["detected"]["global"] == str(history.parent)
+    assert "skills" not in draft and "scope" not in draft and not f.app.library_folders()
     assert not f.app.config and not f.app.profiles and not f.app.report
     assert f.app.db.execute("SELECT count(*) FROM sources").fetchone()[0] == 0
     skill.unlink()
-    assert f.app.settings()["skills"] == str(f.skills)
+    assert "skills" not in f.app.settings()
 
 
-def test_native_skill_directory_selection_is_atomic_and_saved_per_project(f, tmp_path):
+def test_legacy_scans_are_retired_without_registering_or_modifying_folders(f, tmp_path):
     f.setup()
-    first = tmp_path / "one"
-    second = tmp_path / "two"
-    for folder in [first, second]:
-        folder.mkdir()
-        (folder / "SKILL.md").write_bytes(f.path.read_bytes())
-    selections = iter([None, [first, f.home], [second, first, second]])
-
-    def pick(*, multiple):
-        assert multiple
-        return next(selections)
-
-    bridge = Bridge(f.app, pick)
-    assert bridge.invoke("choose", ["extra"]) == {"value": None}
-    assert "error" in bridge.invoke("choose", ["extra", [str(first)]])
-    assert "error" in bridge.invoke("choose", ["extra"])
-    assert not f.app.draft.get("extra")
-    assert bridge.invoke("choose", ["extra"])["value"]["extra"] == [str(first), str(second)]
-    assert not f.app.config.get("extra")
-    f.app.configure("project", CONNECTION)
+    old = tmp_path / "shared"
+    old.mkdir()
+    (old / "SKILL.md").write_bytes(f.path.read_bytes())
+    f.app.draft.update(personal=True, roots={"user": str(old)}, extra=[str(old)])
+    f.app.configure(CONNECTION)
     f.app.close()
     f.app = App(f.home)
-    assert f.app.settings()["extra"] == [str(first), str(second)]
-    assert len([s for s in f.app.catalog([])["skills"] if "Additional" in s["scopes"]]) == 2
-    f.app.remove_folder("extra", 0)
-    assert f.app.settings()["extra"] == [str(first), str(second)]
+    for config in [f.app.settings(), f.app.config, *f.app.profiles.values()]:
+        assert not {"personal", "roots", "extra"}.intersection(config)
+    assert [s["absolute"] for s in f.app.catalog([])["skills"]] == [str(f.path)]
+    assert f.app.library_folders() == [str(f.skills)]
+    assert (old / "SKILL.md").read_bytes() == f.path.read_bytes()
+    bridge = Bridge(f.app, lambda: str(old))
+    for kind in ("user", "global", "plugins", "extra"):
+        assert "error" in bridge.invoke("choose", [kind])
+        assert "error" in bridge.invoke("restore_folder", [kind])
+    assert "error" in bridge.invoke("configure", [CONNECTION, True])
 
 
 def test_respect_codex_home_and_skip_invalid_paths(f, monkeypatch, tmp_path):
@@ -87,9 +79,9 @@ def test_respect_codex_home_and_skip_invalid_paths(f, monkeypatch, tmp_path):
     (custom / "sessions").symlink_to(f.source)
     draft = f.app.settings()
     assert draft["source"] == str(f.source)
-    assert draft["detected"]["global"] == str(custom)
-    assert f.app.choose("project", f.project)["scope"] == "project"
-    assert f.app.configure("project", CONNECTION)["report"]["count"] == 3
+    assert draft["history_hint"] == str(custom / "sessions")
+    assert "scope" not in f.app.choose("project", f.project)
+    assert f.app.configure(CONNECTION)["report"]["count"] == 3
 
 
 def test_saved_choices_and_explicit_removal_win_across_restart(f):
@@ -97,14 +89,14 @@ def test_saved_choices_and_explicit_removal_win_across_restart(f):
     history.mkdir(parents=True)
     f.app.settings()
     f.app.choose("source", f.source)
-    f.app.remove_folder("skills", 0)
-    f.app.configure("", CONNECTION)
+    f.app.configure(CONNECTION)
     f.app.close()
     f.app = App(f.home)
     saved = f.app.settings()
-    assert saved["source"] == str(f.source) and saved["skills"] == ""
+    assert saved["source"] == str(f.source) and "skills" not in saved
     assert "defaults" not in f.app.config and "detected" not in f.app.config
-    assert f.app.restore_folder("skills")["skills"] == str(f.skills)
+    with pytest.raises(Problem):
+        f.app.restore_folder("skills")
     assert f.app.restore_folder("source")["source"] == str(history)
     assert f.app.settings() == saved  # cancelling a draft never updates the profile
     f.source.rename(f.source.with_name("moved"))
@@ -112,50 +104,53 @@ def test_saved_choices_and_explicit_removal_win_across_restart(f):
     assert f.app.settings()["missing"] == ["source"]
     assert f.app.config["source"] == str(f.source)
     with pytest.raises(Problem, match="unavailable"):
-        f.app.configure("", CONNECTION)
+        f.app.configure(CONNECTION)
     f.app.restore_folder("source")
-    assert not f.app.configure("", CONNECTION)["needs_setup"]
+    assert not f.app.configure(CONNECTION)["needs_setup"]
 
 
-def test_personal_overrides_are_per_project_and_inventory_uses_them(f, tmp_path):
-    default = Path.home() / ".agents/skills"
-    default.mkdir(parents=True)
-    alternate = tmp_path / "shared"
-    target = alternate / "reference/SKILL.md"
+def test_external_inspection_is_local_to_a_single_turn(f):
+    f.setup()
+    user = Path.home() / ".agents/skills"
+    target = user / "reference/SKILL.md"
     target.parent.mkdir(parents=True)
     target.write_bytes(f.path.read_bytes())
-    f.app.settings()
-    f.app.choose("source", f.source)
-    f.app.choose("user", alternate)
-    f.app.configure("project", CONNECTION, True)
-    doc = next(s for s in f.app.catalog([])["skills"] if s["absolute"] == str(target))
-    assert not doc["tracked"] and doc["scopes"] == ["User"]
-    assert f.app.settings()["roots"]["user"] == str(alternate)
-    assert f.app.restore_folder("user")["detected"]["user"] == str(default)
-    assert f.app.config["roots"]["user"] == str(alternate)
-    other = tmp_path / "other"
-    other.mkdir()
-    assert "roots" not in f.app.choose("project", other)
-    assert f.app.choose("project", f.project)["roots"]["user"] == str(alternate)
-    f.app.restore_folder("user")
-    f.app.configure("project", CONNECTION, True)
-    assert all(s["absolute"] != str(target) for s in f.app.catalog([])["skills"])
+    before = f.app.db.total_changes
+    with pytest.raises(Problem):
+        f.app.catalog([], "", True)
+    view = f.app.catalog([], f.refs[0], True)
+    assert view["context"]["external"]
+    (item,) = [s for s in view["skills"] if s.get("external")]
+    assert item["absolute"] == str(target) and not item["registered"]
+    assert "new" not in item and "previous" not in item
+    assert f.app.read_source(item["id"], f.refs[0], True)["text"] == target.read_text()
+    with pytest.raises(Problem):
+        f.app.read_source(item["id"], f.refs[0])
+    assert f.app.db.total_changes == before
+    f.app.refresh()
+    for ref in ("", *f.refs):
+        assert all(s["absolute"] != str(target) for s in f.app.catalog([], ref)["skills"])
+    assert all(r["absolute"] != str(target) for r in f.app.deployments()["rows"])
+    assert not f.app.db.execute(
+        "SELECT 1 FROM manifests WHERE instr(data, ?)", (str(target),)
+    ).fetchone()
 
 
-def test_linked_library_has_shared_scope_and_project_escape_is_ignored(f, tmp_path):
-    other = tmp_path / "consumer"
-    other.mkdir()
-    (other / ".agents").mkdir()
-    (other / ".agents/skills").symlink_to(f.skills)
-    assert "skills" not in f.app.choose("project", other)
+def test_linked_library_remains_read_only_until_registered(f):
     user = Path.home() / ".agents/skills"
     user.mkdir(parents=True)
     (user / "release").symlink_to(f.path.parent)
-    assert f.app.restore_folder("skills")["scope"] == "shared"
-    assert f.app.draft["skills"] == str(f.skills)
+    f.app.choose("project", f.project)
     f.app.choose("source", f.source)
-    f.app.configure("shared", CONNECTION, True)
-    assert f.app.config["scope"] == "shared"
+    f.app.configure(CONNECTION)
+    ref = f.app.search({})["items"][0]["ref"]
+    assert not f.app.catalog([], ref)["skills"]
+    (item,) = f.app.catalog([], ref, True)["skills"]
+    assert not item["registered"] and not f.app.deployments()["links"]
+    bridge = Bridge(f.app, lambda: str(f.project))
+    key = bridge.invoke("register_observed", [item["id"], ref, True])["value"]
+    assert f.app.skill(key)["name"] == "release"
+    assert f.app.deployments()["links"]
 
 
 def test_bridge_restore_cannot_introduce_paths(f):
@@ -177,31 +172,12 @@ def test_switch_to_broken_profile_keeps_current_index(f, tmp_path):
     other.mkdir()
     f.app.choose("project", other)
     f.app.choose("source", f.source)
-    f.app.configure("shared", CONNECTION)
-    f.skills.rename(f.project / "old")
+    f.app.configure(CONNECTION)
+    f.project.rename(tmp_path / "moved")
     result = f.app.switch(str(f.project))
     assert result["draft"]["project"] == str(f.project)
-    assert result["draft"]["missing"] == ["skills"]
+    assert result["draft"]["missing"] == ["project"]
     assert f.app.config["project"] == str(other)
     assert not f.app.search({})["items"]
-    f.app.remove_folder("skills", 0)
-    assert f.app.configure("shared", CONNECTION)["report"]["count"] == 3
-
-
-def test_replaced_personal_override_never_follows_new_target_or_fallback(f, tmp_path):
-    default = Path.home() / ".agents/skills"
-    override = tmp_path / "personal"
-    substitute = tmp_path / "substitute"
-    for root in (default, override, substitute):
-        root.mkdir(parents=True)
-        (root / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.settings()
-    f.app.choose("source", f.source)
-    f.app.choose("user", override)
-    f.app.configure("project", CONNECTION, True)
-    override.rename(tmp_path / "old")
-    override.symlink_to(substitute)
-    assert f.app.settings()["missing"] == ["user"]
-    view = f.app.catalog([])
-    assert str(override) in view["warnings"]
-    assert all("User" not in item["scopes"] for item in view["skills"])
+    (tmp_path / "moved").rename(f.project)
+    assert f.app.configure(CONNECTION)["report"]["count"] == 3

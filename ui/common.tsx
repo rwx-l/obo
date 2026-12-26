@@ -1,32 +1,48 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowUpRight,
   ChevronRight,
-  FolderGit2,
   FolderOpen,
+  GitBranchPlus,
   X,
 } from "lucide-react";
 import {
   call,
   type Turn,
+  type ClonePreview,
   type Config,
   type Draft,
   type CodexStatus,
   type Info,
+  type LibrarySource,
 } from "./api";
+import { SourceDetails, SourceName } from "./source";
 
 export function Dialog({
   title,
+  className = "",
   close,
   children,
 }: {
   title: string;
+  className?: string;
   close?: () => void;
   children: ReactNode;
 }) {
   return (
     <div className="overlay">
-      <section className="dialog" role="dialog" aria-label={title} aria-modal>
+      <section
+        className={("dialog " + className).trim()}
+        role="dialog"
+        aria-label={title}
+        aria-modal
+      >
         <header>
           <h2>{title}</h2>
           {close && (
@@ -116,6 +132,124 @@ export function Citation({
   );
 }
 
+function AddRepository({
+  parent,
+  close,
+  registered,
+}: {
+  parent: string;
+  close: () => void;
+  registered: () => Promise<void>;
+}) {
+  const [url, setUrl] = useState("");
+  const [plan, preview] = useState<ClonePreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, warn] = useState("");
+  async function cancel() {
+    if (plan) await call("cancel_clone");
+    close();
+  }
+  async function next(changeLocation = false) {
+    setBusy(true);
+    warn("");
+    try {
+      if (!plan || changeLocation) {
+        const result = await call(
+          changeLocation ? "preview_clone_at" : "preview_clone",
+          url.trim(),
+        );
+        if (result) preview(result);
+        return;
+      }
+      await call("apply_clone", plan.token);
+      await registered();
+      close();
+    } catch (e) {
+      preview(null);
+      warn(e instanceof Error ? e.message : "Could not add the repository.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Add skill repository" close={busy ? undefined : cancel}>
+      <div className="scroll pad">
+        <label className="field">
+          Repository URL
+          <input
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://github.com/team/skills.git"
+            value={url}
+            readOnly={busy || !!plan}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              warn("");
+            }}
+          />
+        </label>
+        {plan && (
+          <>
+            <SourceName source={plan} />
+            <code>{plan.url}</code>
+          </>
+        )}
+        <div className="row">
+          <b>{plan ? "New checkout" : "Default parent folder"}</b>
+          <button
+            className="link"
+            disabled={busy || !url.trim()}
+            onClick={() => next(true)}
+          >
+            <FolderOpen /> Change location
+          </button>
+        </div>
+        <code>{plan?.destination ?? parent}</code>
+        <p>
+          {plan
+            ? "Obo will clone the full repository and register its tracked skills for all projects. Choose individual skills to link in Deployments."
+            : "Paste a GitHub, GitLab, skills.sh or other HTTPS or SSH Git URL without credentials. Preview the repository and location before cloning."}
+        </p>
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <footer>
+        <button disabled={busy} onClick={cancel}>
+          Cancel
+        </button>
+        <div className="actions">
+          {plan && (
+            <button
+              disabled={busy}
+              onClick={async () => {
+                await call("cancel_clone");
+                preview(null);
+              }}
+            >
+              Back
+            </button>
+          )}
+          <button
+            className="primary"
+            disabled={busy || !url.trim()}
+            onClick={() => next()}
+          >
+            {plan
+              ? busy
+                ? "Cloning…"
+                : "Clone and register"
+              : "Preview checkout"}
+          </button>
+        </div>
+      </footer>
+    </Dialog>
+  );
+}
+
 const empty = { endpoint: "", model: "", secret: "" };
 
 function connection(cfg: Partial<Config>) {
@@ -124,14 +258,6 @@ function connection(cfg: Partial<Config>) {
   return { mode: c?.endpoint ? "api" : "off", api: { ...empty, ...c } };
 }
 
-const rootLabels = {
-  global: "Global instructions",
-  user: "Personal skills",
-  legacy: "Codex skills",
-  system: "System skills",
-  plugins: "Plugin cache",
-  admin: "Admin skills",
-};
 export function Settings({
   info,
   draft,
@@ -148,10 +274,6 @@ export function Settings({
   libraryAdded: () => void;
 }) {
   const [cfg, set] = useState(draft);
-  const [personal, setPersonal] = useState(
-    cfg.personal ?? !info.config.project,
-  );
-  const [scope, setScope] = useState(cfg.scope || "");
   const [{ mode, api }, connect] = useState(() => connection(cfg));
   const [login, setLogin] = useState<CodexStatus>();
   const [attempt, retry] = useState(0);
@@ -173,18 +295,29 @@ export function Settings({
     };
   }, [mode, attempt]);
   const [erase, confirm] = useState("");
-  const [libraries, setLibraries] = useState<string[]>([]);
+  const [libraries, setLibraries] = useState<LibrarySource[]>([]);
   const [registering, setRegistering] = useState(false);
+  const [panel, setPanel] = useState<"settings" | "clone" | "libraries">(
+    "settings",
+  );
+  const [added, setAdded] = useState<string>();
+  const addedRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    call("library_folders").then(setLibraries);
+    call("library_sources").then(setLibraries);
   }, []);
+  useLayoutEffect(() => {
+    addedRow.current?.scrollIntoView({ block: "nearest" });
+  }, [added, panel]);
+  async function registered() {
+    const sources = await call("library_sources");
+    setAdded(sources.find((s) => !libraries.some((l) => l.id === s.id))?.id);
+    setLibraries(sources);
+    libraryAdded();
+  }
   async function register() {
     setRegistering(true);
     try {
-      if (await call("register_library")) {
-        setLibraries(await call("library_folders"));
-        libraryAdded();
-      }
+      if (await call("register_directories")) await registered();
     } finally {
       setRegistering(false);
     }
@@ -194,23 +327,24 @@ export function Settings({
     const next = await call("choose", k);
     if (!next) return;
     set(next);
-    if (k === "skills" || k === "project") setScope(next.scope || "");
     if (k === "project") {
-      setPersonal(next.personal ?? false);
       connect(connection(next));
     }
   }
   async function restore(key: string) {
     const next = await call("restore_folder", key);
     set(next);
-    if (key === "skills") setScope(next.scope || "");
   }
-  const blocked = cfg.missing.some((k) =>
-    ["project", "source", "skills"].includes(k),
-  );
-  const rootCount = Object.keys(rootLabels).filter(
-    (k) => (cfg.roots?.[k] || cfg.detected[k]) && !cfg.missing.includes(k),
-  ).length;
+  const blocked = cfg.missing.some((k) => ["project", "source"].includes(k));
+  if (panel === "clone") {
+    return (
+      <AddRepository
+        parent={cfg.repository_parent}
+        registered={registered}
+        close={() => setPanel("libraries")}
+      />
+    );
+  }
   return (
     <Dialog
       title={first ? "Set up Obo" : "Project settings"}
@@ -222,12 +356,8 @@ export function Settings({
             ? "Obo filled in the folders it could find. Check the paths before indexing."
             : "Saved folders stay in use until you change them. Use a default to switch back."}
         </p>
-        {(["project", "source", "skills"] as const).map((k, i) => {
-          const label = [
-            "Project",
-            "Codex history",
-            "Review folder · optional",
-          ][i];
+        {(["project", "source"] as const).map((k, i) => {
+          const label = ["Project", "Codex history"][i];
           const suggested = k === "project" ? undefined : cfg.defaults[k];
           const missing = cfg.missing.includes(k);
           return (
@@ -251,7 +381,6 @@ export function Settings({
                     [
                       "Choose a project root",
                       "No sessions folder found at " + cfg.history_hint,
-                      "No review folder selected",
                     ][i]}
                 </code>
                 {suggested && cfg[k] !== suggested && (
@@ -263,19 +392,35 @@ export function Settings({
                     Use default · {suggested}
                   </button>
                 )}
+                {k === "project" && (
+                  <Fold title="Additional Git worktrees">
+                    <small>
+                      Include conversations from other worktrees of this
+                      project.
+                    </small>
+                    {cfg.worktrees?.map((w) => (
+                      <code key={w}>{w}</code>
+                    ))}
+                    <div className="actions">
+                      <button
+                        disabled={!cfg.project}
+                        onClick={() => pick("worktree")}
+                      >
+                        Add worktree
+                      </button>
+                      {!!cfg.worktrees?.length && (
+                        <button
+                          onClick={async () =>
+                            set(await call("settings", true))
+                          }
+                        >
+                          Clear worktrees
+                        </button>
+                      )}
+                    </div>
+                  </Fold>
+                )}
               </div>
-              {k === "skills" && cfg.skills && (
-                <button
-                  aria-label="Remove review folder"
-                  title="Remove review folder"
-                  onClick={async () => {
-                    set(await call("remove_folder", "skills", 0));
-                    setScope("");
-                  }}
-                >
-                  <X />
-                </button>
-              )}
               <button
                 data-picker={k}
                 disabled={!cfg.project && i > 0}
@@ -287,144 +432,52 @@ export function Settings({
             </div>
           );
         })}
-        <div className="row">
-          <label>Skill scope</label>
-          <select
-            aria-label="Skill scope"
-            disabled={!cfg.skills}
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-          >
-            <option value="">Choose scope…</option>
-            <option value="project">Project only</option>
-            <option value="shared">Shared · diagnosis only</option>
-          </select>
-        </div>
-        <h3>Skill directories</h3>
+        <h3>Registered skill sources</h3>
         <section className="skillDirectories">
           <div className="row">
             <div>
-              <b>This project</b>
+              <b>All projects</b>
               <small>
-                Add one or more folders. Obo reads their skills when you save
-                and leaves the files unchanged.
+                Add a repository URL or select local folders. Obo detects Git
+                checkouts automatically. Applied edits reach every project
+                linked to that skill.
               </small>
+              <small>Choose which skills to link in Deployments.</small>
             </div>
-            <button
-              data-picker="extra"
-              disabled={!cfg.project}
-              onClick={() => pick("extra")}
-            >
-              <FolderOpen />
-              Add skill directories
-            </button>
-          </div>
-          {cfg.extra?.map((folder, i) => (
-            <div className="row directory" key={folder}>
-              <code>{folder}</code>
+            <div className="repositoryActions">
               <button
-                className="link"
-                aria-label={"Remove " + folder}
-                onClick={async () =>
-                  set(await call("remove_folder", "extra", i))
-                }
+                autoFocus={panel === "libraries"}
+                disabled={registering}
+                onClick={() => {
+                  setAdded(undefined);
+                  setPanel("clone");
+                }}
               >
-                <X />
-                Remove
+                <GitBranchPlus />
+                Add repository
+              </button>
+              <button disabled={registering} onClick={register}>
+                <FolderOpen /> Add local folder
               </button>
             </div>
-          ))}
-          <div className="row sharedDirectories">
-            <div>
-              <b>All projects · Git libraries</b>
-              <small>
-                Registration takes effect immediately. Choose a trusted Git
-                checkout or its skills folder.
-              </small>
-            </div>
-            <button disabled={registering} onClick={register}>
-              <FolderGit2 />
-              Register checkout
-            </button>
           </div>
-          {libraries.map((folder) => (
-            <div key={folder} className="row directory">
-              <code>{folder}</code>
-              <span className="badge">Registered</span>
+          {cfg.previous_folder &&
+            !libraries.some((s) => s.folder === cfg.previous_folder) && (
+              <div className="notice">
+                To continue reviewing skills from your previous folder, register
+                its checkout.
+                <code>{cfg.previous_folder}</code>
+              </div>
+            )}
+          {libraries.map((source) => (
+            <div
+              key={source.id}
+              ref={added === source.id ? addedRow : undefined}
+            >
+              <SourceDetails source={source} />
             </div>
           ))}
         </section>
-        <h3>Personal and system sources</h3>
-        <label className="radio">
-          <input
-            type="checkbox"
-            checked={personal}
-            onChange={(e) => setPersonal(e.target.checked)}
-          />
-          Include personal skills, global instructions, system skills and cached
-          plugins
-        </label>
-        <small>
-          Reads local Codex folders and linked user skills. Obo saves paths,
-          file hashes and Git revisions on first scan. Only the review folder
-          can supply an edit target.
-        </small>
-        {personal && (
-          <Fold
-            title={"Personal and system folders · " + rootCount + " available"}
-          >
-            {Object.entries(rootLabels).map(([key, name]) => {
-              const override = cfg.roots?.[key];
-              const location = override || cfg.detected[key];
-              return (
-                <div className="path" key={key}>
-                  <div>
-                    <b>
-                      {name}
-                      {cfg.missing.includes(key) && (
-                        <span className="caution">Unavailable</span>
-                      )}
-                    </b>
-                    <code>{location || "No default detected"}</code>
-                    {override && (
-                      <button
-                        className="link defaultChoice"
-                        onClick={() => restore(key)}
-                      >
-                        {cfg.detected[key]
-                          ? "Use default · " + cfg.detected[key]
-                          : "Clear override"}
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    data-picker={key}
-                    disabled={!cfg.project}
-                    onClick={() => pick(key)}
-                  >
-                    <FolderOpen />
-                    {location ? "Change" : "Choose"}
-                  </button>
-                </div>
-              );
-            })}
-          </Fold>
-        )}
-        <Fold title="Additional Git worktrees">
-          {cfg.worktrees?.map((w) => (
-            <code key={w}>{w}</code>
-          ))}
-          <div className="actions">
-            <button disabled={!cfg.project} onClick={() => pick("worktree")}>
-              Add worktree
-            </button>
-            {!!cfg.worktrees?.length && (
-              <button onClick={async () => set(await call("settings", true))}>
-                Clear worktrees
-              </button>
-            )}
-          </div>
-        </Fold>
         <div className="row">
           <label htmlFor="connection">Model connection</label>
           <select
@@ -448,16 +501,16 @@ export function Settings({
               </button>
             </div>
             <p>
-              Analyse runs a read-only review through your local Codex CLI. Your
-              plan’s usage limits apply.
+              Reviews and discovery chats use your local Codex CLI in read-only
+              mode. Your plan’s usage limits apply.
             </p>
           </>
         )}
         {mode === "api" && (
           <>
             <p>
-              Only Analyse sends the previewed text. Remote requests may incur
-              charges.
+              Analyse and chat messages use the configured API. Remote requests
+              may incur charges.
             </p>
             {(["endpoint", "model", "secret"] as const).map((k, i) => (
               <label className="field" key={k}>
@@ -498,9 +551,10 @@ export function Settings({
             </button>
             <p>
               Deleting reviews permanently removes all saved decisions,
-              outcomes, undo copies, discovery diagnoses and dismissals,
-              assessments and first-scan snapshots for {info.config.project}.
-              Applied files stay unchanged.
+              outcomes, undo copies, discovery results, scan progress, run
+              history, discovery chats, diagnoses, dismissals, assessments and
+              first-scan snapshots for {info.config.project}. Applied files stay
+              unchanged.
             </p>
             <div className="actions">
               <input
@@ -533,7 +587,6 @@ export function Settings({
           className="primary"
           disabled={
             blocked ||
-            (!!cfg.skills && !scope) ||
             !cfg.project ||
             !cfg.source ||
             (mode === "codex" && !login?.ready) ||
@@ -543,13 +596,11 @@ export function Settings({
             activate(
               await call(
                 "configure",
-                scope,
                 mode === "codex"
                   ? { provider: "codex" }
                   : mode === "api"
                     ? api
                     : empty,
-                personal,
               ),
             )
           }

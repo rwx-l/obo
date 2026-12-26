@@ -545,6 +545,16 @@ footer b {
 .path > div {
   flex: 1;
 }
+.path details {
+  padding: 6px 0 0;
+  border: 0;
+}
+.path > [data-picker="project"] {
+  align-self: flex-start;
+}
+.path details small {
+  margin: 6px 0;
+}
 .path button.defaultChoice {
   text-align: left;
   padding-left: 0;
@@ -580,7 +590,7 @@ summary {
 summary::-webkit-details-marker {
   display: none;
 }
-details[open] > summary svg {
+details[open] > summary > svg:first-child {
   transform: rotate(90deg);
 }
 details .actions {
@@ -975,8 +985,46 @@ header .actions {
   padding: 16px;
   margin-bottom: 14px;
 }
-.library .row {
-  margin: 0 0 4px;
+.library .sourceDetails {
+  border-top: none;
+  padding-top: 0;
+}
+.sourceDetails summary {
+  gap: 10px;
+}
+.sourceDetails summary small,
+.sourceDetails summary .caution {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.sourceName {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.sourceName .badge {
+  font-weight: 500;
+}
+.provider {
+  vertical-align: middle;
+}
+.provider.gitlab {
+  color: #cf4e14;
+}
+.provider.directory {
+  color: var(--blue);
+}
+.sourcePaths {
+  padding: 4px 0 0 26px;
+}
+.sourcePaths > small {
+  margin-top: 8px;
+  display: block;
+}
+.sourceButtons {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
 }
 .library .actions {
   flex-wrap: wrap;
@@ -1025,6 +1073,52 @@ header .actions {
   }
 }
 
+.discoveryFolders .eyebrow {
+  margin: 12px 8px 4px;
+}
+.discoveryFolders button {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 7px 9px;
+  gap: 10px;
+}
+.discoveryFolders button[aria-pressed="true"] {
+  color: var(--blue);
+  background: #e6edff;
+}
+.discoveryFolders button span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.discoveries aside .discoverySearch {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.discoveries .tools {
+  background: white;
+  border: 1px solid var(--line);
+}
+.discoveries .tools button {
+  border: none;
+}
+.discoveryActions {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.resolution {
+  background: #e9f4f0;
+  color: #125b4c;
+  padding: 12px;
+  border-radius: 8px;
+}
+.resolution + .currentObo,
+.notice + .currentObo {
+  margin-top: 12px;
+}
 .discoveries aside p {
   color: #506075;
   font-size: 13px;
@@ -1131,16 +1225,360 @@ header .actions {
   gap: 16px;
   margin: 12px 0;
 }
-.skillDirectories .directory {
-  margin: 0;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
+.repositoryActions {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
 }
-.skillDirectories .sharedDirectories {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  margin-top: 0;
+.repositoryActions button {
+  justify-content: flex-start;
+  min-width: 180px;
 }
 .skillDirectories .badge {
   flex-shrink: 0;
+}
+
+.scanOutcome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  background: #e9f4f0;
+  color: #125b4c;
+  font-size: 13px;
+}
+.scanQueue:empty {
+  display: none;
+}
+.scanQueue {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.scanItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.scanItem small {
+  display: block;
+  margin-bottom: 4px;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  accent-color: var(--blue);
+}
+.discoveries aside > .pad {
+  overflow-y: auto;
+  max-height: 74%;
+  padding: 16px 18px;
+}
+@media (max-height: 730px) {
+  .discoveries aside > .pad {
+    padding-block: 12px;
+  }
+  .discoveryFolders .eyebrow {
+    margin-block: 8px 2px;
+  }
+  .discoveryFolders button {
+    padding-block: 5px;
+  }
+}
+.runEntry {
+  border-top: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.scanWarning {
+  margin: 12px 26px 0;
+  overflow-wrap: anywhere;
+}
+
+.currentObo {
+  border-left: 3px solid #5984ba;
+  padding: 6px 12px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.currentObo details {
+  padding: 0;
+  border: 0;
+  margin: 4px 0 0;
+}
+.currentObo summary {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.discoveryAssessment {
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.discoveryAssessment p {
+  white-space: pre-wrap;
+  margin: 6px 0 14px;
+}
+.discoveryAssessment h3 {
+  margin-bottom: 0;
+}
+.discoveryAssessment .row,
+.assessmentTags,
+.assessmentEvidence {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.assessmentTags .badge {
+  text-transform: none;
+}
+.assessmentTags .badge + .badge {
+  color: #495775;
+  background: #edf0f5;
+}
+.assessmentEvidence {
+  justify-content: space-between;
+}
+.assessmentEvidence small {
+  flex: 1 1 230px;
+}
+.advice,
+.assessmentPrompt {
+  background: #edf3ff;
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+.advice h3,
+.assessmentPrompt h3 {
+  margin: 0;
+}
+.advice p {
+  margin-bottom: 0;
+}
+.moreCitations {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.fixDiscussion {
+  width: min(1030px, 94vw);
+  height: min(760px, 92vh);
+}
+.chatLayout {
+  display: grid;
+  grid-template-columns: 34% minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.chatContext,
+.chatBody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.chatContext {
+  background: #f7f9fd;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+}
+.chatContext > button.link {
+  padding: 14px 22px;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.chatContext .scroll {
+  padding: 20px 22px;
+}
+.chatContext h3:first-child,
+.chatContext .eyebrow + h3 {
+  margin: 4px 0 20px;
+}
+.chatContext pre {
+  font-size: 12px;
+  padding: 10px;
+  background: white;
+}
+.chatBody .chatTools {
+  min-height: 49px;
+  margin: 0;
+  padding: 6px 22px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.chatStart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin: auto;
+  padding: 12px 0;
+}
+.chatStart > svg {
+  width: 26px;
+  height: 26px;
+  color: var(--blue);
+}
+.chatStart h3 {
+  margin: 10px 0 0;
+  font-size: 19px;
+}
+.chatStart p {
+  max-width: 370px;
+  color: var(--dim);
+}
+.chatStart button {
+  white-space: normal;
+  color: var(--blue);
+  border-color: #d6dff7;
+  margin-top: 6px;
+  border-radius: 16px;
+  padding: 6px 15px;
+}
+.chatLog {
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+}
+.chatLog > * {
+  flex-shrink: 0;
+}
+.chatPair {
+  margin-bottom: 22px;
+  line-height: 1.65;
+}
+.chatLog .question {
+  width: fit-content;
+  max-width: 85%;
+  margin: 0 0 14px auto;
+  border-radius: 16px 16px 3px 16px;
+  padding: 10px 15px;
+  background: #eaf0ff;
+}
+.chatLog small {
+  margin-bottom: 6px;
+}
+.composer {
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+  max-height: 56%;
+  overflow: auto;
+}
+.composer textarea {
+  font: inherit;
+  line-height: 1.5;
+  min-height: 68px;
+  max-height: 130px;
+  padding: 10px 14px;
+}
+.composer .row {
+  margin: 0;
+}
+.composer .notice {
+  margin-bottom: 8px;
+}
+
+.more {
+  position: relative;
+}
+.tools {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 1;
+  background: var(--ink);
+  padding: 6px;
+  border-radius: 10px;
+  box-shadow: 0 8px 25px #14243935;
+  width: 208px;
+}
+.tools button {
+  width: 100%;
+  justify-content: flex-start;
+}
+.tools [aria-current],
+.more [aria-expanded="true"] {
+  background: #344663;
+  color: white;
+}
+.toolName {
+  margin-left: 4px;
+  font-size: 13px;
+}
+
+.discoveryReview {
+  width: min(780px, 94vw);
+}
+.discoveryReview .reviewGrid {
+  display: block;
+}
+.discoveryReview select[aria-label="Registered skill"] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.discoveryReview header + header {
+  padding-block: 10px;
+  background: var(--soft);
+}
+.linkedReviews,
+.impactSummary {
+  background: #eff7f5;
+  color: #194e45;
+  border-radius: 9px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.impactSummary {
+  margin-top: 12px;
+}
+.impactSummary code {
+  margin: 5px 0;
+}
+.linkedReviews button {
+  white-space: normal;
+  text-align: left;
+}
+.rule pre {
+  margin: 4px 0;
+  background: white;
+}
+.reviewTurn {
+  border-bottom: 1px solid var(--line);
+}
+.representative {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  font-size: 13px;
+  border-left: 3px solid var(--line);
+  padding: 4px 14px;
+  margin: 0 0 18px;
+}
+.representative .plain {
+  margin: 0;
+}
+.rule details {
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+}
+.rule summary {
+  font-size: 12px;
+  color: var(--blue);
 }

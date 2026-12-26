@@ -44,10 +44,11 @@ class Fixture:
     def git(self, *args):
         return subprocess.check_output(["git", "-C", self.project, *args])
 
-    def setup(self, scope="project"):
-        for field in ("project", "skills", "source"):
+    def setup(self):
+        for field in ("project", "source"):
             self.app.choose(field, getattr(self, field))
-        self.app.configure(scope, CONNECTION)
+        self.app.register_library(self.skills)
+        self.app.configure(CONNECTION)
         self.refs = [t["ref"] for t in self.app.search({})["items"][:2]]
         self.key = self.app.catalog(self.refs)["skills"][0]["id"]
 
@@ -111,18 +112,29 @@ def project(f, name):
     git(root, "init", "-q")
     f.app.choose("project", root)
     f.app.choose("source", f.source)
-    f.app.remove_folder("skills", 0)
-    f.app.configure("", CONNECTION)
+    f.app.configure(CONNECTION)
     return root
 
 
 class LibraryFixture(Fixture):
     def __init__(self, root):
         super().__init__(root)
-        self.setup()
+        self.app.choose("project", self.project)
+        self.app.choose("source", self.source)
+        self.app.configure(CONNECTION)
         self.repo = root / "agent-kit"
         git(root, "clone", "-q", str(self.project), str(self.repo))
         self.source_file = self.repo / "skills/release/SKILL.md"
+
+
+def local_ssh(monkeypatch, repo):
+    """Let Git clone a real fixture over a local stand-in for SSH."""
+    ssh = repo.parent / "ssh"
+    ssh.write_text('#!/bin/sh\nexec git-upload-pack "$TEST_REPOSITORY"\n')
+    ssh.chmod(0o700)
+    monkeypatch.setenv("TEST_REPOSITORY", str(repo))
+    monkeypatch.setenv("PATH", str(ssh.parent), prepend=":")
+    return "git@example.invalid:team/toolkit.git"
 
 
 def upstream_change(f, path=None):
@@ -177,3 +189,25 @@ def diagnosis(settings, data):
         "next_step": "Check dependency instructions.",
         "citations": [e["id"] for e in examples],
     }
+
+
+PACKAGE_ASSESSMENT = {
+    "classification": "User preference",
+    "status": "Needs review",
+    "observation": "The user asked to install dependencies with uv.",
+    "recommendation": "Use uv to install project dependencies.\n\nKeep pip for compatibility jobs that explicitly require it.",
+    "reasoning": "Using the project installer keeps local and CI environments consistent.",
+    "exceptions": "The preference may be specific to this repository.",
+    "next_step": "Check the installation guide against the lockfile.",
+}
+
+
+def package_pattern(data):
+    context = json.loads(data["messages"][1]["content"])
+    ids = [item["id"] for item in context["exchanges"]]
+    label: dict[str, object] = (
+        {"match": "P1"} if context["previous"] else {"title": "Prefer uv for packages"}
+    )
+    if len(ids) > 1 or "match" in label:
+        label["assessment"] = PACKAGE_ASSESSMENT
+    return {"patterns": [{**label, "citations": ids}]}

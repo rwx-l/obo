@@ -1,4 +1,4 @@
-"""Read tracked working files and derive a single, reviewable body edit."""
+"""Read registered working files and derive a single, reviewable body edit."""
 
 import difflib
 import os
@@ -13,7 +13,7 @@ import yaml
 from .common import Problem, digest, directory, open_regular, require
 
 
-def git(root, *args, optional=False, network=False):
+def git(root, *args, optional=False, protocols=None):
     # Avoid inherited repo selectors, external diff helpers, fsmonitor and hooks.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(
@@ -23,8 +23,10 @@ def git(root, *args, optional=False, network=False):
         GIT_NO_LAZY_FETCH="1",
         GIT_NO_REPLACE_OBJECTS="1",
     )
-    if network:
-        env.update(GIT_ALLOW_PROTOCOL="https:ssh:file", GIT_ASKPASS="/bin/false")
+    if protocols:
+        env.update(GIT_ALLOW_PROTOCOL=protocols, GIT_ASKPASS="/bin/false")
+    # A new clone uses its pinned directory even if an ancestor is moved.
+    pinned = isinstance(root, int)
     run = subprocess.run(
         [
             "git",
@@ -33,15 +35,16 @@ def git(root, *args, optional=False, network=False):
             "-c",
             "core.hooksPath=/dev/null",
             "-C",
-            str(root),
+            f"/proc/self/fd/{root}" if pinned else str(root),
             *args,
         ],
         check=False,
+        pass_fds=(root,) if pinned else (),
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        timeout=60 if network else 10,
+        timeout=60 if protocols else 10,
     )
     if run.returncode:
         if optional:
@@ -144,11 +147,18 @@ def rank(name, description, body, tokens):
     }
 
 
-def skill(config, key):
-    root = Path(config["skills"])
-    path = next((p for p in tracked(root) if digest([str(root), p]) == key), None)
-    require(path, "Target is no longer a tracked SKILL.md in this directory.")
+def skill(source):
+    root, path = source.folder, source.path
     result = read(root, path)
+    if source.kind == "directory":
+        return {
+            **result,
+            "sha256": digest(result["text"].encode()),
+            "revision": "",
+            "staged": False,
+            "dirty": False,
+            "local": "",
+        }
     revision = git(root, "log", "-1", "--format=%h", "--", path, optional=True)
     # Git status can invoke user-configured clean filters. Compare blob bytes directly.
     prefix = git(root, "rev-parse", "--show-prefix").decode().rstrip("\n")
@@ -197,9 +207,10 @@ def substitute(text, old, replacement):
     return result
 
 
-def write(config, path, expected, result, mode):
-    root = Path(config["skills"])
-    require(path in tracked(root), "Target is no longer tracked.")
+def write(source, expected, result, mode):
+    root, path = source.folder, source.path
+    if source.kind == "git":
+        require(path in tracked(root), "Target is no longer tracked.")
     parent = root / Path(path).parent
     with directory(parent) as fd:
         temp = ".obo-" + secrets.token_hex(16)

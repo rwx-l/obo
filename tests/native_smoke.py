@@ -64,13 +64,8 @@ def main():
                 "Set up Obo",
                 "first launch",
             )
-            for index, folder in enumerate((fixture.project, fixture.source, fixture.path.parent)):
+            for index, folder in enumerate((fixture.project, fixture.source)):
                 choose(window, index, folder)
-            window.run_js("""{
-                const scope = document.querySelector('.dialog select');
-                scope.value = 'project';
-                scope.dispatchEvent(new Event('change', {bubbles: true}));
-            }""")
             wait_for(
                 window,
                 'document.querySelector(".dialog footer button").disabled',
@@ -78,6 +73,16 @@ def main():
                 "valid project settings",
             )
             window.run_js('document.querySelector(".dialog footer button").click()')
+            wait_for(window, 'document.querySelector(".dialog") === null', True, "indexed project")
+            window.run_js('document.querySelector("nav [aria-expanded]").click()')
+            wait_for(
+                window,
+                'document.querySelector("nav [aria-expanded]").getAttribute("aria-expanded")',
+                "true",
+                "more menu",
+            )
+            window.run_js("""Array.from(document.querySelectorAll("nav button")).find(
+                b => b.textContent === "Conversations").click()""")
             count = 'document.querySelectorAll(".turn").length'
             wait_for(window, count, 3, "fixture transcript")
             window.run_js("window.location.href='data:text/html,untrusted'")

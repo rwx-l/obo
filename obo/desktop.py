@@ -21,16 +21,27 @@ ACTIONS = frozenset(
         "switch",
         "refresh",
         "discoveries",
+        "scan_batch",
+        "preview_scan",
+        "analyse_scan",
         "discovery",
+        "discovery_citation",
         "dismiss_discovery",
+        "resolve_discovery",
         "preview_discovery",
         "analyse_discovery",
+        "discussion",
+        "preview_discussion",
+        "send_discussion",
+        "clear_discussion",
         "search",
         "context",
         "evidence",
         "catalog",
         "deployments",
-        "library_folders",
+        "library_sources",
+        "apply_clone",
+        "cancel_clone",
         "unregister_library",
         "library_text",
         "check_update",
@@ -39,7 +50,6 @@ ACTIONS = frozenset(
         "preview_link",
         "apply_link",
         "cancel_link",
-        "remove_folder",
         "restore_folder",
         "read_source",
         "assess",
@@ -57,6 +67,15 @@ ACTIONS = frozenset(
 )
 
 
+def open_uri(uri):
+    from webview.platforms.gtk import Gio, glib
+
+    try:
+        Gio.AppInfo.launch_default_for_uri(uri, None)
+    except glib.Error as exc:
+        raise Problem("Could not open the location with the desktop default app.") from exc
+
+
 class Bridge:
     def __init__(self, app, pick):
         self._lock = threading.Lock()
@@ -67,6 +86,13 @@ class Bridge:
         # pywebview runs JS API calls in worker threads. Serialize DB/checkout operations
         # while keeping cancellation and progress independent of a slow search.
         try:
+            if action in ("scan_progress", "stop_scan"):
+                scan = self._app.active_scan
+                if not scan or args != [scan[0]]:
+                    return {"value": None}
+                if action == "stop_scan":
+                    self._app.stop_scan.set()
+                return {"value": {"phase": scan[1], "completed": scan[2]}}
             if action == "progress":
                 return {"value": self._app.progress.copy()}
             if action == "cancel":
@@ -74,20 +100,30 @@ class Bridge:
                 return {"value": None}
             with self._lock:
                 require(isinstance(args, list), "Invalid arguments.")
-                if action == "register_library":
+                if action in ("preview_clone", "preview_clone_at"):
+                    require(len(args) == 1, "Enter a repository URL.")
+                    pick = self._pick if action == "preview_clone_at" else None
+                    result = self._app.preview_clone(args[0], pick)
+                elif action == "open_library":
+                    require(len(args) == 2, "Choose a registered source.")
+                    result = open_uri(self._app.library_uri(*args))
+                elif action == "register_observed":
+                    require(len(args) == 3, "Choose a skill and its source folder.")
+                    result = self._app.register_observed(*args, pick=self._pick)
+                elif action == "register_directories":
+                    require(not args, "Choose folders using the native dialog.")
+                    paths = self._pick(multiple=True)
+                    result = (
+                        self._app.register_directories(list(map(Path, paths))) if paths else None
+                    )
+                elif action == "register_library":
                     require(not args, "Choose a checkout using the native dialog.")
                     folder = self._pick()
                     result = self._app.register_library(Path(folder)) if folder else None
                 elif action == "choose":
                     require(len(args) == 1, "Choose a folder using the native dialog.")
-                    if args[0] == "extra":
-                        paths = self._pick(multiple=True)
-                        result = (
-                            self._app.choose("extra", list(map(Path, paths))) if paths else None
-                        )
-                    else:
-                        folder = self._pick()
-                        result = self._app.choose(args[0], Path(folder)) if folder else None
+                    folder = self._pick()
+                    result = self._app.choose(args[0], Path(folder)) if folder else None
                 else:
                     require(action in ACTIONS, "Unknown action.")
                     result = getattr(self._app, action)(*args)

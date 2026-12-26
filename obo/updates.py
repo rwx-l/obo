@@ -69,6 +69,7 @@ def clean(root):
 def checkout(db, state, key):
     record = db.execute("SELECT * FROM libraries WHERE id=?", (key,)).fetchone()
     require(record, "Unknown library.")
+    require(record["kind"] == "git", "Only registered Git repositories can be updated.")
     root, _ = libraries.validate(record, state)
     info = status(root)
     require(info["head"] and info["upstream"], "Choose a branch with a configured Git upstream.")
@@ -93,7 +94,7 @@ def fetch(root, info):
         info["remote"],
         refspec,
         optional=True,
-        network=True,
+        protocols="https:ssh:file",
     )
     require(result is not None, "Fetch failed. Check Git access and the configured upstream.")
 

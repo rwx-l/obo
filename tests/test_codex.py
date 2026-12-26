@@ -31,8 +31,11 @@ assert "exec" in args
 assert "CODEX_API_KEY" not in os.environ and "OPENAI_API_KEY" not in os.environ
 prompt = sys.stdin.read()
 (root / "invocation").write_text(json.dumps([args, prompt, os.getcwd()]))
+answer = root / "answer"
+if not answer.exists():
+    sys.exit(1)
 out = pathlib.Path(args[args.index("--output-last-message") + 1])
-out.write_bytes((root / "answer").read_bytes())
+out.write_bytes(answer.read_bytes())
 """)
     cli.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
@@ -47,7 +50,7 @@ out.write_bytes((root / "answer").read_bytes())
 
 def test_subscription_review_requires_preview_and_explicit_apply(review, tmp_path):
     f = review
-    f.app.configure("project", SUBSCRIPTION)
+    f.app.configure(SUBSCRIPTION)
     assert Bridge(f.app, lambda: None).invoke("codex_status", [])["value"]["ready"]
     invocation = tmp_path / "invocation"
     preview = f.preview()
@@ -77,7 +80,7 @@ def test_subscription_review_requires_preview_and_explicit_apply(review, tmp_pat
 
 def test_sign_in_rechecked_after_preview(review, tmp_path):
     f = review
-    f.app.configure("project", SUBSCRIPTION)
+    f.app.configure(SUBSCRIPTION)
     preview = f.preview()
     (tmp_path / "login").write_text("Logged in using an API key: secret-test-value")
     with pytest.raises(Problem, match="sign in with ChatGPT") as exc:
@@ -92,7 +95,7 @@ def test_no_cli_is_actionable_and_offline_still_works(review, tmp_path, monkeypa
         m.setenv("PATH", str(tmp_path / "missing"))
         result = review.app.codex_status()
         assert not result["ready"] and "Install Codex CLI" in result["message"]
-    review.app.configure("shared", SUBSCRIPTION)
+    review.app.configure(SUBSCRIPTION)
     assert review.preview("exception")["saved"]
     assert not (tmp_path / "invocation").exists()
 
@@ -104,7 +107,7 @@ def test_no_cli_is_actionable_and_offline_still_works(review, tmp_path, monkeypa
 )
 def test_bad_codex_response(review, tmp_path, answer, error):
     f = review
-    f.app.configure("project", SUBSCRIPTION)
+    f.app.configure(SUBSCRIPTION)
     if answer is not None:
         (tmp_path / "answer").write_text(answer)
     preview = f.preview()
@@ -117,7 +120,7 @@ def test_bad_codex_response(review, tmp_path, answer, error):
 
 def test_codex_timeout(review, tmp_path, monkeypatch):
     monkeypatch.setattr("obo.codex.TIMEOUT", 0.1)
-    review.app.configure("project", SUBSCRIPTION)
+    review.app.configure(SUBSCRIPTION)
     cli = tmp_path / "codex"
     cli.write_text(cli.read_text().replace('assert "exec" in args', "import time; time.sleep(10)"))
     with pytest.raises(Problem, match="timed out"):
@@ -125,17 +128,49 @@ def test_codex_timeout(review, tmp_path, monkeypatch):
     assert not review.app.reviews()
 
 
-def test_codex_validates_citations_and_shared_scope(review, tmp_path):
+def test_codex_validates_citations_and_diagnosis_only(review, tmp_path):
     f = review
-    f.app.configure("shared", SUBSCRIPTION)
+    f.app.configure(SUBSCRIPTION)
     preview = f.preview()
     answer = f.fake({}, preview["data"])
     (tmp_path / "answer").write_text(json.dumps({**answer, "citations": ["unknown"]}))
     with pytest.raises(Problem, match="citation"):
         f.app.analyse(preview["token"])
     (tmp_path / "answer").write_text(json.dumps(answer))
-    rid = f.proposal()
+    rid = f.proposal("uncertain")
     r = f.app.get(rid)
     assert r["status"] == "needs_context" and "replacement" not in r["proposal"]
-    with pytest.raises(Problem, match="project edit"):
+    with pytest.raises(Problem, match="skill edit"):
         f.app.decide(rid, "accept")
+
+
+@pytest.mark.parametrize(
+    ("event", "stderr", "message"),
+    [
+        (
+            {
+                "type": "turn.failed",
+                "error": {"message": "You've hit your usage limit. private-output"},
+            },
+            "",
+            "subscription usage limit",
+        ),
+        ({"type": "error", "message": "429 Too Many Requests private-output"}, "", "rate limit"),
+        ({}, "ERROR: usage_limit_reached private-output", "subscription usage limit"),
+        ({"type": "item.completed", "item": {"text": "usage_limit_reached"}}, "", "review failed"),
+    ],
+)
+def test_codex_failure_identifies_limits_without_exposing_provider_output(
+    review, tmp_path, event, stderr, message
+):
+    review.app.configure(SUBSCRIPTION)
+    cli = tmp_path / "codex"
+    cli.write_text(
+        cli.read_text().replace(
+            "if not answer.exists():",
+            f"print({json.dumps(event)!r})\nprint({stderr!r}, file=sys.stderr)\nif not answer.exists():",
+        )
+    )
+    with pytest.raises(Problem, match=message) as exc:
+        review.proposal()
+    assert "private-output" not in str(exc.value)

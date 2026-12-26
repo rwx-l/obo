@@ -6,8 +6,8 @@ from pathlib import Path
 from . import folders, inventory, libraries, skills
 from .common import digest
 
-# A review folder, an extra library and a plugin cache provide candidates only.
-INSTALLED = {"Project", "Directory", "Worktree", "User", "System", "Admin"}
+# Registration alone does not indicate installation.
+INSTALLED = {"Project", "Directory", "Worktree"}
 
 
 def scan_project(db, saved, state, registered):
@@ -17,26 +17,18 @@ def scan_project(db, saved, state, registered):
     warnings = []
     if folders.existing(project, state) != project:
         return {}, [str(project)]
-    for key in ("extra", "worktrees"):
-        config[key] = []
-        for value in saved.get(key, []):
-            root = Path(value)
-            try:
-                if folders.existing(root, state) != root:
-                    warnings.append(value)
-                    continue
-                if key == "worktrees":
-                    skills.worktree(project, root)
-                config[key].append(value)
-            except inventory.ERRORS:
+    config["worktrees"] = []
+    for value in saved.get("worktrees", []):
+        root = Path(value)
+        try:
+            if folders.existing(root, state) != root:
                 warnings.append(value)
-    if config.get("skills"):
-        library = Path(config["skills"])
-        if folders.existing(library, state) != library:
-            warnings.append(str(library))
-            config["skills"] = ""
-
-    scan = inventory.Scan(config, state, deployments=True, registered=registered)
+                continue
+            skills.worktree(project, root)
+            config["worktrees"].append(value)
+        except inventory.ERRORS:
+            warnings.append(value)
+    scan = inventory.Scan(config, deployments=True, registered=registered)
     roots = {project: "Project", **{Path(p): "Worktree" for p in config["worktrees"]}}
     # Restrict nested discovery to working directories previously validated by Obo.
     # Don't walk an entire checkout or open arbitrary paths mentioned in a transcript.
@@ -95,7 +87,8 @@ def matrix(db, profiles, state):
             path,
             {
                 "key": digest(path),
-                "library": registered.get(path),
+                "library": registered[path].library if path in registered else None,
+                "review": registered[path].key if path in registered else None,
                 "absolute": path,
                 "name": doc["name"],
                 "sha256": doc["sha256"],
@@ -117,27 +110,24 @@ def matrix(db, profiles, state):
     for doc in catalog.docs.values():
         add(doc)
     for lib in registry:
-        lib["count"] = sum(registered[p] == lib["id"] for p in catalog.docs)
-        if any(registered[p] == lib["id"] for p in catalog.warnings):
+        lib["count"] = sum(registered[p].library == lib["id"] for p in catalog.docs)
+        if any(registered[p].library == lib["id"] for p in catalog.warnings):
             lib["partial"] = True
 
     for project, config in profiles.items():
         docs, warnings = scan_project(db, config, state, registered)
-        projects.append(
-            {"path": project, "personal": config.get("personal", False), "warnings": warnings}
-        )
+        projects.append({"path": project, "warnings": warnings})
         observed = [doc for doc in docs.values() if INSTALLED.intersection(doc["scopes"])]
         counts = Counter(doc["name"] for doc in observed)
         for doc in docs.values():
             row = add(doc)
             installed = bool(INSTALLED.intersection(doc["scopes"]))
             row["cells"][project] = {
-                "id": doc["id"],
+                "id": row["review"] or doc["id"],
                 "scopes": doc["scopes"],
                 "aliases": doc["aliases"],
                 "installed": installed,
                 "conflict": installed and counts[doc["name"]] > 1,
-                "review": config["scope"] if doc["tracked"] else "",
             }
     rows = sorted(sources.values(), key=lambda r: (r["name"].casefold(), r["absolute"]))
     working_changes(rows)

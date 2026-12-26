@@ -17,6 +17,13 @@ def codex_home():
     return Path.home() / ".codex"
 
 
+def repository_parent():
+    data = Path(os.environ.get("XDG_DATA_HOME", ""))
+    if not data.is_absolute():
+        data = Path.home() / ".local/share"
+    return data / "obo/repos"
+
+
 def personal_roots():
     codex = codex_home()
     return {
@@ -29,7 +36,7 @@ def personal_roots():
     }
 
 
-def validate(path, state):
+def validate(path, state, *, new_child=None):
     resolved = path.resolve(strict=True)
     require(
         resolved.is_dir()
@@ -37,6 +44,11 @@ def validate(path, state):
         and os.access(resolved, os.R_OK | os.X_OK),
         "Choose a readable directory below /.",
     )
+    if new_child is not None:
+        # Only the checkout becomes a source. Its parent can be the user's home.
+        require(new_child not in ("", ".", "..") and "/" not in new_child, "Invalid folder name.")
+        require(os.access(resolved, os.W_OK), "Choose a writable parent folder.")
+        resolved = resolved / new_child
     require(
         not state.is_relative_to(resolved) and not resolved.is_relative_to(state),
         "The private state directory must be outside selected folders.",
@@ -79,13 +91,6 @@ def launch_project(state):
     return None
 
 
-def review_scope(project, folder):
-    # A nested checkout or linked shared repository is independent of the project.
-    if folder.is_relative_to(project) and checkout(folder) == project:
-        return "project"
-    return "shared"
-
-
 def has_tracked_skill(folder):
     try:
         for relative in skills.tracked(folder):
@@ -97,54 +102,6 @@ def has_tracked_skill(folder):
     return False
 
 
-def linked_library(roots, state):
-    # Individual links into agent-kit/skills are common. Only suggest a single,
-    # unambiguous library. Never infer an edit target from a project symlink.
-    parents = set()
-    for root in roots:
-        try:
-            for link in root.iterdir():
-                if (
-                    link.is_symlink()
-                    and (skill := existing(link, state))
-                    and skill.parent.name == "skills"
-                    and (skill / "SKILL.md").is_file()
-                ):
-                    parents.add(skill.parent)
-        except UNAVAILABLE:
-            continue
-    if len(parents) == 1:
-        folder = existing(parents.pop(), state)
-        if folder and has_tracked_skill(folder):
-            return folder
-    return None
-
-
-def review_folder(project, state):
-    for relative in (".agents/skills", "skills", ".codex/skills"):
-        candidate = existing(project / relative, state)
-        if candidate and candidate.is_relative_to(project) and has_tracked_skill(candidate):
-            return candidate, review_scope(project, candidate)
-    roots = personal_roots()
-    shared = [root for k in ("user", "legacy") if (root := existing(roots[k], state))]
-    for candidate in shared:
-        if has_tracked_skill(candidate):
-            return candidate, "shared"
-    if library := linked_library(shared, state):
-        return library, "shared"
-    return None
-
-
-def suggestions(project, state):
-    found = {}
+def suggestions(state):
     history = existing(codex_home() / "sessions", state)
-    if history:
-        found["source"] = str(history)
-    if (
-        project
-        and existing(Path(project), state) == Path(project)
-        and (review := review_folder(Path(project), state))
-    ):
-        found["skills"] = str(review[0])
-        found["scope"] = review[1]
-    return found
+    return {"source": str(history)} if history else {}

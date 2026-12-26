@@ -21,13 +21,12 @@ def local(tmp_path, monkeypatch):
         f.app.close()
 
 
-def consumer(f, name, *, personal=False):
+def consumer(f, name):
     root = f.project.parent / name
     (root / ".agents/skills").mkdir(parents=True)
     f.app.choose("project", root)
     f.app.choose("source", f.source)
-    f.app.choose("skills", f.skills)
-    f.app.configure("shared", CONNECTION, personal)
+    f.app.configure(CONNECTION)
     return root
 
 
@@ -36,11 +35,12 @@ def test_four_projects_one_origin_multiple_installations_and_local_only_preview(
     user = Path.home() / ".agents/skills"
     user.mkdir(parents=True)
     (user / "release").symlink_to(f.path.parent)
-    other = consumer(f, "other", personal=True)
+    other = consumer(f, "other")
+    (other / ".agents/skills/release").symlink_to(f.path.parent)
     project = consumer(f, "third")
     alias = project / ".agents/skills/release"
     alias.symlink_to(f.path.parent)
-    last = consumer(f, "fourth", personal=True)
+    last = consumer(f, "fourth")
     (last / ".agents/skills/another").symlink_to(f.path.parent)
     f.app.switch(str(f.project))
     preview = f.preview()
@@ -53,14 +53,13 @@ def test_four_projects_one_origin_multiple_installations_and_local_only_preview(
     assert row["repository"] == str(f.project)
     assert row["change"] == "Matches HEAD" and row["coverage"] == 3
     cells = row["cells"]
-    assert not cells[str(f.project)]["installed"]
-    assert cells[str(f.project)]["review"] == "project"
-    assert cells[str(f.project)]["id"] == f.key
-    assert cells[str(other)]["scopes"] == ["Review folder", "User"]
-    assert cells[str(project)]["scopes"] == ["Review folder", "Project"]
+    assert str(f.project) not in cells
+    assert row["review"] == f.key
+    assert cells[str(other)]["scopes"] == ["Project"]
+    assert cells[str(project)]["scopes"] == ["Project"]
     assert cells[str(project)]["aliases"] == [str(alias / "SKILL.md")]
-    assert cells[str(last)]["scopes"] == ["Review folder", "User", "Project"]
-    assert cells[str(last)]["review"] == "shared" and not cells[str(last)]["conflict"]
+    assert cells[str(last)]["scopes"] == ["Project"]
+    assert cells[str(last)]["id"] == f.key and not cells[str(last)]["conflict"]
     assert "error" in bridge.invoke("deployments", ["/"])
     assert f.app.info() == before and f.app.db.total_changes == changed
     assert not f.calls
@@ -91,7 +90,7 @@ def test_separate_copies_versions_and_working_bytes(local):
 def test_invalid_roots_unapproved_links_and_cache_are_not_coverage(local, tmp_path):
     f = local
     gone = consumer(f, "gone")
-    project = consumer(f, "consumer", personal=True)
+    project = consumer(f, "consumer")
     gone.rename(tmp_path / "moved")
     outside = tmp_path / "outside/SKILL.md"
     outside.parent.mkdir()
@@ -101,16 +100,14 @@ def test_invalid_roots_unapproved_links_and_cache_are_not_coverage(local, tmp_pa
     cache = Path.home() / "codex/plugins/cache/p/v1/skills/test/SKILL.md"
     cache.parent.mkdir(parents=True)
     cache.write_bytes(f.path.read_bytes())
-    f.app.choose("extra", outside.parent)
-    f.app.configure("shared", CONNECTION, True)
     outside.parent.rename(tmp_path / "old")
     outside.parent.symlink_to(cache.parent)
     result = f.app.deployments()
     projects = {r["path"]: r for r in result["projects"]}
     assert projects[str(gone)]["warnings"] == [str(gone)]
-    assert set(projects[str(project)]["warnings"]) == {str(link), str(outside.parent)}
+    assert set(projects[str(project)]["warnings"]) == {str(link)}
     assert all(r["coverage"] == 0 for r in result["rows"])
-    assert {r["absolute"] for r in result["rows"]} == {str(f.path), str(cache)}
+    assert {r["absolute"] for r in result["rows"]} == {str(f.path)}
 
 
 def test_observed_directories_and_registered_worktrees(local, tmp_path):
@@ -124,9 +121,9 @@ def test_observed_directories_and_registered_worktrees(local, tmp_path):
         skill.write_bytes(f.path.read_bytes())
     f.file.write_text(f.file.read_text().replace(str(f.project), str(nested)))
     f.app.choose("worktree", worktree)
-    f.app.configure("project", CONNECTION)
-    cells = [row["cells"][str(f.project)] for row in f.app.deployments()["rows"]]
-    assert sorted(c["scopes"] for c in cells) == [["Directory"], ["Review folder"], ["Worktree"]]
+    f.app.configure(CONNECTION)
+    cells = [row["cells"][str(f.project)] for row in f.app.deployments()["rows"] if row["cells"]]
+    assert sorted(c["scopes"] for c in cells) == [["Directory"], ["Worktree"]]
 
 
 def preview(f, action="install"):
@@ -155,7 +152,7 @@ def test_preview_approval_restart_and_remove_even_if_source_missing(local):
     assert link.is_symlink() and link.resolve() == f.path.parent
     assert f.app.deployments()["rows"][0]["coverage"] == 1
     assert f.git("status", "--porcelain") == ref
-    assert f.app.config["scope"] == "shared" and not f.calls
+    assert f.app.skill(f.key)["target"]["skills"] == str(f.skills) and not f.calls
     f.app.close()
     f.app = App(f.home)
     f.path.rename(f.path.with_suffix(".bak"))
@@ -218,9 +215,6 @@ def test_additional_library_requires_tracked_origin_and_no_name_clash(local):
 
     f = local
     project = consumer(f, "other")
-    f.app.remove_folder("skills", 0)
-    f.app.choose("extra", f.skills)
-    f.app.configure("", CONNECTION)
     token = preview(f)
     clash = project / ".agents/skills/personal/SKILL.md"
     clash.parent.mkdir()
@@ -230,6 +224,5 @@ def test_additional_library_requires_tracked_origin_and_no_name_clash(local):
     assert not f.app.deployments()["links"]
     clash.unlink()
     f.git("rm", "--cached", "-q", "skills/release/SKILL.md")
-    with pytest.raises(Problem, match="Git-tracked"):
-        preview(f)
+    assert not f.app.deployments()["links"]
     assert not (project / ".agents/skills/release").exists()

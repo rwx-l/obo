@@ -1,14 +1,8 @@
 import { useState } from "react";
-import {
-  ArrowRight,
-  FolderGit2,
-  FolderPlus,
-  GitBranch,
-  GitCommitHorizontal,
-  RefreshCw,
-} from "lucide-react";
-import { call, short, type Library, type Update } from "./api";
+import { ArrowRight, FolderPlus, RefreshCw } from "lucide-react";
+import { call, type Library, type Update } from "./api";
 import { Dialog } from "./common";
+import { SourceDetails, SourceName } from "./source";
 
 type Props = {
   libraries: Library[];
@@ -140,11 +134,11 @@ export function Libraries({
         notify(
           plan
             ? "Updated " +
-                short(selected.root) +
+                selected.label +
                 " to " +
                 plan.target.slice(0, 10) +
                 "."
-            : "Registration removed. Existing links and checkout files are unchanged.",
+            : "Registration removed. Existing links and files are unchanged.",
         );
       } finally {
         select(undefined);
@@ -160,70 +154,41 @@ export function Libraries({
           ? "Review Git update"
           : selected
             ? "Unregister library?"
-            : "Git libraries"
+            : "Skill sources"
       }
       close={busy ? undefined : selected ? back : close}
     >
       <div className="scroll pad libraries">
         {selected ? (
           <>
-            <b>
-              <FolderGit2 />
-              {short(selected.root)}
-            </b>
+            <SourceName source={selected} />
             <code>{selected.root}</code>
             {plan ? (
               <UpdatePreview plan={plan} />
             ) : (
               <p>
-                Obo will stop offering this library to all projects. The
-                checkout and existing links stay on disk. Projects may need to
-                register the source again to inspect linked skills.
+                Obo will stop offering this library to all projects. The files
+                and existing links stay on disk. Projects may need to register
+                the source again to inspect linked skills.
               </p>
             )}
           </>
         ) : (
           <>
             <p>
-              Add shared Git libraries in Settings under Skill directories. Use
-              Show skills to choose what to link in each project.
+              Register directories and repositories in Settings. Choose Show
+              skills to review or link a skill.
             </p>
             {libraries.map((lib) => (
               <article key={lib.id} className="library">
-                <div className="row">
-                  <b>
-                    <FolderGit2 />
-                    {short(lib.root)}
-                  </b>
-                  <small>
-                    {lib.count} {lib.count === 1 ? "skill" : "skills"}
-                  </small>
-                </div>
-                <code>{lib.folder}</code>
-                {lib.unavailable ? (
+                <SourceDetails source={lib} count={lib.count} />
+                {lib.unavailable && (
                   <p className="notice">
-                    Checkout unavailable or replaced. Verify the folder before
-                    registering again.
+                    Verify the folder before registering again.
                   </p>
-                ) : (
-                  <>
-                    <div className="gitState">
-                      <span>
-                        <GitBranch />
-                        {lib.branch || "Detached HEAD"}
-                      </span>
-                      <span>
-                        <GitCommitHorizontal />
-                        {lib.head?.slice(0, 10) || "No commit"}
-                      </span>
-                      <span>{lib.upstream || "No upstream"}</span>
-                    </div>
-                    {lib.partial && (
-                      <p className="notice">
-                        Some tracked skills could not be read.
-                      </p>
-                    )}
-                  </>
+                )}
+                {lib.partial && (
+                  <p className="notice">Some skills could not be read.</p>
                 )}
                 <div className="actions">
                   <button

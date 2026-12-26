@@ -197,11 +197,11 @@ def test_registered_worktree(f, tmp_path):
     f.file.write_text(f.file.read_text().replace(str(f.project), str(work)))
     assert not f.app.refresh()["report"]["count"]
     f.app.choose("worktree", work)
-    f.app.configure("project", CONNECTION)
+    f.app.configure(CONNECTION)
     assert len(matches(f)) == 3
     f.app.choose("worktree", f.source)
     with pytest.raises(Problem):
-        f.app.configure("project", CONNECTION)
+        f.app.configure(CONNECTION)
 
 
 def test_legacy_event_only(f):
@@ -233,7 +233,7 @@ def test_cancel_scan_and_keep_using_database(f, monkeypatch):
 
 
 def test_preview_and_local_exception(f):
-    f.app.configure("project", {"endpoint": "", "model": "", "secret": ""})
+    f.app.configure({"endpoint": "", "model": "", "secret": ""})
     assert len(matches(f)) == 3
     with pytest.raises(Problem, match="Configure"):
         f.preview()
@@ -241,7 +241,7 @@ def test_preview_and_local_exception(f):
     assert f.app.get(rid)["status"] == "exception"
     with pytest.raises(Problem):
         f.app.decide(rid, "accept")
-    f.app.configure("project", CONNECTION)
+    f.app.configure(CONNECTION)
     preview = f.preview()
     assert preview["data"]["model"] == "test" and "tools" not in preview["data"]
     assert preview["data"]["max_completion_tokens"] > 0
@@ -252,14 +252,11 @@ def test_preview_and_local_exception(f):
 
 
 def test_diagnosis_only(f):
-    for intent, scope in [("uncertain", "project"), ("standing", "shared")]:
-        f.app.configure(scope, CONNECTION)
-        rid = f.proposal(intent)
-        r = f.app.get(rid)
-        assert r["status"] == "needs_context" and "replacement" not in r["proposal"]
-        with pytest.raises(Problem):
-            f.app.decide(rid, "accept")
-    f.app.configure("project", CONNECTION)
+    rid = f.proposal("uncertain")
+    r = f.app.get(rid)
+    assert r["status"] == "needs_context" and "replacement" not in r["proposal"]
+    with pytest.raises(Problem):
+        f.app.decide(rid, "accept")
     f.path.write_text(f.path.read_text().replace(OLD, NEW))
     rid = f.proposal()
     assert f.app.get(rid)["status"] == "no_change"
@@ -335,7 +332,7 @@ def test_revocation_reject_and_delete(f):
 
 
 @pytest.mark.parametrize(
-    "kind", ["evidence", "deleted", "scope", "file", "mode", "moved", "untracked"]
+    "kind", ["evidence", "deleted", "registration", "file", "mode", "moved", "untracked"]
 )
 def test_revalidate(f, kind):
     rid = f.accept()
@@ -344,8 +341,8 @@ def test_revalidate(f, kind):
         f.file.write_bytes(f.file.read_bytes().replace(b"Keep Trivy", b"Drop Trivy"))
     elif kind == "deleted":
         f.file.unlink()
-    elif kind == "scope":
-        f.app.configure("shared", CONNECTION)
+    elif kind == "registration":
+        f.app.unregister_library(f.app.deployments()["libraries"][0]["id"])
     elif kind == "file":
         f.path.write_text(f.path.read_text() + "External edits\n")
     elif kind == "mode":
@@ -414,7 +411,9 @@ def test_bad_endpoint(url):
         model.validate({**CONNECTION, "endpoint": url})
 
 
-@pytest.mark.parametrize("mode", ["success", "redirect", "timeout", "malformed"])
+@pytest.mark.parametrize(
+    "mode", ["success", "redirect", "timeout", "malformed", "quota", "limited"]
+)
 def test_http(f, mode, monkeypatch):
     requests = []
     ready = threading.Event()
@@ -425,6 +424,14 @@ def test_http(f, mode, monkeypatch):
             requests.append((self.path, body, self.headers.get("Authorization")))
             if mode == "timeout":
                 ready.wait(2)
+                return
+            if mode in ("quota", "limited"):
+                self.send_response(429)
+                self.end_headers()
+                code = "insufficient_quota" if mode == "quota" else "rate_limit_exceeded"
+                self.wfile.write(
+                    json.dumps({"error": {"code": code, "message": "private-example"}}).encode()
+                )
                 return
             self.send_response(307 if mode == "redirect" else 200)
             if mode == "redirect":
@@ -444,7 +451,6 @@ def test_http(f, mode, monkeypatch):
             monkeypatch.setattr(model, "TIMEOUT", 0.15 if mode == "timeout" else 3)
             monkeypatch.setenv("OBO_TEST_KEY", "private-example")
             f.app.configure(
-                "project",
                 {
                     **CONNECTION,
                     "secret": "OBO_TEST_KEY",
@@ -456,8 +462,10 @@ def test_http(f, mode, monkeypatch):
             if mode == "success":
                 assert f.app.analyse(preview["token"])
             else:
-                with pytest.raises(Problem):
+                messages = {"quota": "quota", "limited": "rate limit", "timeout": "timed out"}
+                with pytest.raises(Problem, match=messages.get(mode)) as exc:
                     f.app.analyse(preview["token"])
+                assert "private-example" not in str(exc.value)
                 assert not f.app.reviews()
             assert requests == [("/v1/chat/completions", preview["data"], "Bearer private-example")]
             assert "private-example" not in json.dumps(preview)
@@ -519,8 +527,7 @@ def test_project_switch_isolates_reviews_and_search(f, tmp_path):
     other.mkdir()
     f.app.choose("project", other)
     f.app.choose("source", f.source)
-    f.app.choose("skills", f.skills)
-    f.app.configure("shared", CONNECTION)
+    f.app.configure(CONNECTION)
     assert not matches(f) and not f.app.reviews()
     with pytest.raises(Problem):
         f.app.change(rid)

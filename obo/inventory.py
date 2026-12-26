@@ -1,4 +1,4 @@
-"""Local Codex inventory. Only the explicitly selected Git folder supplies review targets."""
+"""Local Codex inventory. Only registered skills can enter review."""
 
 import copy
 import hashlib
@@ -49,7 +49,6 @@ class Documents:
         self.docs: dict[str, dict[str, Any]] = {}
         self.repos: dict[Path, dict[str, str]] = {}
         self.warnings: list[str] = []
-        self.primary: Path | None = None
 
     def provenance(self, folder):
         for root in (folder, *folder.parents):
@@ -66,7 +65,7 @@ class Documents:
                 return result
         return {}
 
-    def add(self, path, scope, tracked="", alias=None):
+    def add(self, path, scope, source=None, alias=None):
         # Keep same-name files distinct. Collapse only identical resolved locations.
         absolute = str(path)
         if absolute in self.docs:
@@ -89,15 +88,15 @@ class Documents:
             else:
                 body, name, description = text, path.name, "Directory instructions"
             doc = {
-                "id": digest([str(self.primary), tracked]) if tracked else digest(absolute),
+                "id": source.key if source else digest(absolute),
                 "name": name,
                 "kind": "Skill" if skill else "Instructions",
                 "absolute": absolute,
                 "scopes": [scope],
                 "sha256": digest(text.encode()),
                 "aliases": [str(alias)] if alias and str(alias) != absolute else [],
-                "path": tracked or absolute,
-                "tracked": bool(tracked),
+                "path": source.path if source else absolute,
+                "registered": bool(source),
                 **self.provenance(path.parent),
             }
             commit = doc.get("commit")
@@ -118,46 +117,31 @@ class Documents:
 
 
 class Scan(Documents):
-    def __init__(self, config, state, tokens=None, *, deployments=False, registered=()):
+    def __init__(self, config, tokens=None, *, deployments=False, registered=None):
         self.config = config
         super().__init__(tokens, deployments)
-        self.registered = registered
-        self.primary = Path(config["skills"]) if config.get("skills") else None
+        self.registered = registered or {}
         self.approved = [
             Path(config["project"]),
             *map(Path, config["worktrees"]),
-            *map(Path, config.get("extra", [])),
         ]
-        if self.primary:
-            self.approved.append(self.primary)
-            try:
-                for rel in skills.tracked(self.primary):
-                    scope = "Review folder" if deployments else config["scope"].title()
-                    self.add(self.primary / rel, scope, rel)
-            except ERRORS:
-                self.warnings.append(str(self.primary))
-        if config.get("personal"):
-            roots = folders.detected_roots(state)
-            for key, value in config.get("roots", {}).items():
-                path = Path(value)
-                if folders.existing(path, state) == path:
-                    roots[key] = path
-                else:
-                    roots.pop(key, None)
-                    self.warnings.append(value)
-            if "global" in roots and not deployments:
-                self.instructions(roots["global"], "Global")
-            for key in ("user", "legacy"):
-                if key in roots:
-                    self.folder(roots[key], "User", trusted=True)
-            if "system" in roots:
-                self.folder(roots["system"], "System")
-            if "admin" in roots:
-                self.folder(roots["admin"], "Admin")
-            if "plugins" in roots:
-                self.folder(roots["plugins"], "Plugin cache", depth=7)
-        for folder in config.get("extra", []):
-            self.folder(Path(folder), "Additional", depth=5)
+        if not deployments:
+            for path, source in self.registered.items():
+                self.add(Path(path), "Registered", source)
+
+    def inspect_external(self, state):
+        roots = folders.detected_roots(state)
+        if "global" in roots:
+            self.instructions(roots["global"], "Global")
+        for key in ("user", "legacy"):
+            if key in roots:
+                self.folder(roots[key], "User", trusted=True)
+        if "system" in roots:
+            self.folder(roots["system"], "System")
+        if "admin" in roots:
+            self.folder(roots["admin"], "Admin")
+        if "plugins" in roots:
+            self.folder(roots["plugins"], "Plugin cache", depth=7)
 
     def instructions(self, folder, scope):
         for name in ("AGENTS.override.md", "AGENTS.md"):
@@ -235,7 +219,7 @@ def observe(db, config, stamp, state):
     if not pending:
         return
     _, registered = libraries.index(db, state)
-    common = Scan(config, state, registered=registered)
+    common = Scan(config, registered=registered)
     versions = {}
     for path, session, cwd in pending:
         if cwd not in versions:
@@ -278,8 +262,11 @@ def stable_aliases(prior, path, aliases):
 def verified_aliases(db, config, turn, cwd, path):
     _, snapshot = previous(db, config, turn, cwd)
     aliases = set()
-    # Only resolve local aliases discovered during the trusted scan.
+    # Old snapshots may also contain personal links outside today's project scope.
+    roots = [config["project"], *config["worktrees"]]
     for alias in snapshot["docs"].get(path, {}).get("aliases", []):
+        if not any(Path(alias).is_relative_to(root) for root in roots):
+            continue
         try:
             if str(Path(alias).resolve(strict=True)) == path:
                 aliases.add(alias)
@@ -306,9 +293,9 @@ def usage(db, config, turns, path):
 
 
 def annotate_examples(db, config, state, examples):
-    """Match only current, in-scope skill files for each recorded working directory."""
+    """Identify current sources and preserve unmatched transcript labels for registration."""
     _, registered = libraries.index(db, state)
-    common = Scan(config, state, registered=registered)
+    common = Scan(config, registered=registered)
     directories = {}
     for example in examples:
         trace = signals.trace(db, example["reply"])
@@ -319,6 +306,26 @@ def annotate_examples(db, config, state, examples):
             except ERRORS:
                 directories[cwd] = {}
         example["skills"] = task_skills(db, config, example, trace, directories[cwd])
+
+    # Only return trusted registrations. Transcript paths are labels, never read targets.
+    observed = {s["id"] for item in examples for s in item["skills"] if s["registered"]}
+    return {source.key: source for source in registered.values() if source.key in observed}
+
+
+def transcript_item(path):
+    """A label only. Neither discovery nor registration opens the path from the log."""
+    skill = path.endswith("/SKILL.md")
+    return {
+        "absolute": path,
+        "id": digest(path),
+        "name": (Path(path).parent.name or "SKILL.md") if skill else Path(path).name,
+        "kind": "Skill" if skill else "Instructions",
+        "path": path,
+        "scopes": ["Transcript"],
+        "registered": False,
+        "aliases": [],
+        "missing": True,
+    }
 
 
 def task_skills(db, config, example, trace, sources):
@@ -336,15 +343,17 @@ def task_skills(db, config, example, trace, sources):
             continue
         location = event["path"]
         source = paths.get(location) or links.get(location)
-        if source:
-            seen[source["id"]] = {
-                "id": source["id"],
-                "name": source["name"],
-                "tracked": source["tracked"],
-                "event": event["event"],
-                "line": event["line"],
-                **({"via_alias": True} if location not in paths else {}),
-            }
+        if source is None:
+            if not location.endswith("/SKILL.md"):
+                continue
+            source = transcript_item(location)
+        item = {key: source[key] for key in ("id", "name", "registered")}
+        item.update(event=event["event"], line=event["line"])
+        if location != source["absolute"]:
+            item["via_alias"] = True
+        if not source["registered"]:
+            item["absolute"] = source["absolute"]
+        seen[item["id"]] = item
     return list(seen.values())
 
 
@@ -393,13 +402,18 @@ def related_turns(db, config, source, cancelled):
     return matches
 
 
-def catalog(db, config, evidence, turn, state):
+def catalog(db, config, evidence, turn, state, *, external=False):
     tokens = skills.terms(" ".join(t["text"] for t in evidence))
     trace = signals.trace(db, turn) if turn else None
     cwd = trace["cwd"] if trace else config["project"]
     _, registered = libraries.index(db, state)
-    scan = Scan(config, state, tokens, registered=registered).include(cwd)
+    scan = Scan(config, tokens, registered=registered).include(cwd)
     docs = scan.docs
+    if external and turn:
+        local = set(docs)
+        scan.inspect_external(state)
+        for path in docs.keys() - local:
+            docs[path]["external"] = True
     context = None
     annotations = {}
     prior = {}
@@ -417,6 +431,7 @@ def catalog(db, config, evidence, turn, state):
         context = {
             **trace,
             "observed": observed,
+            "external": external,
             "ref": turn["ref"],
             "session": turn["session"],
             "line": turn["line"],
@@ -426,8 +441,8 @@ def catalog(db, config, evidence, turn, state):
             "partial": bool(snapshot["warnings"]),
         }
         for path, doc in prior.items():
-            if path not in docs:
-                docs[path] = {**doc, "tracked": False, "missing": True}
+            if path not in docs and set(doc["scopes"]) & {"Project", "Directory", "Registered"}:
+                docs[path] = {**doc, "id": digest(path), "registered": False, "missing": True}
         # Match an alias only when the first and current scans agree. A renamed
         # checkout must never inherit an unrelated file's transcript evidence.
         aliases = {
@@ -440,19 +455,7 @@ def catalog(db, config, evidence, turn, state):
             path = event["path"]
             key = path if path in docs else aliases.get(path, path)
             if key not in docs:
-                docs[key] = {
-                    "absolute": path,
-                    "id": digest(path),
-                    "name": Path(path).parent.name
-                    if path.endswith("/SKILL.md")
-                    else Path(path).name,
-                    "kind": "Skill" if path.endswith("/SKILL.md") else "Instructions",
-                    "path": path,
-                    "scopes": ["Transcript"],
-                    "tracked": False,
-                    "aliases": [],
-                    "missing": True,
-                }
+                docs[key] = transcript_item(path)
             docs[key].setdefault("events", []).append(event)
     names = Counter(doc["name"] for doc in docs.values() if doc["kind"] == "Skill")
     for path, doc in docs.items():
@@ -464,9 +467,9 @@ def catalog(db, config, evidence, turn, state):
         doc["assessment"] = annotations.get(doc["id"], "Unknown")
         if path in prior:
             doc["previous"] = prior[path]
-        elif observed and not doc.get("missing"):
+        elif observed and not doc.get("missing") and not doc.get("external"):
             doc["new"] = True
     ranked = sorted(
-        docs.values(), key=lambda x: (-x["score"], not x["tracked"], x["name"], x["absolute"])
+        docs.values(), key=lambda x: (-x["score"], not x["registered"], x["name"], x["absolute"])
     )
     return {"skills": ranked, "warnings": scan.warnings, "context": context}

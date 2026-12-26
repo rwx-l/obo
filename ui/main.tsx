@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
+  MoreHorizontal,
   ScanSearch,
   CircleCheck,
   FolderGit2,
@@ -39,15 +40,27 @@ const blank: SearchState = {
   turns: [],
   focus: "",
 };
-const tabs = [
-  ["Discoveries", ScanSearch],
+const tools = [
   ["Conversations", MessagesSquare],
   ["Skills", BookOpen],
   ["Improvements", GitPullRequest],
   ["Deployments", Table2],
 ] as const;
 function App() {
-  const [tab, select] = useState<(typeof tabs)[number][0]>("Discoveries");
+  const [tab, select] = useState<"Discoveries" | (typeof tools)[number][0]>(
+    "Discoveries",
+  );
+  const [more, expand] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!more) return;
+    function outside(event: PointerEvent) {
+      if (!menu.current?.contains(event.target as Node)) expand(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [more]);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
   const [settings, configure] = useState<Draft>();
   const [report, showReport] = useState(false);
@@ -117,7 +130,7 @@ function App() {
     wait("Refreshing history…");
     try {
       update(await call("refresh"));
-      await find(state.filters);
+      if (tab === "Conversations") await find(state.filters);
       if (tab === "Skills") await browse(refs, skillList.context?.ref);
       if (tab === "Improvements") await improvements();
     } finally {
@@ -132,16 +145,13 @@ function App() {
       project &&
       project === data.config.project &&
       info.config.source === data.config.source &&
-      info.config.skills === data.config.skills &&
-      info.config.scope === data.config.scope &&
       JSON.stringify(info.config.worktrees) ===
         JSON.stringify(data.config.worktrees)
     ) {
       if (tab === "Improvements") await improvements();
-      else if (tab === "Conversations" || tab === "Discoveries")
-        await find(state.filters);
+      else if (tab === "Conversations") await find(state.filters);
       else if (tab === "Deployments") deployments(origin);
-      else await browse(refs, skillList.context?.ref);
+      else if (tab === "Skills") await browse(refs, skillList.context?.ref);
       return;
     }
     choose([]);
@@ -152,10 +162,13 @@ function App() {
     if (tab === "Deployments") deployments(origin);
     else select("Discoveries");
     warn("");
-    await find(defaults);
+  }
+  async function conversations() {
+    if (!state.focus) await find(state.filters);
+    select("Conversations");
   }
   async function open(ref: string) {
-    select("Conversations");
+    await conversations();
     const turns = await call("context", ref);
     set((s) => ({ ...s, turns, focus: ref }));
   }
@@ -164,9 +177,10 @@ function App() {
     focus = ids.at(-1) || state.focus,
     targetId = skill?.id,
     expected?: string,
+    external = false,
   ) {
-    const data = await call("catalog", ids, focus);
-    const source = data.skills.find((s) => s.tracked && s.id === targetId);
+    const data = await call("catalog", ids, focus, external);
+    const source = data.skills.find((s) => s.registered && s.id === targetId);
     const target = source ? await call("skill", source.id, ids) : undefined;
     if (
       (expected && expected !== target?.sha256) ||
@@ -214,25 +228,18 @@ function App() {
           <Layers3 />
           Obo
         </div>
-        {tabs.map(([name, Icon], i) => (
-          <button
-            disabled={!project}
-            key={i}
-            className={name === tab ? "current" : ""}
-            onClick={() =>
-              [
-                () => select("Discoveries"),
-                () => select("Conversations"),
-                () => browse(),
-                improvements,
-                () => deployments(),
-              ][i]()
-            }
-          >
-            <Icon />
-            {name}
-          </button>
-        ))}
+        <button
+          disabled={!project}
+          className={tab === "Discoveries" ? "current" : ""}
+          onClick={() => select("Discoveries")}
+        >
+          <ScanSearch /> Discoveries
+        </button>
+        {tab !== "Discoveries" && (
+          <span className="toolName">
+            / {tab === "Improvements" ? "Improvement history" : tab}
+          </span>
+        )}
         <div className="spacer" />
         {project && (
           <>
@@ -272,17 +279,57 @@ function App() {
         <button title="Settings" aria-label="Settings" onClick={options}>
           <Settings2 />
         </button>
+        <div
+          className="more"
+          ref={menu}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) expand(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              expand(false);
+              trigger.current?.focus();
+            }
+          }}
+        >
+          <button
+            ref={trigger}
+            disabled={!project}
+            aria-expanded={more}
+            onClick={() => expand(!more)}
+          >
+            <MoreHorizontal /> More
+          </button>
+          {more && (
+            <div className="tools">
+              {tools.map(([name, Icon]) => (
+                <button
+                  key={name}
+                  aria-current={tab === name ? "page" : undefined}
+                  onClick={() => {
+                    expand(false);
+                    if (name === "Conversations") return conversations();
+                    if (name === "Skills") return browse();
+                    if (name === "Improvements") return improvements();
+                    deployments();
+                  }}
+                >
+                  <Icon />
+                  {name === "Improvements" ? "Improvement history" : name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </nav>
       {tab === "Discoveries" && project && stats && (
         <Discoveries
-          key={JSON.stringify([project, info.config.source])}
+          key={JSON.stringify([project, info.config.source, revision])}
           info={info}
           open={open}
-          conversations={() => select("Conversations")}
-          review={async (ids, id) => {
-            await browse(ids, ids.at(-1), id || "");
-            choose(ids);
-          }}
+          settings={options}
+          conversations={conversations}
+          selected={refs}
         />
       )}
       <Conversations
@@ -305,11 +352,15 @@ function App() {
           setSkill={setSkill}
           key={revision}
           focusTurn={(id) => browse(refs, id)}
+          inspectExternal={(ref, include) =>
+            browse(refs, ref, "", undefined, include)
+          }
+          registered={(id) => browse(refs, skillList.context?.ref ?? "", id)}
           remove={toggle}
           skip={() => {
             choose([]);
             setSkill(undefined);
-            select("Conversations");
+            void conversations();
           }}
           turns={turns}
           related={async (source) => {
@@ -346,8 +397,8 @@ function App() {
           locate={locate}
           reload={deployments}
           browse={(id, sha) => browse(refs, "", id, sha)}
-          related={async (name, id, sha, tracked) => {
-            const next = tracked ? await call("skill", id) : undefined;
+          related={async (name, id, sha, registered) => {
+            const next = registered ? await call("skill", id) : undefined;
             if (next && next.sha256 !== sha)
               throw Error("The skill changed. Refresh before reviewing it.");
             await find({ ...defaults, related: { name, id } });
@@ -386,6 +437,8 @@ function App() {
           draft={settings}
           libraryAdded={() => {
             if (tab === "Deployments") deployments(origin);
+            if (tab === "Skills") void browse(refs, skillList.context?.ref);
+            if (tab === "Discoveries") bump((n) => n + 1);
           }}
           close={() => configure(undefined)}
           activate={activate}
@@ -394,7 +447,8 @@ function App() {
             display(undefined);
             setSkill(undefined);
             configure(undefined);
-            select("Conversations");
+            select("Discoveries");
+            bump((n) => n + 1);
           }}
         />
       )}

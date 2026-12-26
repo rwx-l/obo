@@ -8,18 +8,14 @@ export type CodexStatus = { ready: boolean; message: string };
 export type Config = {
   project: string;
   worktrees: string[];
-  skills: string;
   source: string;
-  scope: string;
-  personal?: boolean;
-  roots?: Record<string, string>;
-  extra?: string[];
+  previous_folder?: string;
   connection: Partial<Connection>;
 };
 export type Draft = Partial<Config> & {
-  defaults: Partial<Pick<Config, "skills" | "source" | "scope">>;
+  defaults: Partial<Pick<Config, "source">>;
   history_hint: string;
-  detected: Record<string, string>;
+  repository_parent: string;
   missing: string[];
 };
 export type Info = {
@@ -45,6 +41,7 @@ export type Filters = {
   related?: { id: string; name: string; focus?: string };
 };
 export type Turn = {
+  excerpt?: string;
   signal?: UsageEvent;
   ref: string;
   text: string;
@@ -87,6 +84,7 @@ export type SessionContext = {
   cwd: string;
   observed: string;
   partial: boolean;
+  external: boolean;
   guidance: { line: number; hash: string }[];
 };
 export type Catalog = {
@@ -95,8 +93,9 @@ export type Catalog = {
   context?: SessionContext | null;
 };
 export type Summary = Version & {
-  tracked: boolean;
+  registered: boolean;
   missing?: boolean;
+  external?: boolean;
   kind: string;
   absolute: string;
   duplicate: boolean;
@@ -113,7 +112,9 @@ export type Summary = Version & {
 };
 type UsageEvent = { event: string; line: number; via_alias?: boolean };
 export type Usage = "Unknown" | UsageEvent[];
+type ReviewTarget = { skills: string; scope: string };
 export type Skill = {
+  target: ReviewTarget;
   usage?: Record<string, Usage>;
   sha256: string;
   id: string;
@@ -146,7 +147,7 @@ type Proposal = {
   replacement?: string;
 };
 export type Review = Entry & {
-  target: Config;
+  target: ReviewTarget;
   before: string;
   path: string;
   diff?: string;
@@ -168,6 +169,9 @@ export type Details = {
   current?: Skill;
 };
 export type Preview = {
+  assessment?: boolean;
+  additional?: string[];
+  selection?: ScanBatch;
   endpoint: string;
   token: string;
   allowed: boolean;
@@ -183,9 +187,9 @@ export type Placement = {
   aliases: string[];
   installed: boolean;
   conflict: boolean;
-  review: string;
 };
 export type Deployment = {
+  review: string | null;
   library: string | null;
   key: string;
   name: string;
@@ -206,17 +210,24 @@ export type ProjectLink = {
   destination: string;
   sha256?: string;
 };
-export type Library = {
+export type SourceIdentity = {
+  label: string;
+  provider: "github" | "gitlab" | "git" | "directory";
+  via?: string | null;
+  url?: string;
+};
+export type LibrarySource = SourceIdentity & {
+  kind: "directory" | "git";
   id: string;
   root: string;
   folder: string;
-  count: number;
   unavailable?: boolean;
   partial?: boolean;
   head?: string;
   branch?: string;
   upstream?: string;
 };
+export type Library = LibrarySource & { count: number };
 export type Update = {
   head: string;
   target: string;
@@ -233,10 +244,32 @@ export type Update = {
 export type Matrix = {
   libraries: Library[];
   links: ProjectLink[];
-  projects: { path: string; personal: boolean; warnings: string[] }[];
+  projects: { path: string; warnings: string[] }[];
   rows: Deployment[];
 };
+export type ScanRun = {
+  started: string;
+  provider: string;
+  size: number;
+  completed: number;
+  state: "complete" | "failed" | "interrupted" | "running" | "stopped";
+  duration: number | null;
+  patterns: number | null;
+  error: string | null;
+};
+export type ScanBatch = {
+  refs: string[];
+  runs: ScanRun[];
+  candidates: number;
+  scanned: number;
+  pending: number;
+  size: number;
+  items: Pick<Turn, "ref" | "text" | "session" | "stamp">[];
+};
 export type Pattern = {
+  bucket: "inbox" | "verify" | "resolved" | "dismissed";
+  reason: string;
+  version: string;
   id: string;
   title: string;
   count: number;
@@ -252,7 +285,57 @@ type Diagnosis = {
   next_step: string;
   citations: string[];
 };
+export type DiscoveryAssessment = {
+  classification: string;
+  status: string;
+  observation: string;
+  recommendation: string;
+  reasoning: string;
+  exceptions: string;
+  next_step: string;
+  model: string;
+  version: string;
+  created: string;
+  citations: string[];
+  matched: boolean;
+};
+type Registration = { name: string; available: boolean };
+export type Discussion = {
+  sources: Registration[];
+  token: string;
+  prompt: string;
+  messages: {
+    question: string;
+    reply: string;
+    created: string;
+    model: string;
+  }[];
+  context: {
+    current_obo: { registration: string };
+    assessment?: {
+      recommendation: string;
+      reasoning: string;
+      exceptions: string;
+      next_step: string;
+    };
+    diagnosis?: { finding: string; explanation: string; next_step: string };
+    examples: {
+      id: string;
+      request: string;
+      reply: string;
+      feedback: string;
+    }[];
+    previous: { question: string; reply: string }[];
+  };
+};
 export type Discovery = {
+  instructions: Record<
+    string,
+    { line?: number; passage?: string; context?: string; description: string }
+  >;
+  sources: Registration[];
+  registration: string;
+  assessment: DiscoveryAssessment | null;
   id: string;
   version: string;
   diagnosis: Diagnosis | null;
@@ -260,18 +343,46 @@ export type Discovery = {
     request: Turn;
     reply: Turn;
     correction: Turn;
-    skills: (UsageEvent & { id: string; name: string; tracked: boolean })[];
+    skills: (UsageEvent & {
+      id: string;
+      name: string;
+      registered: boolean;
+      absolute?: string;
+    })[];
   }[];
+};
+export type ClonePreview = SourceIdentity & {
+  token: string;
+  destination: string;
 };
 type Results = {
   discoveries: Pattern[];
+  scan_batch: ScanBatch;
+  preview_scan: Preview;
+  analyse_scan: void;
+  scan_progress: {
+    phase: "checking" | "waiting" | "saving";
+    completed: number;
+  } | null;
+  stop_scan: Results["scan_progress"];
   discovery: Discovery;
+  discovery_citation: Omit<Discovery["examples"][number], "skills">;
+  discussion: Discussion;
+  preview_discussion: Record<string, unknown>;
+  send_discussion: Discussion;
+  clear_discussion: Discussion;
   dismiss_discovery: void;
+  resolve_discovery: void;
   preview_discovery: Preview;
-  analyse_discovery: Diagnosis;
+  analyse_discovery: Diagnosis | DiscoveryAssessment;
   deployments: Matrix;
-  library_folders: string[];
-  register_library: string | null;
+  library_sources: LibrarySource[];
+  open_library: void;
+  register_directories: string[] | null;
+  preview_clone: ClonePreview;
+  preview_clone_at: ClonePreview | null;
+  cancel_clone: void;
+  apply_clone: string;
   unregister_library: void;
   check_update: Update;
   cancel_update: void;
@@ -293,7 +404,7 @@ type Results = {
   catalog: Catalog;
   read_source: { text: string; sha256: string };
   assess: void;
-  remove_folder: Draft;
+  register_observed: string | null;
   restore_folder: Draft;
   skill: Skill;
   preview: Preview | { saved: string };

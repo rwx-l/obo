@@ -152,11 +152,15 @@ class History:
         try:
             upgrade = (
                 db.execute(
-                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('instruction_events','corrections')"
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='instruction_events'"
                 ).fetchone()[0]
-                != 2
+                != 1
             )
             db.executescript(SCHEMA + discovery.INDEX)
+            if "completed" not in {r[1] for r in db.execute("PRAGMA table_info(discovery_runs)")}:
+                db.execute("ALTER TABLE discovery_runs ADD COLUMN completed INTEGER DEFAULT 0")
+                db.execute("UPDATE discovery_runs SET completed=size WHERE state='complete'")
+                db.commit()
         except sqlite3.OperationalError as exc:
             raise Problem("SQLite with FTS5 contentless-delete is required.") from exc
         self.db = db
@@ -203,8 +207,6 @@ class History:
             ),
         )
         self.db.execute("INSERT INTO words(rowid,body) VALUES(?,?)", (item.lastrowid, text))
-        if role == "user":
-            discovery.record(self.db, state["path"], item.lastrowid, text)
 
     def ingest(self, path, stream, roots):
         info = os.fstat(stream.fileno())
