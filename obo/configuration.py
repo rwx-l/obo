@@ -582,6 +582,13 @@ class Configuration:
                         if name in guidance.KEEP_NEWLINE:
                             definitions[ref].sections.append((ref, "\n"))
             prompts.link_workflows(definitions, sorted(roots))
+            # Registration is evidence in the JSON context, never a system instruction.
+            registration = (folder / composition.REGISTRATION, "")
+            if registration in definitions:
+                for name in composition.DISCOVERY:
+                    job = (folder / name, "")
+                    if job in definitions and job not in definitions[registration].workflows:
+                        definitions[registration].workflows.append(job)
         return definitions
 
     def compare_skills(self, app, registered):
@@ -730,7 +737,7 @@ class Configuration:
         token = secrets.token_hex(16)
         patch = skills.diff(before, after, Path(item["absolute"]).name)
         report = None
-        if not undo:
+        if not undo or workflow.document(app.config, Path(item["absolute"])) in guidance.LABELS:
             report = checked_edit(
                 app, Path(item["absolute"]), item["classification"], before, after, item["lines"]
             ).report
@@ -739,7 +746,7 @@ class Configuration:
 
     def draft_check(self, app, token):
         plan = self.plan
-        if not plan or plan[0] != token or plan[4]:
+        if not plan or plan[0] != token or not plan[5]:
             raise Problem("Preview the changes again before checking.")
         _, key, mode, after, _, report = plan
         before, current_mode = self.current(app, key)
@@ -762,7 +769,7 @@ class Configuration:
         require(mode == current_mode, "File permissions changed. Refresh Agent Configuration.")
         item = self.items[key]
         path = Path(item["absolute"])
-        if not undo:
+        if report is not None:
             check = checked_edit(app, path, item["classification"], before, after, item["lines"])
             require(check.report == report, "Workflow context changed. Preview the diff again.")
             check.confirm(acknowledgment)

@@ -236,6 +236,15 @@ export type WorkflowReport = RouteEvidence & {
   limited: boolean;
   warnings: string[];
   errors: string[];
+  evaluations: {
+    name: string;
+    cases: {
+      label: string;
+      before: string | null;
+      after: string;
+      errors: string[];
+    }[];
+  }[];
   neighbors: number;
   subscription: boolean;
   enabled: boolean;

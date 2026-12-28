@@ -189,6 +189,39 @@ export function useWorkflow(
             : "Checked for repeated wording within this file only."}{" "}
         Local checks can miss paraphrases and conflicts in meaning.
       </small>
+      {!!report.evaluations.length && (
+        <details className="promptAssembly" open>
+          <summary>
+            <ChevronRight /> {report.evaluations.length} affected workflows ·{" "}
+            {report.evaluations.reduce((n, r) => n + r.cases.length, 0)} request
+            variants
+          </summary>
+          <small>
+            Local checks cover assembly, required fields, context separation and
+            request size. Model behavior is untested.
+          </small>
+          {report.evaluations.map((r) => (
+            <div key={r.name}>
+              <strong>{r.name}</strong>
+              {r.cases.map((c) => (
+                <small key={c.label}>
+                  {c.label} ·{" "}
+                  {c.errors.length
+                    ? "Failed"
+                    : c.before === c.after
+                      ? "Unchanged"
+                      : "Checked"}{" "}
+                  ·{" "}
+                  <code title={c.before ?? ""}>
+                    {c.before?.slice(0, 8) ?? "No baseline"}
+                  </code>{" "}
+                  → <code title={c.after}>{c.after.slice(0, 8)}</code>
+                </small>
+              ))}
+            </div>
+          ))}
+        </details>
+      )}
       {report.errors.map((message, i) => (
         <p role="alert" className="notice" key={i}>
           <strong>Cannot save · </strong>

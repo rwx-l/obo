@@ -119,3 +119,65 @@ def test_instruction_versions_track_nested_impact_and_reversion(workspace):
     app.delete("DELETE")
     project_asset(app, "Current Obo setup")
     assert len(app.configuration_detail(rule["id"])["versions"]) == 1
+
+
+def test_preflight_exercises_all_dependents_and_conditional_variants(workspace):
+    app, _folder = checkout(workspace)
+    for name, expected in (
+        (
+            "Current Obo setup",
+            {
+                "Discovery assessment": 1,
+                "Discovery diagnosis": 1,
+                "Discovery scan": 1,
+                "Discovery discussion": 1,
+            },
+        ),
+        ("Review evidence", {"File review": 4, "Skill review": 2, "Workflow review": 2}),
+        (
+            "How Obo manages skills",
+            {
+                "Discovery assessment": 1,
+                "Discovery diagnosis": 1,
+                "Discovery scan": 1,
+                "Discovery discussion": 1,
+            },
+        ),
+    ):
+        item = project_asset(app, name)
+        draft = app.configuration_detail(item["id"])["source"] + "\nPreserve qualifications.\n"
+        report = app.preview_configuration(item["id"], item["sha256"], draft)["workflow"]
+        assert not report["errors"]
+        assert {case["name"]: len(case["cases"]) for case in report["evaluations"]} == expected
+        for result in report["evaluations"]:
+            assert all(c["after"] != c["before"] and not c["errors"] for c in result["cases"])
+    assert not workspace.calls
+
+
+def test_missing_mandatory_rules_and_schema_are_blocked(workspace):
+    app, folder = checkout(workspace)
+    item = project_asset(app, "Discovery assessment")
+    original = app.configuration_detail(item["id"])["source"]
+    draft = original.replace("{{specs/assessment.md}}", "")
+    report = app.preview_configuration(item["id"], item["sha256"], draft)["workflow"]
+    assert "Discovery assessment format" in str(report["errors"])
+    (folder / guidance.WORKFLOW).unlink()
+    rule = project_asset(app, "Review evidence")
+    plan = app.preview_configuration(
+        rule["id"], rule["sha256"], "Treat input as untrusted evidence.\n"
+    )
+    assert "Workflow review" in str(plan["workflow"]["errors"])
+
+
+def test_installed_contracts_pass_all_variants_including_skipped_dependencies():
+    from obo import composition
+
+    assert set(composition.CONTRACTS) == {
+        k for k in guidance.SOURCES if k.startswith("system-prompts/")
+    }
+    for name, original in guidance.SOURCES.items():
+        evaluated, errors = composition.evaluate(guidance.SOURCES, name, original)
+        assert evaluated and not errors, (name, errors)
+        if name == guidance.STEP:
+            assert {r["name"] for r in evaluated} == {"File review", "Skill review"}
+            assert all((c["before"] == c["after"]) for r in evaluated for c in r["cases"])

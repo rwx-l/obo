@@ -1881,6 +1881,11 @@ class App:
         )
         if undo:
             original, desired = r["after"], r["before"]
+            if r["target"]["scope"] == "file":
+                path = Path(r["target"]["folder"]) / r["path"]
+                if workflow.document(self.config, path) in guidance.LABELS:
+                    reverse = workflow.check(self, path, original, desired)
+                    require(not reverse.report["errors"], "Fix prompt assembly errors before undo.")
             current = self.reviewed_target(r)
             require(
                 current["path"] == r["path"]

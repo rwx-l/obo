@@ -203,12 +203,12 @@ def check(app, path, before, after, bounds=None, view=None):
     sources, limited = nearby(app, path, name)
     warnings = []
     errors = []
+    evaluations = []
     if name in guidance.LABELS:
         # Keep the checkout's exact names, including files with identical text.
         candidate = {**sources, name: after}
         try:
-            guidance.render(candidate)
-            errors = composition.validate(candidate)
+            evaluations, errors = composition.evaluate(candidate, name, before)
         except Problem as exc:
             errors = [str(exc)]
             warnings.append(f"{exc} Check template references before using this change.")
@@ -246,6 +246,7 @@ def check(app, path, before, after, bounds=None, view=None):
         "partialRoutes": bool(view and view.limited),
         "warnings": warnings,
         "errors": errors,
+        "evaluations": evaluations,
         "neighbors": len(sources),
         "limited": limited,
         "subscription": app.config.get("connection", {}).get("provider") == "codex",
