@@ -2,7 +2,9 @@
 
 Obo sends a system prompt and the selected JSON context. When the user
 includes a saved next step, prepend the saved-step instructions to the
-skill or file review. Discovery scans need more output space because a
+skill or file review. Include route guidance only when the file or workflow review
+contains possible routes. Section order follows the template. Only trusted request
+fields select optional sections, and their contents stay in the JSON. Discovery scans need more output space because a
 single request can return several assessments.
 
 ```toml

@@ -181,3 +181,20 @@ def test_installed_contracts_pass_all_variants_including_skipped_dependencies():
         if name == guidance.STEP:
             assert {r["name"] for r in evaluated} == {"File review", "Skill review"}
             assert all((c["before"] == c["after"]) for r in evaluated for c in r["cases"])
+
+
+def test_discovery_scope_and_benchmark_disambiguate_which_layer_to_change():
+    from obo import benchmark, composition
+
+    for job in composition.DISCOVERY:
+        text = guidance.text(job)
+        assert "rule itself is wrong" in text
+        assert "missing or misordered" in text
+        assert "wrong guidance at request time" in text
+    for term, kind in (
+        ("shared rule", "Instruction"),
+        ("section order", "System prompt"),
+        ("runtime", "Harness"),
+    ):
+        examples = [e for e in benchmark.reference() if term in e["follow_up"].lower()]
+        assert len(examples) == 2 and all(e["expected"] == kind + " improvement" for e in examples)
