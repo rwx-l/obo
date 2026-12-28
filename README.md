@@ -96,6 +96,33 @@ recall by 20 percentage points. Before adopting a filter, compare both
 strategies on a larger set of independently labelled project examples,
 including missed findings, request counts and elapsed time.
 
+### Test optional instructions offline
+
+Open **Metrics → Benchmarks → Instruction selection experiment**. Choose
+one workflow and one optional section. Use cases where Obo normally includes
+that section. Score the same case with and without it, keeping the provider,
+model, prompt version, settings and success criteria fixed. Choose a context
+tag observable before the request. Keep related examples together when
+splitting the data so test examples are independent of training.
+
+Paste five space-separated columns per row. The following two rows illustrate
+the format. A score of 1 means pass and 0 means fail.
+
+```text
+train case01 short 1 0
+test case02 long 0 1
+```
+
+The columns are split, unique case ID, context tag, score with the section
+and score without it. Supply at least 20 training pairs and 10 test pairs.
+For each tag with at least five training pairs, the experiment tries skipping
+the section if that helped more often than it hurt. Ties, rare tags and new
+tags keep the section. The comparison shows held-out passes, wins, regressions
+and skipped sections. These exploratory minimums establish no statistical
+guarantee. Inspect the losses and repeat with new data before considering a
+policy change. The experiment uses only the pasted scores, stores no rows,
+calls no model and cannot change live selection. Mandatory rules are excluded.
+
 ## Install on Linux
 
 Use Python 3.11+ linked against SQLite 3.43+ with FTS5, Git, GTK 3,
@@ -662,6 +689,14 @@ instructions, skills, specs, harnesses or prompts. **Discovery scan** looks
 for patterns in new conversations. **Discovery assessment** checks an existing
 discovery against the examples you select.
 
+To distinguish similar findings, Obo asks which change would fix the issue.
+A faulty shared rule calls for an instruction improvement. A correct rule
+omitted or misordered in a particular template calls for a system prompt
+improvement. If the correct template exists and the runner supplies the
+wrong guidance at request time, investigate the harness. A bad answer alone
+cannot identify its cause. The synthetic discovery benchmark includes a pair
+for each distinction. Older runs stay separate when the suite changes.
+
 **Specs → Discovery assessment format** opens on **Response format**.
 Every full assessment has nine required fields. The `target` names one existing
 asset mentioned in the cited examples. It is `null` for new assets or when
@@ -688,6 +723,37 @@ spec or prompt source it comes from. These labels stay out of copied text
 and model requests. **Source** shows the Markdown template. Under **Depends on**, open
 **Discovery scope** to see which prompts use it. **Used by** lists the
 scan, assessment, diagnosis and discussion prompts.
+
+### Inspect and compose a system prompt
+
+Open **Assembly order** for the sequence, reason and revision of each section.
+For a conditional workflow, use **Preview request context** to see each
+combination and any skipped guidance. The model request preview also shows
+the assembly for the actual local instructions. The provider can add its
+own context. The **Version history** of a prompt, instruction or spec
+keeps the latest 20 changes observed during Agent Configuration scans for
+this project and history folder. It stores source and dependency fingerprints,
+timestamps and affected workflow names. It cannot reconstruct unobserved
+edits or restore historical text. **Delete reviews** clears this history.
+
+In a writable Obo checkout, choose **Edit → Change section order**. Add a
+shared section from the list or move a section with the arrows. Each text
+passage between references moves as a unit. Check the source and **Preview
+diff**. Under each changed request variant, **View assembled candidate**
+shows the result for a full-file edit. Excerpt reviews omit that full text.
+
+Use one reference per line at a sentence boundary. Only registered Obo
+documents in the same checkout can be included. Obo never interprets paths,
+code or conditions from the conversation. These two references use fields
+supplied by the review harness.
+
+| Reference | Included when |
+| --- | --- |
+| `{{inbox_step:instructions/saved-next-step.md}}` | You include a saved step in a file or skill review |
+| `{{possible_routes:instructions/route-evidence.md}}` | A file or workflow review has possible routes |
+
+Keep the trust rule independent of both conditions. Saved steps and routes
+stay in the JSON evidence. Registration guidance also travels as context.
 
 Preserve references such as `{{instructions/discovery-scope.md}}` when
 editing the surrounding prose. Obo expands only known sections and fills
@@ -764,6 +830,17 @@ nearby text documents in the same `prompts`, `system-prompts` or
 `system_prompts` directory. It checks up to 40 nearby documents and 512,000
 characters in total. The wording check skips drafts or originals over 256,000
 characters. A partial check is marked in the preview.
+
+For Obo’s templates and shared guidance, each affected workflow is checked
+locally with synthetic inputs for every supported combination of conditions.
+The check builds both API and Codex request envelopes, verifies the required
+sections and response vocabulary, checks the evidence boundary and request
+size, and compares request fingerprints. Missing, circular or repeated
+references, split sentences and recognized direct contradictions block saving
+or approval. Obo checks again before writing. For other projects, new
+literal contradictions in Markdown, text and prompt files produce warnings.
+The checks can miss conflicts in meaning. They do not test how a model
+answers. Use a benchmark or a separate review to assess behavior.
 
 For example, if you paste an assessment rule into a scan prompt, check whether
 the scan needs that rule or should leave it to assessment. Revise the diff or
