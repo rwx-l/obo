@@ -15,7 +15,6 @@ from .common import Problem, metered, require
 VERSION = "review-4"
 TIMEOUT = guidance.REQUESTS["api_timeout_seconds"]
 LIMIT = 64 * 1024
-STEP_GUIDANCE = guidance.text("instructions/saved-next-step.md")
 PROMPT = guidance.text("system-prompts/skill-review.md")
 FILE_PROMPT = guidance.text("system-prompts/file-review.md")
 

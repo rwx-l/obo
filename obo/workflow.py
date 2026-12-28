@@ -194,7 +194,7 @@ class Check:
                 }
                 for key, text in self.sources.items()
             ]
-        return model.request(settings, context, guidance.text("system-prompts/workflow-review.md"))
+        return model.request(settings, context, guidance.compose(guidance.WORKFLOW, context))
 
 
 def check(app, path, before, after, bounds=None, view=None):

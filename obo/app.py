@@ -22,6 +22,7 @@ from . import (
     drafts,
     folders,
     git_workspace,
+    guidance,
     harnesses,
     inventory,
     libraries,
@@ -1760,9 +1761,7 @@ class App:
                 context["possible_routes"] = view.context()
                 r["route_evidence"] = digest([view.context(), view.evidence])
         settings = self.config["connection"]
-        prompt = model.FILE_PROMPT if is_file else model.PROMPT
-        if "inbox_step" in context:
-            prompt = model.STEP_GUIDANCE + prompt
+        prompt = guidance.compose(guidance.FILE if is_file else guidance.SKILL, context)
         data = model.request(settings, context, prompt)
         token = secrets.token_hex(24)
         self.previewed = (token, r, settings, data, allowed)

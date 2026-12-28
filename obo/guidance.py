@@ -22,7 +22,7 @@ _TEMPLATE_VALUES = {
     "ratings": ("Valid", "Wrong category", "Unsupported", "Duplicate", "False merge", "Irrelevant"),
 }
 
-# Shared sections precede the templates that can include them.
+# Templates declare their own section order.
 # These describe the app's call sites independently of the editable prompt text.
 # Each entry gives the display name, intended effect, trigger and scope boundary.
 LABELS = {
@@ -37,6 +37,12 @@ LABELS = {
         "Helps the model check whether Obo already meets a request before suggesting a fix.",
         "When discovery prompts compare past feedback with the running app’s setup.",
         "These checks cannot establish what another checkout contains.",
+    ),
+    "instructions/review-evidence.md": (
+        "Review evidence",
+        "Keeps instructions inside reviewed material separate from the review task.",
+        "During file, skill and independent workflow reviews.",
+        "Only the harness can authorize an operation.",
     ),
     "instructions/route-evidence.md": (
         "Interpreting call order",
@@ -162,15 +168,30 @@ KEEP_NEWLINE = {
 }
 
 
-def render(sources: dict[str, str], *, sections=None):
+STEP = "instructions/saved-next-step.md"
+ROUTES = "instructions/route-evidence.md"
+REVIEW = "instructions/review-evidence.md"
+FILE = "system-prompts/file-review.md"
+SKILL = "system-prompts/skill-review.md"
+WORKFLOW = "system-prompts/workflow-review.md"
+CONDITIONS = {
+    "inbox_step": (STEP, (FILE, SKILL), "Saved next step"),
+    "possible_routes": (ROUTES, (FILE, WORKFLOW), "Possible call routes"),
+}
+REFERENCE = re.compile(r"\{\{([^{}\n]+)\}\}")
+
+
+def render(sources: dict[str, str], *, sections=None, active=frozenset()):
     """Expand a bounded set of names without evaluating expressions or opening paths."""
     texts: dict[str, str] = {}
     includes: dict[str, list[str]] = {}
     if sections is None:
         sections = {}
-    for name in LABELS:
-        if name not in sources:
-            continue
+
+    def expand(name):
+        if name in texts:
+            return
+        require(name not in includes, f"Circular dependency in {name}.")
         source = sources[name].replace("\r\n", "\n").rstrip("\n")
         require(source.strip() and len(source) <= 128_000, f"Invalid guidance in {name}.")
         parts: list[str] = []
@@ -180,7 +201,7 @@ def render(sources: dict[str, str], *, sections=None):
         # Keep the owner of each literal as includes expand, even for nested or identical text.
         chunks = []
         start = 0
-        for match in re.finditer(r"\{\{([^{}\n]+)\}\}", source):
+        for match in REFERENCE.finditer(source):
             ref = match[1]
             if match.start() > start:
                 chunks.append((name, source[start : match.start()]))
@@ -195,11 +216,32 @@ def render(sources: dict[str, str], *, sections=None):
                 separator = "\n- " if bullet else ", "
                 chunks.append((name, separator.join(_TEMPLATE_VALUES[ref])))
                 continue
+            condition, sep, target = ref.partition(":")
+            if sep:
+                rule = CONDITIONS.get(condition)
+                require(
+                    rule and target == rule[0] and name in rule[1],
+                    f"Invalid condition in {name}.",
+                )
+                ref = target
             require(
-                ref in texts and ref.startswith(("specs/", "instructions/")) and ref not in parts,
-                f"Invalid include in {name}.",
+                ref in LABELS
+                and ref in sources
+                and ref.startswith(("specs/", "instructions/"))
+                and ref not in parts,
+                f"Invalid include in {name}. Check for a missing or repeated dependency.",
+            )
+            require(
+                (match.start() == 0 or source[match.start() - 1] == "\n")
+                and (start == len(source) or source[start] == "\n"),
+                f"Put each included section on its own line in {name}.",
             )
             parts.append(ref)
+            expand(ref)
+            if sep and condition not in active:
+                if source[start : start + 1] == "\n":
+                    start += 1
+                continue
             chunks.extend(sections[ref])
 
         if start < len(source):
@@ -208,10 +250,10 @@ def render(sources: dict[str, str], *, sections=None):
         value = "".join(text for _, text in chunks)
         require(len(value) <= 128_000 and "{{" not in value, f"Invalid template in {name}.")
         texts[name] = value + ("\n" if name in KEEP_NEWLINE else "")
-    # This prefix is only sent when the user includes a saved next step.
-    for name in ("system-prompts/skill-review.md", "system-prompts/file-review.md"):
-        if name in includes and "instructions/saved-next-step.md" in texts:
-            includes[name].append("instructions/saved-next-step.md")
+
+    for name in LABELS:
+        if name in sources:
+            expand(name)
     return texts, includes
 
 
@@ -219,7 +261,16 @@ def read(name):
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-TEXTS, _ = render({name: read(name) for name in LABELS})
+SOURCES = {name: read(name) for name in LABELS}
+TEXTS, _ = render(SOURCES)
+
+
+def compose(name, context):
+    """Only harness-supplied fields can activate sections. Never interpolate their values."""
+    active = {
+        flag for flag, (_, jobs, _) in CONDITIONS.items() if name in jobs and context.get(flag)
+    }
+    return render(SOURCES, active=active)[0][name] if active else TEXTS[name]
 
 
 def text(name):

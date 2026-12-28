@@ -1,4 +1,5 @@
-Return all nine fields in one JSON object. Use a boolean for "new_asset" and
+When a full assessment is required, include all nine fields in the nested
+"assessment" object. Use a boolean for "new_asset" and
 a nonempty string or null for "target". The other seven fields are nonempty strings.
 {"classification":"Instruction improvement","target":"AGENTS.md","status":"Unclear",
 "new_asset":false,

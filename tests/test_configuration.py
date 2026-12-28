@@ -164,13 +164,18 @@ def test_obo_prompt_text_and_impact(workspace):
         detail = f.app.configuration_detail(item["id"])
         assert detail["rendered"] == expected
         sections = detail["sections"]
-        if name in ("Skill review", "New skill draft"):
-            # The conditional saved-step prefix isn't part of the displayed text.
+        if name == "New skill draft":
             assert not sections
         else:
             assert "".join(section["text"] for section in sections) == expected
             assert all(section["text"].strip() for section in sections)
             assert assets["Saved next step"]["id"] not in {s["id"] for s in sections}
+            if name in ("Skill review", "File review"):
+                assert [s["id"] for s in sections] == [
+                    item["id"],
+                    assets["Review evidence"]["id"],
+                    item["id"],
+                ]
     assert set(assets["Saved next step"]["workflows"]) == {
         assets[key]["id"] for key in ("File review", "Skill review")
     }

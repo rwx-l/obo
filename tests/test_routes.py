@@ -163,6 +163,7 @@ def test_file_request_redacts_call_sites_and_checks_freshness(workspace):
     preview = f.app.preview(refs, [], key, "standing", origin)
     context = json.loads(preview["data"]["messages"][1]["content"])
     assert len(context["possible_routes"]) == 3
+    assert "When possible_routes" in preview["data"]["messages"][0]["content"]
     assert all(v not in str(context) for v in (D, "high_confidence", "run.py", "A_PROMPT"))
     runner.write_text("")
     with pytest.raises(Problem, match="Workflow changed"):

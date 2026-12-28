@@ -364,6 +364,7 @@ def test_file_review_shares_only_the_current_opted_in_step(workspace):
         f.app.preview(refs, [], target, "standing", {**origin, "inbox_step": "Wrong"})
     shared = f.app.preview(refs, [], target, "standing", {**origin, "inbox_step": step})
     assert json.loads(shared["data"]["messages"][1]["content"])["inbox_step"] == step
+    assert shared["data"]["messages"][0]["content"].startswith("If inbox_step")
     assert not f.calls
 
 
