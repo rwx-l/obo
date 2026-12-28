@@ -685,6 +685,12 @@ export type AgentAsset = {
   harness?: string;
 };
 export type ConfigurationDetail = RouteEvidence & {
+  versions: {
+    observed: string;
+    source: string;
+    version: string;
+    workflows: string[];
+  }[];
   variants: (Assembly & { rendered: string })[];
   sections: { id: string; text: string }[];
   source: string;

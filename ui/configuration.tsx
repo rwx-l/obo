@@ -735,6 +735,31 @@ function Asset({
               )
             )}
             {spec && links("Used by", item.workflows)}
+            {!!detail.versions.length && (
+              <details className="promptAssembly">
+                <summary>
+                  <ChevronRight /> Version history · {detail.versions.length}
+                </summary>
+                <small>
+                  Last 20 changes observed during configuration scans. The
+                  revision covers the source and its dependencies.
+                </small>
+                <ol>
+                  {detail.versions.map((v, i) => (
+                    <li key={i}>
+                      {new Date(v.observed).toLocaleString()} · Revision{" "}
+                      <code title={v.version}>{v.version.slice(0, 10)}</code>
+                      <small>
+                        Source{" "}
+                        <code title={v.source}>{v.source.slice(0, 10)}</code>
+                        {!!v.workflows.length &&
+                          " · Used by " + v.workflows.join(", ")}
+                      </small>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
           </>
         )}
       </div>

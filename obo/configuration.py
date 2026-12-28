@@ -1,5 +1,6 @@
 """Local inventory of agent configuration in the active project and registered sources."""
 
+import json
 import os
 import re
 import secrets
@@ -81,6 +82,12 @@ RUNNERS = CODE | {
 }
 LIMIT = 24_000_000
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS configuration_versions(
+ id INTEGER PRIMARY KEY, project TEXT, source TEXT, asset TEXT, observed TEXT,
+ sha TEXT, version TEXT, workflows TEXT);
+CREATE INDEX IF NOT EXISTS configuration_version_history
+ ON configuration_versions(project,source,asset,id);
+
 CREATE TABLE IF NOT EXISTS configuration_edits(
  project TEXT, source TEXT, path TEXT, sha TEXT, identity TEXT, mode INTEGER,
  asset TEXT, classification TEXT, original TEXT,
@@ -283,6 +290,60 @@ class Configuration:
         self.roots = [Path(p) for p in (app.config["project"], *app.config["worktrees"])]
         self.excluded = (app.home, Path(app.config["source"]))
         self.scan(app)
+        self.track_versions(app.db)
+
+    def track_versions(self, db):
+        # Track identity and impact only. A shared rule can change even if the
+        # parent template and its default (condition-off) rendering stay identical.
+        with db:
+            for key, item in self.items.items():
+                if item["classification"] not in (INSTRUCTION, SPEC, PROMPT):
+                    continue
+                pending = item["includes"].copy()
+                dependencies = {}
+                while pending:
+                    child = pending.pop()
+                    if child not in dependencies:
+                        dependencies[child] = self.items[child]["sha256"]
+                        pending.extend(self.items[child]["includes"])
+                part = self.parts.get(key)
+                version = digest([item["sha256"], part.text if part else None, dependencies])
+                workflows = json.dumps(sorted(self.items[w]["name"] for w in item["workflows"]))
+                args = (*self.context, key)
+                last = db.execute(
+                    """SELECT version,workflows FROM configuration_versions
+                       WHERE project=? AND source=? AND asset=? ORDER BY id DESC LIMIT 1""",
+                    args,
+                ).fetchone()
+                if last and tuple(last) == (version, workflows):
+                    continue
+                db.execute(
+                    """INSERT INTO configuration_versions
+                       (project,source,asset,observed,sha,version,workflows)
+                       VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?)""",
+                    (*args, item["sha256"], version, workflows),
+                )
+                db.execute(
+                    """DELETE FROM configuration_versions WHERE id IN (
+                       SELECT id FROM configuration_versions WHERE project=? AND source=?
+                       AND asset=? ORDER BY id DESC LIMIT -1 OFFSET 20)""",
+                    args,
+                )
+
+    def versions(self, db, key):
+        return [
+            {
+                "observed": stamp,
+                "source": sha,
+                "version": version,
+                "workflows": json.loads(workflows),
+            }
+            for stamp, sha, version, workflows in db.execute(
+                """SELECT observed,sha,version,workflows FROM configuration_versions
+                   WHERE project=? AND source=? AND asset=? ORDER BY id DESC""",
+                (*self.context, key),
+            )
+        ]
 
     def add(self, path, kind, text, identity, origin, symbol="", definition=None, **extra):
         key = digest([str(path), kind, symbol])
@@ -770,6 +831,7 @@ class Configuration:
             "rendered": part.text if part else None,
             "sections": self.prompt_sections(key, part),
             "variants": variants,
+            "versions": self.versions(app.db, key),
         }
 
     def attach(self, app, key, version, asset):

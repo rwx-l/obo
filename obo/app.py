@@ -1982,6 +1982,9 @@ class App:
         self.configuration = None
         with self.db:
             self.db.execute(
+                "DELETE FROM configuration_versions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
                 "DELETE FROM configuration_edits WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM review_files WHERE project=?", (self.config["project"],))

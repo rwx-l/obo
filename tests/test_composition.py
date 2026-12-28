@@ -90,3 +90,32 @@ def test_invalid_graph_including_skipped_and_nested_dependencies():
             guidance.render({**guidance.SOURCES, **change})
     with pytest.raises(Problem, match="Invalid include"):
         guidance.render({k: v for k, v in guidance.SOURCES.items() if k != guidance.STEP})
+
+
+def test_instruction_versions_track_nested_impact_and_reversion(workspace):
+    app, folder = checkout(workspace)
+    path = folder / "instructions/current-obo.md"
+    source = path.read_text()
+    rule = project_asset(app, "Current Obo setup")
+    prompt = project_asset(app, "Discovery assessment")
+    first = app.configuration_detail(prompt["id"])["versions"]
+    assert len(first) == 1
+    before = app.configuration_detail(rule["id"])["versions"][0]
+    assert before["source"] == rule["sha256"]
+    assert set(before["workflows"]) == {
+        "Discovery assessment",
+        "Discovery scan",
+        "Discovery diagnosis",
+        "Discovery discussion",
+    }
+    path.write_text("Verify the version.\n" + source)
+    project_asset(app, "Current Obo setup")
+    history = app.configuration_detail(prompt["id"])["versions"]
+    assert len(history) == 2 and history[0]["source"] == first[0]["source"]
+    assert history[0]["version"] != first[0]["version"]
+    path.write_text(source)
+    project_asset(app, "Current Obo setup")
+    assert len(app.configuration_detail(rule["id"])["versions"]) == 3
+    app.delete("DELETE")
+    project_asset(app, "Current Obo setup")
+    assert len(app.configuration_detail(rule["id"])["versions"]) == 1
