@@ -18,6 +18,7 @@ import {
 import {
   call,
   label,
+  type Assembly,
   type Config,
   type WorkflowReport,
   type RouteEvidence,
@@ -761,6 +762,31 @@ export function AnalysisProgress({
   );
 }
 
+export function AssemblyDetails({ value }: { value: Assembly }) {
+  return (
+    <details className="promptAssembly">
+      <summary>
+        <ChevronRight /> Assembly order · {value.sections.length} sections ·{" "}
+        <code title={value.version}>{value.version.slice(0, 10)}</code>
+      </summary>
+      <ol>
+        {value.sections.map((s, i) => (
+          <li key={i}>
+            <b>{s.name}</b>{" "}
+            <code title={s.version}>{s.version.slice(0, 10)}</code>
+            <small>{s.reason}</small>
+          </li>
+        ))}
+      </ol>
+      {value.skipped.map((s) => (
+        <small key={s.name}>
+          Skipped {s.name} · {s.reason}
+        </small>
+      ))}
+    </details>
+  );
+}
+
 export function ModelPreview({
   discovery,
   fileReview,
@@ -875,6 +901,9 @@ export function ModelPreview({
                 including text outside the excerpts. Check for sensitive
                 information before sending.
               </p>
+            )}
+            {preview.composition && (
+              <AssemblyDetails value={preview.composition} />
             )}
             <Fold title="Model instructions" open={!fileReview}>
               <pre>{preview.data.messages[0].content}</pre>

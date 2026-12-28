@@ -503,3 +503,36 @@ code.inline {
 .routeMap li > button:hover {
   background: #edf4ff;
 }
+
+.variantSelect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.promptAssembly {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.promptAssembly summary {
+  color: var(--blue);
+  cursor: pointer;
+}
+.promptAssembly small {
+  display: block;
+  margin: 4px 0;
+}
+.promptAssembly li {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.promptAssembly .row {
+  justify-content: space-between;
+}
+.promptAssembly code {
+  font-size: 12px;
+}

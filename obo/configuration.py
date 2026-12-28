@@ -3,10 +3,10 @@
 import os
 import re
 import secrets
-from itertools import groupby
 from pathlib import Path
 
 from . import (
+    composition,
     discovery,
     folders,
     guidance,
@@ -333,7 +333,7 @@ class Configuration:
     def scan(self, app):
         files = {}
         identities = {}
-        bundles = {}
+        bundles = self.bundles = {}
         edited = []
         edited_paths = {path for path, _ in self.edits}
         budget = LIMIT
@@ -727,20 +727,9 @@ class Configuration:
     def prompt_sections(self, key, part):
         if not part or not part.text or not part.sections:
             return []
-        # Attach whitespace to a neighboring block so blank lines get no label.
-        sections = []
-        prefix = ""
-        for owner, chunks in groupby(part.sections, key=lambda chunk: chunk[0]):
-            text = "".join(value for _, value in chunks)
-            if not sections and not text.strip():
-                prefix += text
-                continue
-            asset = self.prompt_keys[owner]
-            if sections and (not text.strip() or sections[-1]["id"] == asset):
-                sections[-1]["text"] += text
-            else:
-                sections.append({"id": asset, "text": prefix + text})
-                prefix = ""
+        sections = composition.blocks(
+            [(self.prompt_keys[owner], text) for owner, text in part.sections]
+        )
         if len(sections) == 1 and sections[0]["id"] == key:
             return []
         return sections
@@ -749,6 +738,15 @@ class Configuration:
         text, mode = self.current(app, key)
         item = self.items[key]
         part = self.parts.get(key)
+        variants = []
+        path = Path(item["absolute"])
+        if part and part.text and not item["symbol"] and path.parent.name == "system-prompts":
+            folder = path.parents[1]
+            name = path.relative_to(folder).as_posix()
+            variants = list(composition.variants(self.bundles[folder], name))
+            for variant in variants:
+                for section in variant["sections"]:
+                    section["id"] = self.prompt_keys[folder / section["id"], ""]
         body = None
         if item.get("skill"):
             try:
@@ -770,6 +768,7 @@ class Configuration:
             "undo": self.undoable(item, mode),
             "rendered": part.text if part else None,
             "sections": self.prompt_sections(key, part),
+            "variants": variants,
         }
 
     def attach(self, app, key, version, asset):

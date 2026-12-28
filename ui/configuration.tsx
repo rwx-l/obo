@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   ClipboardList,
+  ChevronRight,
   FileText,
   MessagesSquare,
   Workflow,
@@ -21,7 +22,12 @@ import {
   type ProjectLink,
 } from "./api";
 import { Dialog } from "./common";
-import { useWorkflow, WorkflowRoutes, WorkflowScope } from "./review";
+import {
+  AssemblyDetails,
+  useWorkflow,
+  WorkflowRoutes,
+  WorkflowScope,
+} from "./review";
 import { Diff } from "./diff";
 import { HarnessLibrary } from "./harnesses";
 import { DiscoveryReview } from "./discoveryReview";
@@ -314,6 +320,9 @@ function Asset({
   const [detail, show] = useState<ConfigurationDetail>();
   const [failure, warn] = useState("");
   const [raw, setRaw] = useState(false);
+  const [index, selectVariant] = useState(0);
+  const variant = detail?.variants[index] ?? detail?.variants[0];
+  const sections = variant?.sections ?? detail?.sections ?? [];
   const spec = item.classification === "Spec improvement" && !!item.role;
   const sourceButton = useRef<HTMLButtonElement>(null);
   const [controlIndex, selectControl] = useState(0);
@@ -633,15 +642,35 @@ function Asset({
             ) : item.symbol ? (
               <small>Dynamic prompt · Showing source only</small>
             ) : null}
+            {variant && !raw && (
+              <>
+                {detail.variants.length > 1 && (
+                  <label className="variantSelect">
+                    Preview request context
+                    <select
+                      value={index}
+                      onChange={(e) => selectVariant(Number(e.target.value))}
+                    >
+                      {detail.variants.map((v, i) => (
+                        <option value={i} key={i}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <AssemblyDetails value={variant} />
+              </>
+            )}
             {item.assessmentChoices && !raw ? (
               <AssessmentFormat choices={item.assessmentChoices} />
-            ) : !raw && detail.sections.length > 0 ? (
+            ) : !raw && sections.length > 0 ? (
               <div
                 className="guidanceSource"
                 tabIndex={0}
                 aria-label="Asset contents"
               >
-                {detail.sections.map(({ id, text }, i) => {
+                {sections.map(({ id, text }, i) => {
                   const owner = byId.get(id)!;
                   const name = owner.symbol || owner.name;
                   const kind = owner.classification.replace(
@@ -876,6 +905,64 @@ function AssessmentFormat({
   );
 }
 
+function SectionOrder({
+  draft,
+  write,
+}: {
+  draft: string;
+  write: (text: string) => void;
+}) {
+  // Keep references intact. Text between references moves as one section.
+  const runs = draft.split(/^(\{\{[^{}\n]+\}\})$/m);
+  const parts = runs.map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  function move(from: number, to: number) {
+    const reordered = [...parts];
+    reordered.splice(to, 0, ...reordered.splice(from, 1));
+    // Keep blank lines and indentation in place, including the final newline.
+    let index = 0;
+    write(
+      runs
+        .map((s) =>
+          s.trim() ? s.replace(s.trim(), () => reordered[index++]) : s,
+        )
+        .join(""),
+    );
+  }
+  return (
+    <details className="promptAssembly">
+      <summary>
+        <ChevronRight /> Change section order
+      </summary>
+      <ol>
+        {parts.map((s, i) => (
+          <li key={i}>
+            <div className="row">
+              <span>{s.length > 90 ? s.slice(0, 88) + "…" : s}</span>
+              <div className="actions">
+                <button
+                  aria-label={`Move section ${i + 1} up`}
+                  disabled={!i}
+                  onClick={() => move(i, i - 1)}
+                >
+                  ↑
+                </button>
+                <button
+                  aria-label={`Move section ${i + 1} down`}
+                  disabled={i === parts.length - 1}
+                  onClick={() => move(i, i + 1)}
+                >
+                  ↓
+                </button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function ConfigurationEditor({
   item,
   detail,
@@ -991,6 +1078,9 @@ function ConfigurationEditor({
               {!!item.workflows.length &&
                 " Changes affect all workflows using this definition."}
             </small>
+            {!preview && !undo && !!detail.variants.length && (
+              <SectionOrder draft={draft} write={write} />
+            )}
             {workflow.panel}
             {preview ? (
               <Diff

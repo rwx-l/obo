@@ -247,7 +247,20 @@ export type Details = {
   evidence: Turn[];
   current?: Skill;
 };
+export type Assembly = {
+  label: string;
+  version: string;
+  sections: {
+    id: string;
+    name: string;
+    text: string;
+    reason: string;
+    version: string;
+  }[];
+  skipped: { name: string; reason: string }[];
+};
 export type Preview = {
+  composition?: Assembly | null;
   assessment?: boolean;
   skillDraft?: boolean;
   additional?: string[];
@@ -671,6 +684,7 @@ export type AgentAsset = {
   harness?: string;
 };
 export type ConfigurationDetail = RouteEvidence & {
+  variants: (Assembly & { rendered: string })[];
   sections: { id: string; text: string }[];
   source: string;
   writable: boolean;

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import webview
 
-from . import discovery, drafts, subscription, verification
+from . import composition, discovery, drafts, subscription, verification
 from .app import App
 from .common import Problem, require
 from .terminal import CodexTabs
@@ -266,6 +266,11 @@ class Bridge:
                 else:
                     require(action in ACTIONS, "Unknown action.")
                     result = getattr(self._app, action)(*args)
+                if action.startswith("preview") and isinstance(result, dict):
+                    data = result.get("data")
+                    if isinstance(data, dict) and data.get("messages"):
+                        prompt = data["messages"][0]["content"]
+                        result = {**result, "composition": composition.preview(prompt)}
                 return {"value": result}
         except Problem as exc:
             return {"error": str(exc)}
