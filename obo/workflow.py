@@ -208,10 +208,17 @@ def check(app, path, before, after, bounds=None, view=None):
         # Keep the checkout's exact names, including files with identical text.
         candidate = {**sources, name: after}
         try:
-            evaluations, errors = composition.evaluate(candidate, name, before)
+            evaluations, errors = composition.evaluate(
+                candidate, name, before, show_prompt=not bounds
+            )
         except Problem as exc:
             errors = [str(exc)]
             warnings.append(f"{exc} Check template references before using this change.")
+    elif path.suffix.lower() in {".md", ".txt", ".prompt"} and len(after) <= 256_000:
+        # Unknown external templates have no Obo contract. Flag new literal
+        # contradictions as reviewable warnings rather than blocking the edit.
+        previous = set(composition.conflicts(before))
+        warnings.extend(issue for issue in composition.conflicts(after) if issue not in previous)
     if view and view.changed:
         warnings.append(
             "The draft changes which prompts Obo can trace or when they run. Check the proposed call order before continuing."

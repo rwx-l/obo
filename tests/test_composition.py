@@ -221,3 +221,25 @@ def test_selector_is_offline_requires_paired_data_and_preserves_unseen_cases(wor
     assert result["skipped"] == 9 and result["unseen"] == 1
     assert "When possible_routes" in guidance.compose(guidance.FILE, {"possible_routes": [{}]})
     assert not workspace.calls
+
+
+def test_external_conflict_gets_a_reviewable_warning(workspace):
+    path = workspace.project / "AGENTS.md"
+    path.write_text("Never change test fixtures.\n")
+    app = workspace.app
+    item = project_asset(app, "AGENTS.md")
+    check = app.preview_configuration(
+        item["id"], item["sha256"], path.read_text() + "Always change test fixtures.\n"
+    )["workflow"]
+    assert not check["errors"] and "Conflict" in str(check["warnings"])
+
+
+def test_edited_review_cannot_move_route_rules_ahead_of_trust(workspace):
+    app, folder = checkout(workspace)
+    item = project_asset(app, "File review")
+    lines = (folder / guidance.FILE).read_text().splitlines()
+    lines[2], lines[3] = lines[3], lines[2]
+    report = app.preview_configuration(item["id"], item["sha256"], "\n".join(lines))["workflow"]
+    assert "evidence rule before" in str(report["errors"])
+    (result,) = report["evaluations"]
+    assert sum(bool(c["errors"]) for c in result["cases"]) == 2

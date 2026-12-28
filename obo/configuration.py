@@ -295,11 +295,19 @@ class Configuration:
     def track_versions(self, db):
         # Track identity and impact only. A shared rule can change even if the
         # parent template and its default (condition-off) rendering stay identical.
+        contextual = {}
+        for folder in self.bundles:
+            registration = self.prompt_keys.get((folder / composition.REGISTRATION, ""))
+            if registration:
+                for job in self.items[registration]["workflows"]:
+                    contextual[job] = registration
         with db:
             for key, item in self.items.items():
                 if item["classification"] not in (INSTRUCTION, SPEC, PROMPT):
                     continue
                 pending = item["includes"].copy()
+                if key in contextual:
+                    pending.append(contextual[key])
                 dependencies = {}
                 while pending:
                     child = pending.pop()
@@ -808,11 +816,21 @@ class Configuration:
         item = self.items[key]
         part = self.parts.get(key)
         variants = []
+        available = []
         path = Path(item["absolute"])
         if part and part.text and not item["symbol"] and path.parent.name == "system-prompts":
             folder = path.parents[1]
             name = path.relative_to(folder).as_posix()
             variants = list(composition.variants(self.bundles[folder], name))
+            restricted = {ref for ref, _, _ in guidance.CONDITIONS.values()}
+            for ref, label in guidance.LABELS.items():
+                if (
+                    ref.startswith(("specs/", "instructions/"))
+                    and ref in self.bundles[folder]
+                    and ref not in restricted
+                    and ref != composition.REGISTRATION
+                ):
+                    available.append({"name": label[0], "reference": "{{" + ref + "}}"})
             for variant in variants:
                 for section in variant["sections"]:
                     section["id"] = self.prompt_keys[folder / section["id"], ""]
@@ -838,6 +856,7 @@ class Configuration:
             "rendered": part.text if part else None,
             "sections": self.prompt_sections(key, part),
             "variants": variants,
+            "available": available,
             "versions": self.versions(app.db, key),
         }
 

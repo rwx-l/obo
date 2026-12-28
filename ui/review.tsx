@@ -204,19 +204,26 @@ export function useWorkflow(
             <div key={r.name}>
               <strong>{r.name}</strong>
               {r.cases.map((c) => (
-                <small key={c.label}>
-                  {c.label} ·{" "}
-                  {c.errors.length
-                    ? "Failed"
-                    : c.before === c.after
-                      ? "Unchanged"
-                      : "Checked"}{" "}
-                  ·{" "}
-                  <code title={c.before ?? ""}>
-                    {c.before?.slice(0, 8) ?? "No baseline"}
-                  </code>{" "}
-                  → <code title={c.after}>{c.after.slice(0, 8)}</code>
-                </small>
+                <div key={c.label}>
+                  <small>
+                    {c.label} ·{" "}
+                    {c.errors.length
+                      ? "Failed"
+                      : c.before === c.after
+                        ? "Unchanged"
+                        : "Checked"}{" "}
+                    ·{" "}
+                    <code title={c.before ?? ""}>
+                      {c.before?.slice(0, 8) ?? "No baseline"}
+                    </code>{" "}
+                    → <code title={c.after}>{c.after.slice(0, 8)}</code>
+                  </small>
+                  {c.prompt && c.before !== c.after && (
+                    <Fold title="View assembled candidate">
+                      <pre className="candidatePrompt">{c.prompt}</pre>
+                    </Fold>
+                  )}
+                </div>
               ))}
             </div>
           ))}

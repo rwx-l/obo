@@ -180,7 +180,13 @@ def dependents(name, includes):
             if ref not in used:
                 used.add(ref)
                 pending.extend(includes.get(ref, ()))
-        if name in used or name in required or (name == REGISTRATION and job in DISCOVERY):
+        optional = any(name == ref and job in jobs for ref, jobs, _ in guidance.CONDITIONS.values())
+        if (
+            name in used
+            or name in required
+            or optional
+            or (name == REGISTRATION and job in DISCOVERY)
+        ):
             yield job
 
 
@@ -207,10 +213,21 @@ def exercise(job, variant, sources):
     for flag, (ref, jobs, label) in guidance.CONDITIONS.items():
         if (ref in owners) != (job in jobs and flag in variant["active"]):
             yield f"Incorrect inclusion of {label}."
+    if REGISTRATION in owners:
+        yield "Registration belongs in the JSON context."
     if job in DISCOVERY and REGISTRATION not in sources:
         yield "Missing registration context."
     if "untrusted" not in prompt.lower():
         yield "Missing the untrusted evidence rule."
+    if job in (guidance.FILE, guidance.SKILL, guidance.WORKFLOW):
+        if "no tools" not in prompt.lower():
+            yield "Missing review restriction on tool use."
+        if (
+            guidance.REVIEW in owners
+            and guidance.ROUTES in owners
+            and owners.index(guidance.ROUTES) < owners.index(guidance.REVIEW)
+        ):
+            yield "Place the evidence rule before guidance about routes."
     if "json" not in prompt.lower() or any(field not in prompt.lower() for field in fields):
         yield "Check the JSON response and required fields."
     if job in (SCAN, ASSESS):
@@ -234,7 +251,7 @@ def exercise(job, variant, sources):
         yield str(exc)
 
 
-def evaluate(sources, name, before):
+def evaluate(sources, name, before, *, show_prompt=False):
     """Test the exact candidate locally. Never send checkout text to a provider."""
     _, includes = guidance.render(sources)
     previous = {**sources, name: before}
@@ -266,6 +283,7 @@ def evaluate(sources, name, before):
                     "before": old.get(v["label"]),
                     "after": digest([v["rendered"], sample(job, v["active"], sources)]),
                     "errors": failures,
+                    "prompt": v["rendered"] if show_prompt else None,
                 }
             )
         results.append({"name": title, "cases": cases})

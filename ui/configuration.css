@@ -536,3 +536,10 @@ code.inline {
 .promptAssembly code {
   font-size: 12px;
 }
+
+.candidatePrompt {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

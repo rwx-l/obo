@@ -931,16 +931,18 @@ function AssessmentFormat({
 }
 
 function SectionOrder({
+  available,
   draft,
   write,
 }: {
+  available: ConfigurationDetail["available"];
   draft: string;
   write: (text: string) => void;
 }) {
   // Keep references intact. Text between references moves as one section.
   const runs = draft.split(/^(\{\{[^{}\n]+\}\})$/m);
   const parts = runs.map((s) => s.trim()).filter(Boolean);
-  if (parts.length < 2) return null;
+  const options = available.filter((o) => !draft.includes(o.reference));
   function move(from: number, to: number) {
     const reordered = [...parts];
     reordered.splice(to, 0, ...reordered.splice(from, 1));
@@ -959,6 +961,24 @@ function SectionOrder({
       <summary>
         <ChevronRight /> Change section order
       </summary>
+      {!!options.length && (
+        <select
+          aria-label="Add shared section"
+          value=""
+          onChange={(e) =>
+            write(draft.trimEnd() + "\n" + e.target.value + "\n")
+          }
+        >
+          <option value="" disabled>
+            Add shared section…
+          </option>
+          {options.map((o) => (
+            <option key={o.reference} value={o.reference}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      )}
       <ol>
         {parts.map((s, i) => (
           <li key={i}>
@@ -1104,7 +1124,11 @@ function ConfigurationEditor({
                 " Changes affect all workflows using this definition."}
             </small>
             {!preview && !undo && !!detail.variants.length && (
-              <SectionOrder draft={draft} write={write} />
+              <SectionOrder
+                available={detail.available}
+                draft={draft}
+                write={write}
+              />
             )}
             {workflow.panel}
             {preview ? (

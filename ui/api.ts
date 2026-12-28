@@ -242,6 +242,7 @@ export type WorkflowReport = RouteEvidence & {
       label: string;
       before: string | null;
       after: string;
+      prompt: string | null;
       errors: string[];
     }[];
   }[];
@@ -700,6 +701,7 @@ export type ConfigurationDetail = RouteEvidence & {
     version: string;
     workflows: string[];
   }[];
+  available: { name: string; reference: string }[];
   variants: (Assembly & { rendered: string })[];
   sections: { id: string; text: string }[];
   source: string;

@@ -978,3 +978,38 @@ def test_obo_checkout_uses_editable_markdown_and_isolates_runtime(workspace):
     assert f.app.agent_configuration()["warnings"]
     assert f.app.configuration_detail(assessment["id"])["rendered"] is None
     assert not f.calls
+
+
+def test_order_and_preview_assembled_draft(workspace):
+    pw = pytest.importorskip("playwright.sync_api")
+    folder = workspace.project / "obo/agent"
+    shutil.copytree(guidance.ROOT, folder)
+    bridge = Bridge(workspace.app, lambda *args: None)
+    with pw.sync_playwright() as runtime:
+        browser, page = configuration_page(runtime, bridge.invoke)
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("More")
+        click("Agent Configuration")
+        click("System prompts")
+        page.locator(".configuration aside").get_by_text("New skill draft", exact=True).click()
+        click("Edit")
+        page.get_by_text("Change section order", exact=True).click()
+        page.get_by_label("Add shared section").select_option(label="Discovery scope")
+        click("Move section 2 up")
+        source = page.get_by_label("Configuration source")
+        assert source.input_value().startswith("{{instructions/discovery-scope.md}}\nDraft")
+        click("Preview diff")
+        page.get_by_text("View assembled candidate", exact=True).click()
+        pw.expect(page.locator(".candidatePrompt")).to_contain_text("Only highlight concrete")
+        click("Back to edit")
+        source.fill("A sentence that ends with the\n" + source.input_value())
+        click("Preview diff")
+        pw.expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+        assert (
+            "{{instructions/discovery-scope.md}}"
+            not in (folder / "system-prompts/skill-draft.md").read_text()
+        )
+        browser.close()
