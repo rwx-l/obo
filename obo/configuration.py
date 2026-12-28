@@ -497,6 +497,7 @@ class Configuration:
             sections = {}
             try:
                 rendered, includes = guidance.render(sources, sections=sections)
+                self.warnings.update(composition.validate(sources))
             except Problem as exc:
                 self.warnings.add(f"{exc} Showing Markdown source only.")
                 rendered, includes = {}, {}

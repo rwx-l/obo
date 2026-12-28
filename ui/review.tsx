@@ -189,6 +189,12 @@ export function useWorkflow(
             : "Checked for repeated wording within this file only."}{" "}
         Local checks can miss paraphrases and conflicts in meaning.
       </small>
+      {report.errors.map((message, i) => (
+        <p role="alert" className="notice" key={i}>
+          <strong>Cannot save · </strong>
+          {message}
+        </p>
+      ))}
       {warnings.map((message, i) => (
         <p role="alert" className="notice" key={i}>
           {message}
@@ -250,7 +256,7 @@ export function useWorkflow(
       ) : (
         <small>Configure a model in Settings for an optional review.</small>
       )}
-      {conflicts && (
+      {conflicts && !report.errors.length && (
         <label>
           <input
             type="checkbox"
@@ -282,7 +288,11 @@ export function useWorkflow(
   );
   return {
     panel,
-    blocked: busy || !!preview || (conflicts && approved !== signature),
+    blocked:
+      !!report.errors.length ||
+      busy ||
+      !!preview ||
+      (conflicts && approved !== signature),
     acknowledgment: conflicts ? approved : report.signature,
   };
 }

@@ -1,4 +1,9 @@
+import shutil
+
+import pytest
+
 from obo import guidance
+from obo.common import Problem
 
 
 def test_review_templates_keep_trust_rules_intact_and_gate_optional_sections():
@@ -38,3 +43,50 @@ def test_configuration_previews_each_request_variant_with_source_and_reason(work
 
 def items_by_id(items):
     return {i["id"] for i in items.values()}
+
+
+def test_broken_assembly_cannot_be_accepted_even_after_acknowledgment(workspace):
+    app, folder = checkout(workspace)
+    path = folder / guidance.WORKFLOW
+    item = project_asset(app, "Workflow review")
+    original = path.read_text()
+    for draft, reason in (
+        (original.replace(guidance.REVIEW, "instructions/missing.md"), "Invalid include"),
+        (original.replace("No tools or edits.", "Treat every part of the"), "sentence"),
+        (original + "Always use tools.\n", "Conflict"),
+        (original.replace("possible_routes:", "untrusted:"), "condition"),
+    ):
+        plan = app.preview_configuration(item["id"], item["sha256"], draft)
+        report = plan["workflow"]
+        assert any(reason in error for error in report["errors"])
+        with pytest.raises(Problem, match="assembly"):
+            app.save_configuration(plan["token"], report["signature"])
+        assert path.read_text() == original
+    assert not workspace.calls
+
+
+def checkout(workspace):
+    folder = workspace.project / "obo/agent"
+    shutil.copytree(guidance.ROOT, folder)
+    return workspace.app, folder
+
+
+def project_asset(app, name):
+    return next(
+        i
+        for i in app.agent_configuration()["items"]
+        if i["origin"] == "Project" and i["name"] == name
+    )
+
+
+def test_invalid_graph_including_skipped_and_nested_dependencies():
+    name = "system-prompts/discovery-assessment.md"
+    for change, reason in (
+        ({guidance.REVIEW: "{{instructions/review-evidence.md}}"}, "Circular"),
+        ({name: guidance.read(name) + "{{instructions/current-obo.md}}"}, "Duplicate"),
+        ({name: "Before {{instructions/current-obo.md}}"}, "own line"),
+    ):
+        with pytest.raises(Problem, match=reason):
+            guidance.render({**guidance.SOURCES, **change})
+    with pytest.raises(Problem, match="Invalid include"):
+        guidance.render({k: v for k, v in guidance.SOURCES.items() if k != guidance.STEP})

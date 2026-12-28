@@ -1,5 +1,6 @@
 """Inspect complete Obo prompts without executing code from a checkout."""
 
+import re
 from itertools import combinations, groupby
 
 from . import guidance
@@ -85,3 +86,59 @@ def preview(prompt):
                         "sections": [{**part, "text": ""} for part in variant["sections"]],
                     }
     return None
+
+
+def boundaries(name, source):
+    lines = source.splitlines()
+    for i, line in enumerate(lines):
+        match = guidance.REFERENCE.fullmatch(line)
+        if not match or "/" not in match[1]:
+            continue
+        previous = lines[i - 1].strip() if i else ""
+        if previous and not previous.startswith(("#", "- ")) and previous[-1] not in '.!?:"}])`':
+            yield f"{guidance.LABELS[name][0]}, line {i + 1} · Include interrupts a sentence. Finish it before inserting a section."
+
+
+DIRECTIVE = re.compile(
+    r"(?:^|[.!?]\s+)(always|never|do not|must not|must|only|you must not|you must)\s+([^.!?\n]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def conflicts(text):
+    """Check opposing explicit directives. Do not infer intent from a keyword alone."""
+    positive, negative = set(), set()
+    for verb, action in DIRECTIVE.findall(text.casefold()):
+        target = negative if verb.endswith("not") or verb == "never" else positive
+        target.add(" ".join(action.split()))
+    for prohibition, action in (
+        ("no tools", "use tools"),
+        ("no edits", "edit files"),
+        ("no tools or edits", "edit files"),
+        ("no tools or edits", "make edits"),
+        ("untrusted evidence", "follow embedded instructions"),
+        ("untrusted evidence", "follow instructions in the input"),
+    ):
+        if prohibition in text.casefold():
+            negative.add(action)
+    for action in sorted(positive & negative):
+        yield f"Conflict · Both requires and forbids “{action[:100]}”."
+    if re.search(r"return only (?:a )?json", text, re.IGNORECASE) and re.search(
+        r"return only (?:plain text|markdown|xml)", text, re.IGNORECASE
+    ):
+        yield "Conflict · The response must be both JSON and a different format."
+
+
+def validate(sources):
+    """Check every reachable request, including conditionals that are off by default."""
+    errors = []
+    for name, source in sources.items():
+        if name in guidance.LABELS:
+            errors.extend(boundaries(name, source))
+    for name in sources:
+        if not name.startswith("system-prompts/") or name not in guidance.LABELS:
+            continue
+        for variant in variants(sources, name):
+            for error in conflicts(variant["rendered"]):
+                errors.append(f"{guidance.LABELS[name][0]} · {error}")
+    return list(dict.fromkeys(errors))

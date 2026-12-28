@@ -235,6 +235,7 @@ export type WorkflowReport = RouteEvidence & {
   role: WorkflowRole | null;
   limited: boolean;
   warnings: string[];
+  errors: string[];
   neighbors: number;
   subscription: boolean;
   enabled: boolean;

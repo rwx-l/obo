@@ -185,6 +185,7 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
     """Expand a bounded set of names without evaluating expressions or opening paths."""
     texts: dict[str, str] = {}
     includes: dict[str, list[str]] = {}
+    closure: dict[str, set[str]] = {}
     if sections is None:
         sections = {}
 
@@ -196,6 +197,7 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
         require(source.strip() and len(source) <= 128_000, f"Invalid guidance in {name}.")
         parts: list[str] = []
         includes[name] = parts
+        closure[name] = {name}
         require(source.count("{{") <= 16, f"Too many includes in {name}.")
 
         # Keep the owner of each literal as includes expand, even for nested or identical text.
@@ -238,6 +240,11 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
             )
             parts.append(ref)
             expand(ref)
+            require(
+                closure[name].isdisjoint(closure[ref]),
+                f"Duplicate dependency in {name}. Check nested includes.",
+            )
+            closure[name].update(closure[ref])
             if sep and condition not in active:
                 if source[start : start + 1] == "\n":
                     start += 1

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import folders, guidance, libraries, model, routes, skills
+from . import composition, folders, guidance, libraries, model, routes, skills
 from .common import Problem, digest, directory, require
 
 HARNESS_ROLES = {
@@ -146,6 +146,7 @@ class Check:
     view: routes.View | None
 
     def confirm(self, acknowledgment):
+        require(not self.report["errors"], "Fix prompt assembly errors before saving.")
         require(
             not acknowledgment or acknowledgment == self.report["signature"],
             "Workflow warnings changed. Review the diff again.",
@@ -201,6 +202,16 @@ def check(app, path, before, after, bounds=None, view=None):
     name = document(app.config, path)
     sources, limited = nearby(app, path, name)
     warnings = []
+    errors = []
+    if name in guidance.LABELS:
+        # Keep the checkout's exact names, including files with identical text.
+        candidate = {**sources, name: after}
+        try:
+            guidance.render(candidate)
+            errors = composition.validate(candidate)
+        except Problem as exc:
+            errors = [str(exc)]
+            warnings.append(f"{exc} Check template references before using this change.")
     if view and view.changed:
         warnings.append(
             "The draft changes which prompts Obo can trace or when they run. Check the proposed call order before continuing."
@@ -221,10 +232,6 @@ def check(app, path, before, after, bounds=None, view=None):
             budget -= len(value)
         sources = merged
     if name in guidance.LABELS:
-        try:
-            guidance.render({**sources, name: after})
-        except Problem as exc:
-            warnings.append(f"{exc} Check template references before using this change.")
         tokens = r"\{\{([^{}\n]+)\}\}"
         for ref in sorted(set(re.findall(tokens, before)) - set(re.findall(tokens, after))):
             label = guidance.LABELS[ref][0] if ref in guidance.LABELS else ref
@@ -238,6 +245,7 @@ def check(app, path, before, after, bounds=None, view=None):
         "routes": view.paths if view else None,
         "partialRoutes": bool(view and view.limited),
         "warnings": warnings,
+        "errors": errors,
         "neighbors": len(sources),
         "limited": limited,
         "subscription": app.config.get("connection", {}).get("provider") == "codex",
