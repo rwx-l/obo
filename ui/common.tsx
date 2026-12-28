@@ -22,6 +22,7 @@ import {
   type Info,
   type LibrarySource,
 } from "./api";
+import { ScheduleSettings } from "./automatic";
 import { SourceDetails, SourceName } from "./source";
 
 export function Dialog({
@@ -75,29 +76,6 @@ export function Fold({
     </details>
   );
 }
-export function Diff({ text }: { text: string }) {
-  return (
-    <pre className="diff">
-      {text.split("\n").map((line, i) => (
-        <span
-          key={i}
-          className={
-            line.startsWith("+")
-              ? "plus"
-              : line.startsWith("-")
-                ? "minus"
-                : line.startsWith("@")
-                  ? "hunk"
-                  : ""
-          }
-        >
-          {line}
-          {"\n"}
-        </span>
-      ))}
-    </pre>
-  );
-}
 export function Speaker({ turn }: { turn: Turn }) {
   return (
     <div className="speaker">
@@ -132,7 +110,7 @@ export function Citation({
   );
 }
 
-function AddRepository({
+export function AddRepository({
   parent,
   close,
   registered,
@@ -265,7 +243,9 @@ export function Settings({
   activate,
   deleted,
   libraryAdded,
+  registrationSource,
 }: {
+  registrationSource?: string;
   info: Info;
   draft: Draft;
   close: () => void;
@@ -274,6 +254,10 @@ export function Settings({
   libraryAdded: () => void;
 }) {
   const [cfg, set] = useState(draft);
+  const [schedule, scheduleDiscovery] = useState(draft.schedule);
+  function resetConsent() {
+    scheduleDiscovery((s) => ({ ...s, mode: "manual" }));
+  }
   const [{ mode, api }, connect] = useState(() => connection(cfg));
   const [login, setLogin] = useState<CodexStatus>();
   const [attempt, retry] = useState(0);
@@ -296,9 +280,11 @@ export function Settings({
   }, [mode, attempt]);
   const [erase, confirm] = useState("");
   const [libraries, setLibraries] = useState<LibrarySource[]>([]);
+  const matches = libraries.filter((s) => s.label === registrationSource);
+  const registeredTarget = matches.length === 1 && !matches[0].unavailable;
   const [registering, setRegistering] = useState(false);
   const [panel, setPanel] = useState<"settings" | "clone" | "libraries">(
-    "settings",
+    registrationSource !== undefined ? "libraries" : "settings",
   );
   const [added, setAdded] = useState<string>();
   const addedRow = useRef<HTMLDivElement>(null);
@@ -329,11 +315,13 @@ export function Settings({
     set(next);
     if (k === "project") {
       connect(connection(next));
-    }
+      scheduleDiscovery(next.schedule);
+    } else resetConsent();
   }
   async function restore(key: string) {
     const next = await call("restore_folder", key);
     set(next);
+    resetConsent();
   }
   const blocked = cfg.missing.some((k) => ["project", "source"].includes(k));
   if (panel === "clone") {
@@ -410,9 +398,10 @@ export function Settings({
                       </button>
                       {!!cfg.worktrees?.length && (
                         <button
-                          onClick={async () =>
-                            set(await call("settings", true))
-                          }
+                          onClick={async () => {
+                            set(await call("settings", true));
+                            resetConsent();
+                          }}
                         >
                           Clear worktrees
                         </button>
@@ -433,6 +422,17 @@ export function Settings({
           );
         })}
         <h3>Registered skill sources</h3>
+        {registrationSource &&
+          (registeredTarget ? (
+            <p role="status">
+              <strong>{registrationSource}</strong> is registered.
+            </p>
+          ) : (
+            <p>
+              Add the repository or folder for{" "}
+              <strong>{registrationSource}</strong>.
+            </p>
+          ))}
         <section className="skillDirectories">
           <div className="row">
             <div>
@@ -483,7 +483,10 @@ export function Settings({
           <select
             id="connection"
             value={mode}
-            onChange={(e) => connect({ mode: e.target.value, api })}
+            onChange={(e) => {
+              connect({ mode: e.target.value, api });
+              resetConsent();
+            }}
           >
             <option value="off">Off · local only</option>
             <option value="codex">Codex subscription</option>
@@ -501,8 +504,9 @@ export function Settings({
               </button>
             </div>
             <p>
-              Reviews and discovery chats use your local Codex CLI in read-only
-              mode. Your plan’s usage limits apply.
+              Obo runs the local Codex CLI in read-only mode with its own
+              instructions for each task. Codex can still add permissions and
+              environment details. Your plan’s usage limits apply.
             </p>
           </>
         )}
@@ -532,14 +536,20 @@ export function Settings({
                       "OBO_API_KEY",
                     ][i]
                   }
-                  onChange={(e) =>
-                    connect({ mode, api: { ...api, [k]: e.target.value } })
-                  }
+                  onChange={(e) => {
+                    connect({ mode, api: { ...api, [k]: e.target.value } });
+                    resetConsent();
+                  }}
                 />
               </label>
             ))}
           </>
         )}
+        <ScheduleSettings
+          schedule={schedule}
+          change={scheduleDiscovery}
+          connected={mode !== "off"}
+        />
         {!first && (
           <Fold title="Manage local data">
             <p>
@@ -551,10 +561,10 @@ export function Settings({
             </button>
             <p>
               Deleting reviews permanently removes all saved decisions,
-              outcomes, undo copies, discovery results, scan progress, run
-              history, discovery chats, diagnoses, dismissals, assessments and
-              first-scan snapshots for {info.config.project}. Applied files stay
-              unchanged.
+              outcomes, undo copies, file attachments, discovery results, scan
+              progress, run history, ratings, benchmark results, usage totals,
+              discovery chats, diagnoses, dismissals, assessments and first-scan
+              snapshots for {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
               <input
@@ -581,7 +591,9 @@ export function Settings({
         <span>
           {blocked
             ? "Change or remove unavailable folders to continue."
-            : "Local data stays in your private state directory."}
+            : schedule.mode === "automatic"
+              ? "Saving authorises automatic model requests for pending history."
+              : "Local data stays in your private state directory."}
         </span>
         <button
           className="primary"
@@ -601,6 +613,11 @@ export function Settings({
                   : mode === "api"
                     ? api
                     : empty,
+                schedule.mode === "manual"
+                  ? { ...draft.schedule, mode: "manual" }
+                  : schedule.mode === "notify"
+                    ? { ...schedule, daily: draft.schedule.daily }
+                    : schedule,
               ),
             )
           }
@@ -609,5 +626,42 @@ export function Settings({
         </button>
       </footer>
     </Dialog>
+  );
+}
+
+export function ShareStep({
+  step,
+  checked,
+  disabled,
+  toggle,
+  scope,
+}: {
+  step: string;
+  checked: boolean;
+  disabled: boolean;
+  toggle: (next: boolean) => void;
+  scope: "discussion" | "review";
+}) {
+  return (
+    <div className="shareStep">
+      <label>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        Include my saved next step in this {scope}
+      </label>
+      <Fold
+        title={
+          checked
+            ? "Included in the model request"
+            : "Saved next step · local only"
+        }
+      >
+        <p className="plain">{step}</p>
+      </Fold>
+    </div>
   );
 }

@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS events_by_source ON instruction_events(json_extract(d
 CREATE TABLE IF NOT EXISTS sources(
  path TEXT PRIMARY KEY, inode TEXT, pos INTEGER, lines INTEGER, prefix TEXT,
  session TEXT, family TEXT, warnings INTEGER, pending INTEGER, running INTEGER,
- reason TEXT, mirrors INTEGER);
+ reason TEXT, mirrors INTEGER, compacted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS turns(
  id INTEGER PRIMARY KEY, ref TEXT UNIQUE, path TEXT, pos INTEGER, line INTEGER,
  session TEXT, native TEXT, role TEXT, stamp TEXT, checksum TEXT);
@@ -116,6 +116,14 @@ def check_header(state, kind, p, roots):
             state["running"] = 0
         if p.get("thread_id", state["session"]) != state["session"]:
             state["reason"] = "Mixed session IDs"
+    if kind == "compacted" or (
+        kind == "event_msg"
+        and (
+            p.get("type") == "context_compacted"
+            or (p.get("type") == "item_completed" and p["item"]["type"] == "ContextCompaction")
+        )
+    ):
+        state["compacted"] = state["lines"]
     if kind == "response_item" and p.get("type") == "message":
         state["mirrors"] = 1
 
@@ -157,7 +165,26 @@ class History:
                 != 1
             )
             db.executescript(SCHEMA + discovery.INDEX)
-            if "completed" not in {r[1] for r in db.execute("PRAGMA table_info(discovery_runs)")}:
+            if "compacted" not in {r[1] for r in db.execute("PRAGMA table_info(sources)")}:
+                db.execute("ALTER TABLE sources ADD COLUMN compacted INTEGER DEFAULT 0")
+                # Preserve indexed evidence for decision migration until the next refresh.
+                with db:
+                    db.execute("UPDATE sources SET prefix=''")
+            run_columns = {r[1] for r in db.execute("PRAGMA table_info(discovery_runs)")}
+            for column in ("requests", "metered", "inputs", "outputs"):
+                if column not in run_columns:
+                    db.execute(f"ALTER TABLE discovery_runs ADD COLUMN {column} INTEGER")
+            if "trigger_reason" not in run_columns:
+                db.execute("ALTER TABLE discovery_runs ADD COLUMN trigger_reason TEXT")
+            if "classification" not in {
+                r[1] for r in db.execute("PRAGMA table_info(discovery_scans)")
+            }:
+                db.execute("ALTER TABLE discovery_scans ADD COLUMN classification TEXT")
+            columns = {r[1] for r in db.execute("PRAGMA table_info(discovery_decisions)")}
+            for column in ("action", "basis", "decided", "recurrence", "previous_action"):
+                if column not in columns:
+                    db.execute(f"ALTER TABLE discovery_decisions ADD COLUMN {column} TEXT")
+            if "completed" not in run_columns:
                 db.execute("ALTER TABLE discovery_runs ADD COLUMN completed INTEGER DEFAULT 0")
                 db.execute("UPDATE discovery_runs SET completed=size WHERE state='complete'")
                 db.commit()
@@ -233,6 +260,7 @@ class History:
                 "running": 0,
                 "reason": "",
                 "mirrors": 0,
+                "compacted": 0,
             }
         state["pending"] = 0
         while raw := stream.readline():
@@ -262,7 +290,7 @@ class History:
         state["prefix"] = hasher.hexdigest()
         self.db.execute(
             """INSERT OR REPLACE INTO sources VALUES(
-            :path,:inode,:pos,:lines,:prefix,:session,:family,:warnings,:pending,:running,:reason,:mirrors)""",
+            :path,:inode,:pos,:lines,:prefix,:session,:family,:warnings,:pending,:running,:reason,:mirrors,:compacted)""",
             state,
         )
 

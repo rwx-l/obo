@@ -1,0 +1,109 @@
+import shutil
+import threading
+from importlib import import_module
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from dev import ROOT, Development, sources
+from obo.app import App
+from obo.common import Problem
+from obo.desktop import Bridge
+
+
+@pytest.fixture
+def dev(tmp_path):
+    root = tmp_path / "checkout"
+    shutil.copytree(ROOT / "obo", root / "obo")
+    assets = root / "obo/assets"
+    assets.mkdir(exist_ok=True)
+    for name, content in (("app.js", ""), ("style.css", ""), ("navigation.json", "{}")):
+        (assets / name).write_text(content)
+    window = Mock()
+    window.title = "Obo"
+    window.events.loaded.wait.return_value = False  # Drive reloads directly.
+    window.evaluate_js.return_value = "obo"
+    bridge = Bridge(App(tmp_path / "state"), lambda: None)
+    bridge.terminal = Mock()
+    runtime = Development(window, bridge, root)
+    try:
+        yield runtime
+    finally:
+        runtime.close()
+
+
+def test_only_the_trusted_checkout_is_added_to_terminal_targets(dev):
+    target = [str(dev.root)]
+    assert "error" in dev.bridge.invoke("codex_tab", target)
+    assert "error" in dev.invoke("codex_tab", [str(dev.root.parent)])
+    dev.invoke("codex_tab", target)
+    dev.bridge.terminal.select.assert_called_once_with(str(dev.root))
+
+
+def test_bad_edit_preserves_running_backend_and_retry_keeps_lock(dev):
+    old = dev.bridge
+    home = old._app.home
+    changed = {Path("obo/app.py")}
+    path = dev.root / "obo/app.py"
+    original = path.read_text()
+    path.write_text("def incomplete(")
+    with pytest.raises(SyntaxError):
+        dev.reload(changed, sources(dev.root))
+    dev.window.load_html.assert_not_called()
+    assert "value" in dev.invoke("info", [])
+    path.write_text(original)
+    assert dev.reload(changed, sources(dev.root))
+    assert dev.bridge is not old
+    assert dev.bridge.terminal is old.terminal
+    assert old._app.guard.closed
+    with pytest.raises(Problem, match="already open"):
+        App(home)
+    assert "value" in dev.invoke("info", [])
+
+
+def test_reload_waits_for_running_call_and_dialog(dev):
+    started = threading.Event()
+    release = threading.Event()
+    pending = threading.Event()
+    dev.window.set_title.side_effect = lambda title: pending.set()
+
+    def busy():
+        started.set()
+        release.wait(5)
+
+    dev.bridge._app.info = busy
+    worker = threading.Thread(target=dev.invoke, args=("info", []))
+    worker.start()
+    assert started.wait(2)
+    reload = threading.Thread(target=dev.reload, args=({Path("obo/app.py")}, sources(dev.root)))
+    reload.start()
+    try:
+        assert pending.wait(3)
+        dev.window.load_html.assert_not_called()
+        dev.window.evaluate_js.return_value = None
+        release.set()
+        worker.join(2)
+        pending.clear()
+        assert pending.wait(2)
+        dev.window.load_html.assert_not_called()
+        dev.window.evaluate_js.return_value = "Metrics"
+        reload.join(3)
+        dev.window.load_html.assert_called_once()
+        assert 'data-resume="Metrics"' in dev.window.load_html.call_args.args[0]
+    finally:
+        release.set()
+
+
+def test_markdown_change_reloads_the_backend(dev):
+    path = Path("obo/agent/instructions/discovery-scope.md")
+    source = dev.root / path
+    before = sources(dev.root)
+    source.write_text("Updated scope.\n" + source.read_text())
+    latest = sources(dev.root)
+    assert latest[path] != before[path]
+    assert dev.reload({path}, latest)
+    app = import_module(type(dev.bridge._app).__module__)
+    discovery = app.discovery
+    assert discovery.ASSESS_PROMPT.startswith("Updated scope.\n")
+    assert discovery.SCAN_PROMPT.startswith("Updated scope.\n")

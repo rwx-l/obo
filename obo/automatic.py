@@ -1,0 +1,115 @@
+"""Per-project discovery triggers and a durable budget for unattended requests."""
+
+from datetime import datetime
+from math import ceil
+
+from . import discovery
+from .common import require
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS discovery_schedule(
+ project TEXT PRIMARY KEY, day TEXT, used INTEGER DEFAULT 0, paused TEXT, deferred TEXT);
+"""
+DEFAULTS = {
+    "mode": "manual",
+    "conversations": 5,
+    "exchanges": discovery.BATCH,
+    "compaction": True,
+    "idle": 15,
+    "daily": 10,
+}
+
+
+def validate(options, connection):
+    if options is None:
+        return DEFAULTS.copy()
+    require(isinstance(options, dict) and options.keys() <= DEFAULTS.keys(), "Invalid schedule.")
+    settings = {**DEFAULTS, **options}
+    mode = settings["mode"]
+    require(mode in ("manual", "notify", "automatic"), "Choose a discovery mode.")
+    require(mode == "manual" or connection, "Connect a model to schedule discovery.")
+    require(type(settings["compaction"]) is bool, "Choose whether to check compactions.")
+    for name in ("conversations", "exchanges", "idle", "daily"):
+        value = settings[name]
+        minimum = 1 if name == "daily" else 0
+        require(
+            type(value) is int and minimum <= value <= 10000,
+            "Use whole numbers up to 10,000 and a positive daily request limit.",
+        )
+    require(
+        mode == "manual"
+        or any(settings[k] for k in ("conversations", "exchanges", "idle", "compaction")),
+        "Enable at least one discovery trigger.",
+    )
+    return settings
+
+
+def evaluate(db, config, now):
+    settings = config["schedule"]
+    row = db.execute(
+        "SELECT * FROM discovery_schedule WHERE project=?", (config["project"],)
+    ).fetchone()
+    used = row["used"] if row and row["day"] == now[:10] else 0
+    remaining = max(0, settings["daily"] - used)
+    compacted = dict(db.execute("SELECT path,compacted FROM sources WHERE compacted>0"))
+    sessions = set()
+    refs = []
+    compact = False
+    for item in discovery.exchanges(db, config):
+        if item["pattern"] is None:
+            refs.append(item["ref"])
+            sessions.add(item["session"])
+            if item["line"] < compacted.get(item["path"], 0):
+                compact = True
+
+    idle = None
+    if refs and settings["idle"]:
+        stamp = db.execute("SELECT max(unixepoch(stamp)) FROM turns").fetchone()[0]
+        if stamp is not None:
+            elapsed = datetime.fromisoformat(now).timestamp() - stamp
+            idle = max(0, ceil(settings["idle"] - elapsed / 60))
+    reason = None
+    if settings["mode"] == "automatic" and row and row["deferred"] in refs:
+        reason = "Unfinished batch"
+    elif settings["compaction"] and compact:
+        reason = "Context compacted"
+    elif settings["conversations"] and len(sessions) >= settings["conversations"]:
+        reason = "Conversation threshold"
+    elif settings["exchanges"] and len(refs) >= settings["exchanges"]:
+        reason = "Exchange threshold"
+    elif idle == 0:
+        reason = "Inactivity"
+    return {
+        "reason": reason,
+        "pending": len(refs),
+        "conversations": len(sessions),
+        "idle": idle,
+        "remaining": remaining,
+        "paused": row["paused"] if row and settings["mode"] == "automatic" else None,
+    }, refs
+
+
+def pause(db, project, message):
+    db.execute(
+        """INSERT INTO discovery_schedule(project,paused) VALUES(?,?)
+           ON CONFLICT(project) DO UPDATE SET paused=excluded.paused""",
+        (project, message),
+    )
+
+
+def reserve(db, config, now):
+    # Commit before sending. A crash may consume quota and must not trigger a silent retry.
+    with db:
+        attempt = db.execute(
+            """INSERT INTO discovery_schedule(project,day,used,paused) VALUES(?,?,1,?)
+               ON CONFLICT(project) DO UPDATE SET day=excluded.day, paused=excluded.paused,
+               used=CASE WHEN day=excluded.day THEN used+1 ELSE 1 END
+               WHERE day IS NOT excluded.day OR used < ?""",
+            (
+                config["project"],
+                now[:10],
+                "Previous request interrupted.",
+                config["schedule"]["daily"],
+            ),
+        )
+        require(attempt.rowcount == 1, "Daily request limit reached.")

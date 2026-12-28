@@ -19,7 +19,7 @@ const fileStatus: Record<string, string> = {
   T: "Type changed",
 };
 
-function UpdatePreview({ plan }: { plan: Update }) {
+export function UpdatePreview({ plan }: { plan: Update }) {
   return (
     <>
       <div className="row revisions">

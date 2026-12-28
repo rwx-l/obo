@@ -2,11 +2,12 @@
 
 import os
 import re
+import secrets
 import stat
 from pathlib import Path
 
-from . import folders, inventory, skills
-from .common import Problem, digest, directory, require
+from . import folders, inventory, libraries, skills
+from .common import Problem, digest, directory, open_regular, require
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS project_links(
@@ -92,7 +93,9 @@ def check_project(project, destination, state):
             not folder.is_symlink() and (not folder.exists() or folder.is_dir()),
             "The project skill path must use regular directories.",
         )
-    if folders.checkout(project):
+    if folders.checkout(project) or any(
+        os.path.lexists(p / ".git") for p in (project, *project.parents)
+    ):
         tracked = skills.git(project, "ls-files", "-z", "--", str(destination.relative_to(project)))
         require(not tracked, "This project path is tracked by Git. Manage it in the repository.")
 
@@ -146,3 +149,136 @@ def apply(db, config, choice):
             os.fsync(fd)
         with db:
             db.execute("DELETE FROM project_links WHERE project=? AND name=?", (str(project), name))
+
+
+def fingerprint(folder, sha256):
+    """Compare complete skill trees, including hidden files and executable flags."""
+    root = ""
+    files = {}
+    remaining = 16_000_000
+    pending = [folder]
+    while pending:
+        parent = pending.pop()
+        with directory(parent) as fd, os.scandir(fd) as entries:
+            info = os.fstat(fd)
+            require(info.st_uid == os.getuid(), "Choose a skill directory you own.")
+            if parent == folder:
+                root = digest([info.st_dev, info.st_ino])
+            for entry in entries:
+                path = parent / entry.name
+                relative = path.relative_to(folder)
+                require(
+                    len(files) < 512 and len(relative.parts) <= 16 and entry.name != ".git",
+                    "This folder cannot be compared automatically.",
+                )
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(path)
+                    files[str(relative)] = None
+                    continue
+                require(
+                    entry.is_file(follow_symlinks=False), "Check special files and links manually."
+                )
+                with open_regular(fd, entry.name) as stream:
+                    info = os.fstat(stream.fileno())
+                    require(
+                        info.st_uid == os.getuid()
+                        and info.st_nlink == 1
+                        and not info.st_mode & 0o7000
+                        and info.st_size <= remaining,
+                        "Check file ownership, links, permissions and size.",
+                    )
+                    data = stream.read(remaining + 1)
+                    remaining -= len(data)
+                    require(remaining >= 0, "Skill exceeds the comparison limit.")
+                    files[str(relative)] = (digest(data), info.st_mode & 0o111)
+    skill = files.get("SKILL.md")
+    require(
+        skill and skill[0] == sha256,
+        "Skill changed. Refresh Agent Configuration.",
+    )
+    return root, digest(files)
+
+
+def check_copy(config, state, registered, source):
+    project = Path(config["project"])
+    folder = project / ".agents/skills"
+    with directory(source) as fd:
+        name = skills.split(skills.contents(fd)[0])[2]["name"]
+    destination = folder / name
+    require(
+        re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", name)
+        and not source.is_relative_to(folder)
+        and not folder.is_relative_to(source)
+        and not destination.is_relative_to(config["source"])
+        and not Path(config["source"]).is_relative_to(destination)
+        and not any(Path(path).is_relative_to(destination) for path in registered)
+        and not any(os.path.lexists(p / ".git") for p in (folder, folder.parent))
+        and not os.path.lexists(folder / "SKILL.md"),
+        "Choose an independent project copy and registered source.",
+    )
+    check_project(project, destination, state)
+    require(
+        destination.stat().st_dev == state.stat().st_dev, "The backup needs the same filesystem."
+    )
+    return destination
+
+
+def consolidation(db, config, state, key, sha256):
+    _, registered = libraries.index(db, state)
+    item = next((s for s in registered.values() if s.key == key), None)
+    if item is None:
+        raise Problem("Refresh the registered skills.")
+    source = (item.folder / item.path).parent
+    destination = check_copy(config, state, registered, source)
+    shared_id, shared = fingerprint(source, sha256)
+    local_id, local = fingerprint(destination, sha256)
+    require(shared == local, "The skill folders differ. Review the files before linking.")
+    return {
+        "key": key,
+        "action": "consolidate",
+        "sha256": sha256,
+        "source": str(source),
+        "destination": str(destination),
+        "source_id": shared_id,
+        "local_id": local_id,
+        "tree": local,
+    }
+
+
+def consolidate(db, config, state, plan):
+    """Keep the original directory intact, including on a failed link or database write."""
+    destination = Path(plan["destination"])
+    name, source = destination.name, plan["source"]
+    backup = state / ("skill-backup-" + secrets.token_hex(12))
+    with directory(destination.parent) as fd, directory(state) as home:
+        os.mkdir(backup.name, mode=0o700, dir_fd=home)
+        with directory(backup) as saved:
+            os.rename(name, name, src_dir_fd=fd, dst_dir_fd=saved)
+            receipt = None
+            try:
+                os.fsync(saved)
+                os.fsync(home)
+                require(
+                    fingerprint(backup / name, plan["sha256"]) == (plan["local_id"], plan["tree"])
+                    and fingerprint(Path(source), plan["sha256"])
+                    == (plan["source_id"], plan["tree"]),
+                    "Skills changed. Refresh Agent Configuration.",
+                )
+                os.symlink(source, name, dir_fd=fd)
+                receipt = identity(fd, name, source)
+                os.fsync(fd)
+                with db:
+                    db.execute(
+                        "INSERT OR REPLACE INTO project_links VALUES(?,?,?,?)",
+                        (config["project"], name, source, receipt),
+                    )
+            except Exception:
+                if receipt and identity(fd, name, source) == receipt:
+                    os.unlink(name, dir_fd=fd)
+                if name in os.listdir(fd):
+                    raise Problem(
+                        f"The project path is occupied. Recover the original from {backup}."
+                    ) from None
+                os.rename(name, name, src_dir_fd=saved, dst_dir_fd=fd)
+                raise
+    return str(backup / name)

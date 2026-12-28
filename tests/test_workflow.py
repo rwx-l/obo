@@ -412,7 +412,7 @@ def test_bad_endpoint(url):
 
 
 @pytest.mark.parametrize(
-    "mode", ["success", "redirect", "timeout", "malformed", "quota", "limited"]
+    "mode", ["success", "scan", "redirect", "timeout", "malformed", "quota", "limited"]
 )
 def test_http(f, mode, monkeypatch):
     requests = []
@@ -438,9 +438,14 @@ def test_http(f, mode, monkeypatch):
                 self.send_header("Location", "/again")
             self.end_headers()
             content = json.dumps(f.fake({}, body)) if mode == "success" else "bad json"
+            if mode == "scan":
+                content = '{"patterns":[]}'
             self.wfile.write(
                 json.dumps(
-                    {"choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
+                    {
+                        "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 200, "completion_tokens": 12},
+                    }
                 ).encode()
             )
 
@@ -458,8 +463,14 @@ def test_http(f, mode, monkeypatch):
                 },
             )
             f.app.sender = model.send
-            preview = f.preview()
-            if mode == "success":
+            preview = (
+                f.app.preview_scan(f.app.scan_batch()["refs"]) if mode == "scan" else f.preview()
+            )
+            if mode == "scan":
+                f.app.analyse_scan(preview["token"])
+                p = f.app.metrics()["performance"]
+                assert p["metered"] == 1 and p["inputs"] == 200 and p["outputs"] == 12
+            elif mode == "success":
                 assert f.app.analyse(preview["token"])
             else:
                 messages = {"quota": "quota", "limited": "rate limit", "timeout": "timed out"}
@@ -564,3 +575,20 @@ def test_fresh_launch_uses_private_obo_state(tmp_path, monkeypatch):
         assert (tmp_path / "obo/private.sqlite").stat().st_mode & 0o077 == 0
     finally:
         os.umask(previous)
+
+
+def test_local_verification_queue_checks_active_project_without_claiming_success(f):
+    rid = f.accept()
+    f.app.change(rid)
+    f.calls.clear()
+    scope = [str(f.project), str(f.source)]
+    bridge = Bridge(f.app, lambda: None)
+    assert "error" in bridge.invoke("verification_queue", [str(f.project), "other"])
+    result = bridge.invoke("verification_queue", scope)["value"]
+    (review,) = result["reviews"]
+    assert result["checked"] and review["matches"] and review["id"] == rid
+    assert review["outcome"] == "untested"
+    f.path.write_text(f.path.read_text() + "Edited elsewhere.\n")
+    (changed,) = bridge.invoke("verification_queue", scope)["value"]["reviews"]
+    assert not changed["matches"]
+    assert f.app.get(rid)["outcome"] == "untested" and not f.calls

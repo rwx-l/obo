@@ -1,0 +1,45 @@
+::highlight(obo-match) {
+  background: #ffe590;
+  color: #312307;
+}
+::highlight(obo-current) {
+  background: #ff983d;
+  color: #301600;
+}
+.pageFind {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--dim);
+}
+.pageFind input {
+  width: min(300px, 44%);
+  padding: 5px 8px;
+  color: var(--ink);
+}
+.pageFind span {
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 80px;
+}
+.pageFind button {
+  padding: 6px;
+}
+:has(> .findDraft) {
+  position: relative;
+}
+.findDraft {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+}

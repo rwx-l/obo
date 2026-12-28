@@ -8,9 +8,10 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .common import Problem, require
+from . import guidance
+from .common import Problem, metered, require
 
-TIMEOUT = 120
+TIMEOUT = guidance.REQUESTS["codex_timeout_seconds"]
 # Keep the CLI's login store and system keyring, excluding provider overrides,
 # API keys, project secrets and any enclosing Codex session.
 ENVIRONMENT = (
@@ -76,12 +77,16 @@ def failure(events, stderr):
     return "Codex review failed. Check the CLI version and sign-in, then try again."
 
 
-def review(prompt, limit):
+def review(instructions, context, limit):
+    require(instructions.strip(), "Missing model instructions for Codex.")
     login = status()
     require(login["ready"], login["message"])
     try:
         with TemporaryDirectory(prefix="obo-review-") as folder:
             output = Path(folder) / "answer.json"
+            # Override the CLI's base instructions for this request only.
+            prompt_file = Path(folder) / "instructions.md"
+            prompt_file.write_text(instructions, encoding="utf-8")
             args = [
                 "codex",
                 "-a",
@@ -90,6 +95,7 @@ def review(prompt, limit):
                 "--ephemeral",
                 "--json",
                 "--ignore-user-config",
+                "--strict-config",
                 "--ignore-rules",
                 "--skip-git-repo-check",
                 "--sandbox",
@@ -103,15 +109,22 @@ def review(prompt, limit):
                 "-c",
                 'model_provider="openai"',
                 "-c",
+                f"model_instructions_file={json.dumps(str(prompt_file), ensure_ascii=False)}",
+                "-c",
                 "project_doc_max_bytes=0",
                 "-c",
                 "features.skip_host_skill_discovery=true",
+                "-c",
+                "skills.bundled.enabled=false",
+                "-c",
+                "skills.include_instructions=false",
             ]
             for feature in (
                 "shell_tool",
                 "apps",
                 "plugins",
                 "hooks",
+                "goals",
                 "browser_use",
                 "computer_use",
             ):
@@ -127,7 +140,7 @@ def review(prompt, limit):
                 stderr=subprocess.PIPE,
             ) as proc:
                 try:
-                    events, stderr = proc.communicate(prompt.encode(), timeout=TIMEOUT)
+                    events, stderr = proc.communicate(context.encode(), timeout=TIMEOUT)
                 except subprocess.TimeoutExpired as exc:
                     # The npm launcher can have a separate native CLI child.
                     try:
@@ -140,7 +153,15 @@ def review(prompt, limit):
             with output.open("rb") as stream:
                 raw = stream.read(limit + 1)
             require(len(raw) <= limit, "Model response exceeded 64 KiB.")
-            return json.loads(raw)
+            answer = json.loads(raw)
+            for line in reversed(events.splitlines()):
+                try:
+                    event = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(event, dict) and event.get("type") == "turn.completed":
+                    return metered(answer, event.get("usage"), "input_tokens", "output_tokens")
+            return answer
     except OSError as exc:
         raise Problem(
             "Could not run Codex or read its response. Check the CLI installation."

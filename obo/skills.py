@@ -13,7 +13,7 @@ import yaml
 from .common import Problem, digest, directory, open_regular, require
 
 
-def git(root, *args, optional=False, protocols=None):
+def git(root, *args, optional=False, protocols=None, index=None, data=None, diagnose=False):
     # Avoid inherited repo selectors, external diff helpers, fsmonitor and hooks.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(
@@ -23,6 +23,12 @@ def git(root, *args, optional=False, protocols=None):
         GIT_NO_LAZY_FETCH="1",
         GIT_NO_REPLACE_OBJECTS="1",
     )
+    # check-ignore takes paths, rejects pathspec magic and returns 1 for no match.
+    checking_ignore = args[0] == "check-ignore"
+    if checking_ignore:
+        del env["GIT_LITERAL_PATHSPECS"]
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
     if protocols:
         env.update(GIT_ALLOW_PROTOCOL=protocols, GIT_ASKPASS="/bin/false")
     # A new clone uses its pinned directory even if an ancestor is moved.
@@ -41,12 +47,40 @@ def git(root, *args, optional=False, protocols=None):
         check=False,
         pass_fds=(root,) if pinned else (),
         env=env,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if data is None else None,
+        input=data,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE if diagnose else subprocess.DEVNULL,
         timeout=60 if protocols else 10,
     )
-    if run.returncode:
+    if run.returncode and not (checking_ignore and run.returncode == 1):
+        if diagnose:
+            # Remote errors can contain credentials or untrusted server messages.
+            error = run.stderr.lower()
+            if any(
+                s in error
+                for s in (
+                    b"could not read username",
+                    b"could not read password",
+                    b"authentication failed",
+                    b"terminal prompts disabled",
+                )
+            ):
+                raise Problem(
+                    "Git could not sign in. Configure a Git credential helper or use an SSH remote."
+                )
+            if b"permission denied (publickey)" in error:
+                raise Problem("SSH authentication failed. Check your key and SSH agent.")
+            if b"protected branch" in error or b"repository rule" in error:
+                raise Problem(
+                    "Branch rules rejected the push. Check the repository's pull request requirements."
+                )
+            if b"403" in error or b"permission denied" in error or b"write access" in error:
+                raise Problem("The remote denied access. Check your repository permissions.")
+            if b"non-fast-forward" in error or b"fetch first" in error:
+                raise Problem("The remote branch changed. Fetch and review it before pushing.")
+            if b"could not resolve" in error or b"failed to connect" in error:
+                raise Problem("Git could not connect to the remote. Check your network.")
         if optional:
             return None
         raise Problem("Choose a readable Git checkout with tracked skills.")
@@ -93,11 +127,24 @@ def split(text):
     return head[0], text[head.end() :], meta
 
 
-def contents(fd):
-    with open_regular(fd, "SKILL.md") as stream:
+def contents(fd, name="SKILL.md", *, identity=None):
+    if identity is not None:
+        folder = os.fstat(fd)
+        require(digest([folder.st_dev, folder.st_ino]) == identity, "File directory changed.")
+    with open_regular(fd, name) as stream:
         info = os.fstat(stream.fileno())
-        require(info.st_size <= 2_000_000, "Skill exceeds 2 MB.")
-        return stream.read().decode(), stat.S_IMODE(info.st_mode)
+        require(info.st_size <= 2_000_000, "File exceeds 2 MB.")
+        raw = stream.read(2_000_001)
+        require(len(raw) <= 2_000_000, "File exceeds 2 MB.")
+        if identity is not None:
+            require(
+                info.st_uid == os.getuid()
+                and info.st_nlink == 1
+                and not stat.S_IMODE(info.st_mode) & 0o7000,
+                "Choose a regular file you own without hard links or special mode bits.",
+            )
+            require(b"\x00" not in raw, "Choose a UTF-8 text file.")
+        return raw.decode(), stat.S_IMODE(info.st_mode)
 
 
 def read(root, path):
@@ -182,8 +229,8 @@ def diff(before, after, path):
     return "".join(s if s.endswith("\n") else s + "\n\\ No newline at end of file\n" for s in lines)
 
 
-def substitute(text, old, replacement):
-    head, body, _ = split(text)
+def substitute(text, old, replacement, *, skill=True):
+    head, body, _ = split(text) if skill else ("", text, None)
     require(
         isinstance(old, str) and old.strip() and isinstance(replacement, str),
         "Supply an existing passage and a replacement.",
@@ -195,15 +242,16 @@ def substitute(text, old, replacement):
     pos = normalized.find(old)
     require(
         pos >= 0 and normalized.find(old, pos + 1) < 0,
-        "The quoted passage must occur exactly once in the skill body. Include a neighbouring line.",
+        "The quoted passage must occur exactly once in the editable text. Include a neighbouring line.",
     )
     require(old != replacement, "The replacement would make no change.")
     lines = set(re.findall(r"\r?\n", body)) or set(re.findall(r"\r?\n", head))
-    require(len(lines) <= 1, "Resolve mixed line endings before changing this skill.")
+    require(len(lines) <= 1, "Resolve mixed line endings before changing this file.")
     eol = next(iter(lines), "\n")
     result = head + body.replace(old.replace("\n", eol), replacement.replace("\n", eol), 1)
-    split(result)
-    require(len(result.encode()) <= 2_000_000, "Skill exceeds 2 MB.")
+    if skill:
+        split(result)
+    require(len(result.encode()) <= 2_000_000, "File exceeds 2 MB.")
     return result
 
 
@@ -211,8 +259,17 @@ def write(source, expected, result, mode):
     root, path = source.folder, source.path
     if source.kind == "git":
         require(path in tracked(root), "Target is no longer tracked.")
+    name = Path(path).name
+    identity = source.identity if source.kind == "file" else None
+    require(identity is not None or name == "SKILL.md", "Invalid skill path.")
     parent = root / Path(path).parent
     with directory(parent) as fd:
+        if identity is not None:
+            # Verify the pinned folder before creating a temporary copy of the file.
+            require(
+                contents(fd, name, identity=identity) == (expected, mode),
+                "File changed before replacement. Reopen the review.",
+            )
         temp = ".obo-" + secrets.token_hex(16)
         out = os.open(temp, os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=fd)
         try:
@@ -222,13 +279,13 @@ def write(source, expected, result, mode):
                 os.fchmod(stream.fileno(), mode)
                 os.fsync(stream.fileno())
             require(
-                contents(fd) == (expected, mode),
+                contents(fd, name, identity=identity) == (expected, mode),
                 "File changed before replacement. Reopen the review.",
             )
-            os.replace(temp, "SKILL.md", src_dir_fd=fd, dst_dir_fd=fd)
+            os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
             os.fsync(fd)
             require(
-                contents(fd) == (result, mode),
+                contents(fd, name, identity=identity) == (result, mode),
                 "Could not verify the write. Check the working file.",
             )
         finally:

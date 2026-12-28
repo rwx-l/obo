@@ -13,6 +13,9 @@ requires-python = ">=3.11"
 dependencies = [
     "pywebview==6.2.1",
     "PyYAML>=6.0.2,<7",
+    "tree-sitter==0.26.1",
+    "tree-sitter-python==0.25.0",
+    "tree-sitter-typescript==0.23.2",
     "backports.zstd>=1,<2; python_version < '3.14'",
 ]
 
@@ -24,7 +27,7 @@ packages = ["obo"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-obo = ["assets/*"]
+obo = ["assets/*", "agent/*/*.md", "agent/skills/*/SKILL.md"]
 
 [tool.ruff]
 line-length = 100

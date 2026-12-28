@@ -1,0 +1,505 @@
+.configuration > aside {
+  overflow: auto;
+}
+.configFilters {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+  max-height: 65%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.configFilters input[type="search"] {
+  margin: 10px 0;
+  width: 100%;
+}
+.configFilters > button {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 6px 9px;
+  justify-content: flex-start;
+}
+.configFilters > button span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.configFilters > button:hover {
+  background: #edf1f7;
+}
+.configFilters > button[aria-pressed="true"],
+.configView [aria-pressed="true"] {
+  background: #e7efff;
+  color: var(--blue);
+}
+.configFilters details {
+  font-size: 13px;
+  margin-top: 8px;
+}
+.configTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+.configTools button {
+  padding: 5px 7px;
+}
+.configuration .result b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.configuration .result small {
+  line-height: 1.5;
+}
+.configTarget {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.configuration .targetPath {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.configBody {
+  padding: 21px 26px;
+  overflow-wrap: anywhere;
+}
+.configBody h2 {
+  margin: 3px 0;
+}
+.configTitle > .actions {
+  flex-shrink: 0;
+}
+.configBody [role="status"] {
+  color: #11734d;
+}
+.dialog.configEditor {
+  width: min(980px, 92vw);
+}
+.configEditor small {
+  margin: 6px 0 12px;
+}
+.configEditor textarea {
+  display: block;
+  height: 50vh;
+  margin: 0 0 4px;
+  line-height: var(--reading-line-height);
+  tab-size: 4;
+}
+.configBody > p {
+  margin: 9px 0 12px;
+}
+.configCard {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 15px;
+  margin: 12px 0;
+}
+.configCard > strong,
+.workflowScope strong {
+  font-weight: 600;
+  line-height: var(--reading-line-height);
+}
+.configLinks {
+  display: grid;
+  grid-template-columns: 155px 1fr;
+  margin-top: 6px;
+}
+.configLinks + .configLinks {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.configLinks small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--control-font);
+}
+.configLinks [role="link"] {
+  grid-column: 2;
+  justify-self: start;
+  display: block;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: normal;
+  padding: 5px 6px;
+  color: var(--blue);
+  border: none;
+}
+.configView {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+.configView button {
+  padding: 5px 9px;
+  color: var(--blue);
+  white-space: normal;
+}
+.configView button[aria-pressed="true"] {
+  border-color: #93b4f9;
+}
+.configReview {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.configReview button {
+  flex-shrink: 0;
+}
+.configCard > small {
+  margin-top: 8px;
+}
+.configCode {
+  margin: 10px 0 0;
+  max-height: none;
+}
+.guidanceSource {
+  margin: 14px 0;
+  line-height: var(--reading-line-height);
+}
+.guidanceSource p {
+  margin: 9px 0;
+}
+.promptSection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  overflow: hidden;
+}
+.promptText {
+  background: white;
+  grid-area: 1 / 1;
+  padding: 5px 16px 4px;
+}
+.promptSection:first-child .promptText {
+  padding-top: 12px;
+}
+.promptSection:last-child .promptText {
+  padding-bottom: 12px;
+}
+.promptSection:first-child {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+.promptSection:last-child {
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+.promptSection button {
+  grid-area: 1 / 2;
+  /* Only the prompt text determines the row height. */
+  container-type: size;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  color: #475569;
+  background: #f3f4f6;
+  border: 0;
+  border-radius: 0;
+  padding: 7px 0;
+  white-space: nowrap;
+  text-align: left;
+  user-select: none;
+}
+.promptSection:nth-child(even) button {
+  background: #e7e9ed;
+}
+.promptSection button:is(:hover, :focus-visible) {
+  background: #dce5f5;
+  color: var(--blue);
+}
+.promptSection button:is(:hover, :focus-visible) + .promptText {
+  background: #f1f5fc;
+}
+.promptSection button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+/* Generated labels stay out of text selections and the clipboard. */
+.promptSection button::after {
+  content: attr(data-name);
+  /* WebKitGTK forces the button itself to use horizontal writing. */
+  writing-mode: vertical-rl;
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (height < 56px) {
+  .promptSection button::after {
+    display: none;
+  }
+  .promptSection svg {
+    margin-block: auto;
+    margin-inline: auto;
+  }
+}
+.promptSection button:is(:hover, :focus-visible)::after {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.promptSection svg {
+  order: 1;
+  width: 14px;
+  height: 14px;
+}
+.guidanceSource .sourceBullet {
+  padding-left: 1em;
+  text-indent: -1em;
+  margin-block: 3px;
+}
+.guidanceSource code {
+  display: inline;
+  white-space: inherit;
+  background: #edeafa;
+  color: #5a398a;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.guidanceSource pre {
+  margin: 12px 0;
+  background: #f7f9fc;
+  padding: 12px 16px;
+}
+.promptSection pre {
+  border: 0;
+  background: transparent;
+}
+.promptText > :first-child {
+  margin-top: 0;
+}
+.promptText > :last-child {
+  margin-bottom: 0;
+}
+.guidanceSource .jsonLine {
+  display: block;
+  padding-left: 4ch;
+  text-indent: -4ch;
+}
+.guidanceSource .jsonKey {
+  color: #244db4;
+}
+.guidanceSource .jsonValue {
+  color: #12644f;
+}
+.assessmentFormat table {
+  width: 100%;
+  table-layout: fixed;
+  margin: 18px 0;
+  border-collapse: collapse;
+  text-align: left;
+  line-height: var(--reading-line-height);
+}
+.assessmentFormat caption {
+  text-align: left;
+}
+.assessmentFormat caption p {
+  margin: 3px 0 9px;
+}
+.assessmentFormat :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.assessmentFormat :is(th, strong) {
+  font-weight: 600;
+}
+.assessmentFormat thead {
+  background: var(--soft);
+}
+.assessmentFormat th:first-child {
+  width: 12em;
+}
+.assessmentFormat tbody th {
+  color: #244db4;
+}
+.assessmentFormat td ul {
+  margin: 4px 0 0;
+  padding-left: 1.3em;
+  color: #12644f;
+}
+.configuration .controlLabel {
+  color: var(--blue);
+  white-space: normal;
+}
+.controlEvidence .row {
+  font-size: 13px;
+}
+.controlEvidence .configCode {
+  padding: 10px 0;
+  max-height: 340px;
+  overflow: auto;
+}
+.controlEvidence .configCode:has(> span) {
+  white-space: pre;
+}
+.controlEvidence .configCode > span {
+  display: block;
+  min-height: 1.65em;
+  padding: 0 12px;
+  width: max-content;
+  min-width: 100%;
+}
+.controlEvidence .configCode > span::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--dim);
+  user-select: none;
+}
+.controlEvidence .configCode .matched {
+  background: #e6efff;
+  box-shadow: inset 3px 0 var(--blue);
+}
+.controlEvidence .configCode:not(:has(> span)) {
+  padding-inline: 12px;
+}
+
+.configCard code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 4px 0 10px;
+}
+.skillCopies p {
+  margin: 10px 0;
+}
+.skillCopies .dialog .pad {
+  overflow: auto;
+}
+
+.workflowScope p {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 8px;
+  margin: 7px 0;
+  font-size: 14px;
+}
+.workflowScope small,
+.workflowCheck small {
+  display: block;
+  margin: 6px 0;
+}
+.configuration .result code,
+.configTitle code,
+code.inline {
+  display: inline;
+  white-space: inherit;
+  color: inherit;
+  background: #edf1f7;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.workflowCheck {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  margin: 10px 0 16px;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.workflowCheck > details {
+  margin-top: 12px;
+}
+.workflowCheck > details > summary {
+  font-weight: 600;
+  color: var(--blue);
+}
+.workflowCheck label {
+  display: block;
+  margin: 12px 0;
+}
+.workflowCheck input:not([type="checkbox"]) {
+  margin-top: 6px;
+}
+.workflowCheck > .overlay {
+  z-index: 10;
+}
+.workflowScope strong {
+  color: var(--dim);
+}
+.workflowCheck > details {
+  padding: 5px 0;
+}
+
+.routeMap {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 15px 4px;
+  font-size: 14px;
+}
+.routeMap > small {
+  display: block;
+  margin: 6px 0;
+}
+.routePath {
+  margin: 12px 0;
+}
+.routeConditions {
+  font-size: 12px;
+  font-weight: 570;
+  margin-bottom: 5px;
+  overflow-wrap: anywhere;
+}
+.routeMap ol,
+.routeMap li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+}
+.routeMap ol {
+  flex-wrap: wrap;
+}
+.routeMap li > button,
+.routeMap li > span {
+  display: block;
+  text-align: left;
+  font: var(--control-font);
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.routeMap li small {
+  display: block;
+  text-transform: capitalize;
+  font-weight: 400;
+  margin: 2px 0 0;
+  line-height: 1.5;
+}
+.routeMap li svg {
+  width: 14px;
+  height: 14px;
+  color: var(--dim);
+}
+.routeMap li[aria-current] > span {
+  color: var(--blue);
+  border-color: #92b3ec;
+  background: #edf4ff;
+}
+.routeMap details code {
+  margin-top: 6px;
+}
+
+.routeMap li > button {
+  color: var(--blue);
+  white-space: normal;
+}
+.routeMap li > button:hover {
+  background: #edf4ff;
+}

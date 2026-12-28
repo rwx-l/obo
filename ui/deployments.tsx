@@ -109,7 +109,9 @@ function Coverage({
     }
   }
   const [query, filter] = useState("");
-  const [group, pick] = useState("All skills");
+  const [group, pick] = useState(
+    libraries.some((lib) => lib.id === origin) ? origin : "All skills",
+  );
   const groups: Record<string, (r: Deployment) => boolean> = {
     "All skills": () => true,
     Registered: (r) => !!r.library,
@@ -143,7 +145,8 @@ function Coverage({
   const missing = links.filter(
     (l) => l.action === "remove" && !rows.some((r) => r.key === l.key),
   );
-  const unavailable = origin && !rows.some((r) => r.absolute === origin);
+  const unavailable =
+    origin && !sources.has(origin) && !rows.some((r) => r.absolute === origin);
   const partial = projects.filter((p) => p.warnings.length);
   const label = (path: string) =>
     projects.filter((p) => short(p.path) === short(path)).length > 1

@@ -1,0 +1,388 @@
+.diff:not(.rawDiff) {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  overflow: hidden;
+  margin: 10px 0 16px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.diffBar,
+.diffModes,
+.diffNav,
+.diffSearch,
+.diffStats {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.diffBar,
+.diffSearch {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: #f7f9fc;
+}
+.diffBar button,
+.diffSearch button {
+  border: 0;
+  color: #516078;
+  font-weight: 550;
+  font-size: 12px;
+  gap: 5px;
+  padding: 6px;
+  line-height: 16px;
+  border-radius: 5px;
+  background: transparent;
+}
+.diffBar button[aria-pressed="true"] {
+  color: #204ac3;
+  background: #e1eaff;
+}
+.diffBar button svg {
+  width: 15px;
+  height: 15px;
+}
+.diffModes {
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+  background: #e9eef6;
+}
+.diffModes button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 3px #263b6526;
+}
+.diffNav {
+  margin-left: auto;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.diffStats {
+  margin: 0 6px;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.diffStats strong {
+  color: #11734d;
+}
+.diffStats strong + strong {
+  color: #b53640;
+}
+.diffSearch input {
+  margin: 0;
+  flex: 1;
+  padding: 5px 9px;
+  font-size: 13px;
+}
+.diffTitles,
+.diffPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.diffTitles {
+  font-weight: 600;
+  color: #4c5d73;
+  border-bottom: 1px solid var(--line);
+}
+.diffTitles span {
+  padding: 7px 12px;
+}
+.diffTitles span + span,
+.diffPair > :nth-child(2) {
+  border-left: 1px solid #cdd6e3;
+}
+.diffBody {
+  display: flex;
+  min-height: 0;
+}
+.diffLines {
+  flex: 1;
+  position: relative;
+  max-height: min(52vh, 560px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bdc9d9 transparent;
+  padding: 4px 0;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+  tab-size: 4;
+}
+.diffGap {
+  background: #eff3fb;
+  color: #596f94;
+  padding: 3px 12px;
+  font-size: 11px;
+}
+.inlineDiff .diffPair {
+  grid-template-columns: minmax(0, 1fr);
+}
+.diffCell {
+  display: grid;
+  grid-template-columns: 4ch 1fr;
+}
+.diffNumber {
+  text-align: right;
+  user-select: none;
+  color: #78869a;
+  padding: 1px 6px 1px 0;
+  font-size: 11px;
+  background: #f6f8fb;
+}
+.diffBlank {
+  background: repeating-linear-gradient(
+    135deg,
+    #f7f9fc,
+    #f7f9fc 4px,
+    #eff2f7 4px,
+    #eff2f7 5px
+  );
+}
+.diffValue {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1px 10px 1px 18px;
+}
+.diffValue i {
+  display: inline-block;
+  width: 17px;
+  margin-left: -17px;
+  font-style: normal;
+  text-align: center;
+  font-weight: 700;
+  user-select: none;
+}
+.diffValue em {
+  font-style: normal;
+  border-radius: 2px;
+}
+.diffValue small {
+  color: #845100;
+  font-style: italic;
+  font-size: 11px;
+}
+.diffAdd {
+  background: #e3f7ed;
+  color: #104b36;
+}
+.diffAdd .diffNumber,
+.diffAdd em {
+  background: #bcebd3;
+  color: #05472e;
+}
+.diffRemove {
+  background: #ffebeb;
+  color: #802c34;
+}
+.diffRemove .diffNumber,
+.diffRemove em {
+  background: #ffcbd0;
+  color: #78222a;
+}
+.activeChange .diffAdd {
+  box-shadow: inset 3px 0 #17a672;
+}
+.activeChange .diffRemove {
+  box-shadow: inset 3px 0 #d55862;
+}
+.diffPair.found {
+  outline: 2px solid #dc9012;
+  outline-offset: -2px;
+}
+.diffMap {
+  position: relative;
+  width: 12px;
+  background: #f2f5fa;
+  border-left: 1px solid var(--line);
+}
+.diffMap button {
+  position: absolute;
+  left: 1px;
+  width: 9px;
+  height: 8px;
+  padding: 0;
+  background: #95abd1;
+  border: none;
+  border-radius: 2px;
+}
+.diffMap button.current,
+.diffMap button:hover:not(:disabled) {
+  background: var(--blue);
+}
+.diffModal {
+  width: 96vw;
+  height: 94vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+}
+.diffModal::backdrop {
+  background: #12234299;
+}
+.diffModal .diff {
+  margin: 0;
+  height: 100%;
+}
+.diffModal .diffLines {
+  max-height: none;
+  font-size: 13px;
+}
+.diffModal .diffBody {
+  flex: 1;
+}
+@container (max-width:490px) {
+  .diffModes span {
+    display: none;
+  }
+  .diffBar {
+    gap: 2px;
+    padding: 5px;
+  }
+  .diffStats {
+    margin: 0 2px;
+  }
+  .diffLines {
+    font-size: 11px;
+  }
+  .diffCell {
+    grid-template-columns: 3ch 1fr;
+  }
+}
+.dialog.gitReview {
+  width: min(1220px, 96vw);
+  height: 94vh;
+  max-height: 94vh;
+}
+.gitReview > header,
+.gitReview > footer {
+  padding: 10px 20px;
+}
+.gitReview > .pad {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 20px 14px;
+}
+.gitReview > .pad > :not(.diff) {
+  flex: none;
+}
+.gitReview > .pad > .diff {
+  flex: 1;
+  min-height: 210px;
+  margin-bottom: 0;
+}
+.gitReview .diffBody {
+  flex: 1;
+}
+.gitReview .diffLines {
+  max-height: none;
+}
+.gitSummary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+}
+.gitSummary h3 {
+  margin: 0;
+}
+.gitSummary > span,
+.gitSummary > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.gitSummary > span {
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: #edf2ff;
+  color: #294ebd;
+  font-weight: 600;
+}
+.gitSummary > div,
+.gitSummary > small,
+.gitSummary > code {
+  grid-column: 1 / -1;
+}
+.gitSummary > div {
+  color: #475977;
+}
+.gitSummary > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  width: fit-content;
+}
+.gitReview .gitSummary code {
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.mergeControls {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mergeControls details {
+  padding: 0;
+  margin: 0;
+  border: none;
+  max-width: 100%;
+}
+.mergeControls details[open] {
+  order: 1;
+  flex: 1 0 100%;
+}
+.mergeControls details[open] > summary {
+  margin-bottom: 5px;
+}
+.mergeControls details > summary,
+.mergeControls button {
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #32539a;
+  background: var(--soft);
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  font-weight: 570;
+}
+.mergeControls pre,
+.mergeChoices {
+  overflow: auto;
+  max-height: min(26vh, 200px);
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.mergeChoices label {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.mergeChoices label:hover {
+  background: var(--soft);
+}
+.mergeChoices label + label {
+  border-top: 1px solid var(--line);
+}
+.mergeChoices span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mergeChoices input:not(:checked) + span {
+  color: var(--dim);
+  text-decoration: line-through;
+}

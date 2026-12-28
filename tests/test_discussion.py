@@ -39,6 +39,8 @@ def local(tmp_path):
 
 def test_discussion_uses_selected_context_and_continues_without_changing_a_fix(local):
     f = local
+    (card,) = f.app.discoveries()
+    f.app.confirm_discovery(f.pattern, card["version"], "Update the install command.")
     detail = f.app.discovery(f.pattern)
     original = f.path.read_bytes()
     chat = f.app.discussion(f.pattern, f.examples)
@@ -64,8 +66,29 @@ def test_discussion_uses_selected_context_and_continues_without_changing_a_fix(l
     assert f.path.read_bytes() == original
 
 
+def test_unverified_discussion_withholds_earlier_fixes_and_rechecks_confirmation(local):
+    f = local
+    chat = f.app.discussion(f.pattern, f.examples)
+    preview = f.app.preview_discussion(chat["token"], "Is this still happening?")
+    assert preview["verification_required"] is True
+    assert "assessment" not in preview and "diagnosis" not in preview
+    assert "compatibility jobs" not in json.dumps(preview)
+    assert len(preview["examples"]) == 2
+    (card,) = f.app.discoveries()
+    f.app.confirm_discovery(f.pattern, card["version"], "Private local action")
+    confirmed = f.app.discussion(f.pattern, f.examples)
+    assert "assessment" in confirmed["context"]
+    assert "Private local action" not in json.dumps(confirmed["context"])
+    f.app.resolve_discovery(f.pattern, card["version"], False)
+    rechecked = f.app.discussion(f.pattern, f.examples)
+    assert rechecked["context"] == chat["context"]
+    assert not f.calls
+
+
 def test_only_selected_evidence_and_same_context_history_are_sent(local):
     f = local
+    (card,) = f.app.discoveries()
+    f.app.confirm_discovery(f.pattern, card["version"], "Update the install command.")
     chat = f.app.discussion(f.pattern, f.examples)
     f.app.send_discussion(chat["token"], "A confidential question.")
     selected = [
@@ -187,3 +210,26 @@ def test_registry_check_handles_a_source_first_named_in_chat(local, tmp_path):
     with pytest.raises(Problem, match="context changed"):
         f.app.send_discussion(chat["token"], "So it is already registered?")
     assert len(f.calls) == 2
+
+
+def test_inbox_step_is_opt_in_and_prior_messages_stay_with_their_context(local):
+    f = local
+    key = f.pattern
+    (card,) = f.app.discoveries()
+    step = "Only change nightly-ci.yml."
+    f.app.confirm_discovery(key, card["version"], step)
+    with pytest.raises(Problem, match="next step changed"):
+        f.app.discussion(key, f.examples, "Outdated step")
+    chat = f.app.discussion(key, f.examples, step)
+    assert not f.calls
+    assert f.app.preview_discussion(chat["token"], "Scope?")["inbox_step"] == step
+    f.app.send_discussion(chat["token"], "Scope?")
+    assert json.loads(f.calls[0]["messages"][1]["content"])["inbox_step"] == step
+    private = f.app.discussion(key, f.examples)
+    assert "inbox_step" not in private["context"] and not private["context"]["previous"]
+    shared = f.app.discussion(key, f.examples, step)
+    assert len(shared["context"]["previous"]) == 1
+    f.app.confirm_discovery(key, card["version"], "Only change docs.", step)
+    with pytest.raises(Problem, match="expired"):
+        f.app.send_discussion(shared["token"], "What now?")
+    assert len(f.calls) == 1

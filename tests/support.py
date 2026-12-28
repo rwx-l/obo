@@ -25,7 +25,7 @@ class Fixture:
         self.home = root / "state"
         self.source.mkdir()
         self.path.parent.mkdir(parents=True)
-        self.path.write_bytes((FIXTURES / "SKILL.md").read_bytes())
+        self.path.write_bytes((FIXTURES / "skills/release/SKILL.md").read_bytes())
         self.file.write_text(SAMPLE.replace("/example/obo", str(self.project)))
         self.git("init", "-q")
         self.git("add", ".")
@@ -183,7 +183,8 @@ def conversation(f, name, correction="Use uv instead of pip.", *, skill=None, re
 def diagnosis(settings, data):
     examples = json.loads(data["messages"][1]["content"])["examples"]
     return {
-        "finding": "Repeated package manager preference",
+        "classification": "Instruction improvement",
+        "finding": "Clarify the project installer in setup instructions",
         "explanation": "The replies used pip and the follow-ups requested uv.",
         "uncertainty": "The preferred scope is unclear.",
         "next_step": "Check dependency instructions.",
@@ -192,8 +193,10 @@ def diagnosis(settings, data):
 
 
 PACKAGE_ASSESSMENT = {
-    "classification": "User preference",
+    "classification": "Instruction improvement",
+    "target": None,
     "status": "Needs review",
+    "new_asset": False,
     "observation": "The user asked to install dependencies with uv.",
     "recommendation": "Use uv to install project dependencies.\n\nKeep pip for compatibility jobs that explicitly require it.",
     "reasoning": "Using the project installer keeps local and CI environments consistent.",
@@ -202,12 +205,17 @@ PACKAGE_ASSESSMENT = {
 }
 
 
-def package_pattern(data):
+def package_pattern(data, assessment=PACKAGE_ASSESSMENT):
     context = json.loads(data["messages"][1]["content"])
     ids = [item["id"] for item in context["exchanges"]]
     label: dict[str, object] = (
         {"match": "P1"} if context["previous"] else {"title": "Prefer uv for packages"}
     )
     if len(ids) > 1 or "match" in label:
-        label["assessment"] = PACKAGE_ASSESSMENT
+        label["assessment"] = assessment
+    else:
+        label["assessment"] = {"classification": assessment["classification"]}
     return {"patterns": [{**label, "citations": ids}]}
+
+
+SKILL_ASSESSMENT = {**PACKAGE_ASSESSMENT, "classification": "Skill improvement"}

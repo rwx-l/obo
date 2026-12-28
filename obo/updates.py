@@ -42,7 +42,7 @@ def status(root):
     return info
 
 
-def clean(root):
+def idle(root):
     git_dir = Path(skills.git(root, "rev-parse", "--absolute-git-dir").decode().rstrip("\n"))
     for marker in (
         "MERGE_HEAD",
@@ -56,7 +56,11 @@ def clean(root):
     ):
         if (git_dir / marker).exists():
             return False
-    return not skills.git(
+    return True
+
+
+def clean(root):
+    return idle(root) and not skills.git(
         root,
         "status",
         "--porcelain=v1",

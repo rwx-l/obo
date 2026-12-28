@@ -1,5 +1,7 @@
 """Test the native first launch on a dedicated GTK display with synthetic data."""
 
+import os
+import threading
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,9 +52,81 @@ def choose(window, index, folder):
     )
 
 
+def check_prompt_labels(window):
+    wait_for(window, "!!document.querySelector('nav [aria-expanded]:enabled')", True, "project")
+    window.run_js('document.querySelector("nav [aria-expanded]").click()')
+    wait_for(window, "!!document.querySelector('.tools')", True, "more menu")
+    window.run_js("""Array.from(document.querySelectorAll(".tools button")).find(
+        b => b.textContent === "Agent Configuration").click()""")
+    wait_for(window, "!!document.querySelector('.configuration .result')", True, "prompt list")
+    window.run_js("""Array.from(document.querySelectorAll(".configuration .result")).find(
+        b => b.textContent.includes("Discovery assessment")).click()""")
+    # Native WebKit can force horizontal writing on buttons even when Chromium does not.
+    wait_for(
+        window,
+        """(() => {
+            const label = document.querySelector('.promptSection [data-name="Discovery assessment"]')
+            if (!label) return false
+            const text = getComputedStyle(label, '::after')
+            return text.writingMode === 'vertical-rl' && text.display !== 'none'
+        })()""",
+        True,
+        "vertical prompt label",
+    )
+
+
+def check_terminal(window, project):
+    from webview.platforms.gtk import glib, gtk
+
+    sent = threading.Event()
+    deadline = time.monotonic() + 6
+
+    def send_line():
+        terminal = window.native.get_focus()
+        if (
+            getattr(terminal, "feed_child", None)
+            and terminal.get_mapped()
+            and terminal.get_allocated_width() == window.native.get_allocated_width()
+        ):
+            terminal.feed_child(b"resume\n")
+            sent.set()
+            return False
+        return time.monotonic() < deadline
+
+    glib.timeout_add(100, send_line)
+    if not sent.wait(7):
+        raise RuntimeError("Codex did not regain focus at full width.")
+    answer = project / "reply"
+    for _ in range(60):
+        if answer.exists() and answer.read_text().strip() == "resume":
+            break
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("Codex did not receive terminal input.")
+    if len((project / "started").read_text().splitlines()) != 1:
+        raise RuntimeError("Changing tabs started a second Codex session.")
+
+    def restart():
+        for panel in window.native.get_child().get_children():
+            for widget in panel.get_children():
+                if isinstance(widget, gtk.Button) and "Start Codex again" in widget.get_label():
+                    widget.clicked()
+                    return False
+        return time.monotonic() < deadline
+
+    deadline = time.monotonic() + 6
+    glib.timeout_add(100, restart)
+    while time.monotonic() < deadline:
+        if len((project / "started").read_text().splitlines()) == 2:
+            return
+        time.sleep(0.1)
+    raise RuntimeError("Could not restart the exited session.")
+
+
 def main():
     failures = []
     finished = []
+    confirmed = []
 
     def verify(window):
         try:
@@ -74,6 +148,15 @@ def main():
             )
             window.run_js('document.querySelector(".dialog footer button").click()')
             wait_for(window, 'document.querySelector(".dialog") === null', True, "indexed project")
+            codex = 'document.querySelector("nav button[aria-label=Codex]")'
+            wait_for(window, f"!!{codex}", True, "Codex tab")
+            window.run_js(f"{codex}.click()")
+            for _ in range(60):
+                if (fixture.project / "started").exists():
+                    break
+                time.sleep(0.1)
+            if not (fixture.project / "started").exists():
+                raise RuntimeError("Codex did not get an interactive terminal in the project.")
             window.run_js('document.querySelector("nav [aria-expanded]").click()')
             wait_for(
                 window,
@@ -89,18 +172,42 @@ def main():
             time.sleep(0.5)
             if window.evaluate_js(count) != 3:
                 raise RuntimeError("Navigation escaped the local document.")
+            window.resize(940, 660)
+            check_prompt_labels(window)
+            window.run_js(f"{codex}.click()")
+            check_terminal(window, fixture.project)
             finished.append(True)
         except RuntimeError as exc:
             failures.append(exc)
         finally:
+            from webview.platforms.gtk import glib, gtk
+
+            def confirm():
+                for dialog in gtk.Window.list_toplevels():
+                    if isinstance(dialog, gtk.MessageDialog) and dialog.get_visible():
+                        confirmed.append(True)
+                        dialog.response(gtk.ResponseType.OK)
+                        return False
+                return True
+
+            glib.timeout_add(100, confirm)
             window.destroy()
 
     with TemporaryDirectory() as root:
         fixture = Fixture(Path(root))
+        cli = Path(root) / "codex"
+        cli.write_text("""#!/bin/sh
+test -t 0 && test -t 1 && test "$#" = 0 || exit 1
+echo 'Interactive Codex'
+echo $$ >> started
+read -r message && echo "$message" > reply
+""")
+        cli.chmod(0o700)
+        os.environ["PATH"] = root + os.pathsep + os.environ["PATH"]
         launch(fixture.app, verify)
     if failures:
         raise failures[0]
-    if not finished or fixture.calls:
+    if not finished or not confirmed or fixture.calls:
         raise SystemExit("The offline desktop check did not finish cleanly.")
 
 

@@ -1,8 +1,10 @@
+import os
+import shutil
 from pathlib import Path
 
 import pytest
 
-from obo.common import digest
+from obo.common import Problem, digest
 from obo.desktop import Bridge
 
 from .support import CONNECTION, Fixture
@@ -226,3 +228,92 @@ def test_additional_library_requires_tracked_origin_and_no_name_clash(local):
     f.git("rm", "--cached", "-q", "skills/release/SKILL.md")
     assert not f.app.deployments()["links"]
     assert not (project / ".agents/skills/release").exists()
+
+
+def test_consolidate_duplicate_skill_and_remove_managed_link(local):
+    f = local
+    folder = f.project / ".agents/skills/release"
+    scripts = f.path.parent / "scripts"
+    scripts.mkdir()
+    (scripts / "run").write_bytes(b"test\x00")
+    shutil.copytree(f.path.parent, folder)
+    original = folder.stat().st_ino
+    copies = [item for item in f.app.agent_configuration()["items"] if item.get("duplicate")]
+    assert len(copies) == 2
+    assert [i["skill"] for i in copies if i.get("consolidatable")] == [f.key]
+    sha = digest(f.path.read_bytes())
+    preview = f.app.preview_link(f.key, "consolidate", sha)
+    assert preview["source"] == str(f.path.parent)
+    assert preview["destination"] == str(folder)
+    assert not folder.is_symlink()
+    backup = Path(f.app.apply_link(preview["token"]))
+    assert backup.is_relative_to(f.home) and backup.stat().st_ino == original
+    assert folder.is_symlink() and folder.samefile(f.path.parent)
+    (scripts / "run").write_bytes(b"changed")
+    assert (folder / "scripts/run").read_bytes() == b"changed"
+    assert (backup / "scripts/run").read_bytes() == b"test\x00"
+    items = f.app.agent_configuration()["items"]
+    assert not any(i.get("duplicate") for i in items)
+    assert [i["linked"] for i in items if i.get("linked")] == [str(folder)]
+    (link,) = f.app.deployments()["links"]
+    assert link["action"] == "remove"
+    f.app.apply_link(f.app.preview_link(link["key"], "remove", "")["token"])
+    assert not folder.is_symlink() and f.path.exists() and backup.is_dir()
+    assert not f.calls
+
+
+def test_consolidate_refuses_changed_or_unsafe_copies(local):
+    f = local
+    folder = f.project / ".agents/skills/release"
+    shutil.copytree(f.path.parent, folder)
+    sha = digest(f.path.read_bytes())
+
+    def preview():
+        return f.app.preview_link(f.key, "consolidate", sha)["token"]
+
+    token = preview()
+    extra = folder / ".hidden"
+    extra.write_bytes(b"keep me")
+    with pytest.raises(Problem, match="differ"):
+        f.app.apply_link(token)
+    assert not any(i.get("duplicate") for i in f.app.agent_configuration()["items"])
+    shared = f.path.parent / extra.name
+    shared.write_bytes(extra.read_bytes())
+    token = preview()
+    extra.write_bytes(b"new")
+    shared.write_bytes(b"new")
+    with pytest.raises(Problem, match="changed after preview"):
+        f.app.apply_link(token)
+    extra.chmod(0o700)
+    with pytest.raises(Problem, match="differ"):
+        preview()
+    extra.unlink()
+    extra.symlink_to(shared)
+    with pytest.raises(Problem, match="links"):
+        preview()
+    extra.unlink()
+    extra.write_bytes(shared.read_bytes())
+    token = preview()
+    f.git("add", ".agents/skills/release/SKILL.md")
+    with pytest.raises(Problem, match="tracked"):
+        f.app.apply_link(token)
+    assert not any(i.get("consolidatable") for i in f.app.agent_configuration()["items"])
+    assert not folder.is_symlink() and extra.read_bytes() == b"new"
+    assert not list(f.home.glob("skill-backup-*"))
+
+
+def test_failed_consolidation_restores_project_copy(local, monkeypatch):
+    f = local
+    folder = f.project / ".agents/skills/release"
+    shutil.copytree(f.path.parent, folder)
+    token = f.app.preview_link(f.key, "consolidate", digest(f.path.read_bytes()))["token"]
+    original = folder.stat().st_ino
+
+    def fail(*args, **kwargs):
+        raise OSError("link failed")
+
+    monkeypatch.setattr(os, "symlink", fail)
+    with pytest.raises(OSError, match="link failed"):
+        f.app.apply_link(token)
+    assert not folder.is_symlink() and folder.stat().st_ino == original
+    assert not list(f.app.db.execute("SELECT * FROM project_links"))

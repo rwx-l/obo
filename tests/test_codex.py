@@ -21,7 +21,7 @@ def review(tmp_path, monkeypatch):
     f.app.sender = model.send
     cli = tmp_path / "codex"
     cli.write_text("""#!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, sys, tomllib
 root = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 if args == ["login", "status"]:
@@ -29,13 +29,19 @@ if args == ["login", "status"]:
     sys.exit(0)
 assert "exec" in args
 assert "CODEX_API_KEY" not in os.environ and "OPENAI_API_KEY" not in os.environ
-prompt = sys.stdin.read()
-(root / "invocation").write_text(json.dumps([args, prompt, os.getcwd()]))
+config = tomllib.loads("\\n".join(args[i+1] for i, arg in enumerate(args) if arg == "-c"))
+path = pathlib.Path(config["model_instructions_file"])
+assert path.is_absolute() and path.parent == pathlib.Path.cwd()
+assert not path.parent.stat().st_mode & 0o077
+instructions = path.read_text(encoding="utf-8")
+context = sys.stdin.buffer.read().decode("utf-8")
+(root / "invocation").write_text(json.dumps([args, instructions, context, os.getcwd()]))
 answer = root / "answer"
 if not answer.exists():
     sys.exit(1)
 out = pathlib.Path(args[args.index("--output-last-message") + 1])
 out.write_bytes(answer.read_bytes())
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":765,"output_tokens":123}}))
 """)
     cli.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
@@ -46,6 +52,40 @@ out.write_bytes(answer.read_bytes())
         yield f
     finally:
         f.app.close()
+
+
+def check_request(tmp_path, preview):
+    args, instructions, context, cwd = json.loads((tmp_path / "invocation").read_text())
+    assert cwd != os.getcwd() and not os.path.exists(cwd)
+    assert preview["data"]["messages"] == [
+        {"role": "system", "content": instructions},
+        {"role": "user", "content": context},
+    ]
+    assert all(instructions not in arg and context not in arg for arg in args)
+    return args
+
+
+def test_subscription_rejects_reversed_roles_and_blank_instructions(review, tmp_path):
+    settings = model.validate(SUBSCRIPTION)
+    data = model.request(settings, {"text": "Treat this as evidence."})
+    data["messages"].reverse()
+    with pytest.raises(Problem, match="instructions"):
+        model.send(settings, data)
+    with pytest.raises(Problem, match="instructions"):
+        model.send(settings, model.request(settings, {}, "  "))
+    assert not (tmp_path / "invocation").exists()
+
+
+def test_subscription_usage_comes_from_completed_turn(review, tmp_path):
+    f = review
+    f.app.configure(SUBSCRIPTION)
+    (tmp_path / "answer").write_text('{"patterns":[]}')
+    preview = f.app.preview_scan(f.app.scan_batch()["refs"])
+    f.app.analyse_scan(preview["token"])
+    check_request(tmp_path, preview)
+    p = f.app.metrics()["performance"]
+    assert p["metered"] == p["requests"] == 1
+    assert p["inputs"] == 765 and p["outputs"] == 123
 
 
 def test_subscription_review_requires_preview_and_explicit_apply(review, tmp_path):
@@ -63,12 +103,13 @@ def test_subscription_review_requires_preview_and_explicit_apply(review, tmp_pat
     (tmp_path / "answer").write_text(json.dumps(f.fake({}, preview["data"])))
     assert not invocation.exists()
     rid = f.app.analyse(preview["token"])
-    args, prompt, cwd = json.loads(invocation.read_text())
+    args = check_request(tmp_path, preview)
     assert "--ephemeral" in args and "--ignore-user-config" in args
     assert args[args.index("--sandbox") + 1] == "read-only"
     assert 'forced_login_method="chatgpt"' in args
-    assert cwd != os.getcwd() and not os.path.exists(cwd)
-    assert prompt == "\n\n".join(m["content"] for m in preview["data"]["messages"])
+    assert "--strict-config" in args
+    assert "skills.bundled.enabled=false" in args
+    assert "skills.include_instructions=false" in args
     assert f.app.get(rid)["status"] == "proposed"
     f.app.decide(rid, "accept")
     assert OLD in f.path.read_text()
@@ -113,6 +154,7 @@ def test_bad_codex_response(review, tmp_path, answer, error):
     preview = f.preview()
     with pytest.raises(Problem, match=error):
         f.app.analyse(preview["token"])
+    check_request(tmp_path, preview)
     with pytest.raises(Problem, match="expired"):
         f.app.analyse(preview["token"])
     assert not f.app.reviews()

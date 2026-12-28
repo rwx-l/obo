@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { MessagesSquare, Send, Trash2 } from "lucide-react";
-import { call, type Discussion, type Info } from "./api";
-import { Dialog, Fold } from "./common";
+import { exampleItems, PrivacyOptions, remaining } from "./previewEvidence";
+import { call, type Discovery, type Discussion, type Info } from "./api";
+import { Dialog, Fold, ShareStep } from "./common";
 
 type Props = {
   title: string;
   pattern: string;
-  refs: string[];
+  step?: string;
+  examples: Discovery["examples"];
   connection: Info["config"]["connection"];
   close: () => void;
 };
@@ -16,36 +18,10 @@ const suggestions = [
   "Which exceptions should we keep?",
   "Draft a fix and a test for it.",
 ];
-
-export function CurrentObo({
-  sources,
-  registration,
-}: {
-  sources: Discussion["sources"];
-  registration: string;
-}) {
-  const labels = sources.map(
-    (s) => s.name + (s.available ? "" : " (unavailable)"),
-  );
-  return (
-    <section className="currentObo" aria-label="Current Obo setup">
-      <strong>
-        {labels.length ? "Registered in Obo" : "No sources registered in Obo"}
-      </strong>
-      {labels.length > 0 && " · " + labels.slice(0, 3).join(", ")}
-      {labels.length > 3 && " and " + (labels.length - 3) + " more"}
-      <Fold title="What registration covers">
-        {labels.length > 3 && <p>{labels.join(", ")}</p>}
-        <p>{registration}</p>
-        <small>
-          Obo checks source folders locally. The model receives counts and
-          matching names mentioned in the selected text or your questions. It
-          cannot inspect project files.
-        </small>
-      </Fold>
-    </section>
-  );
-}
+const checks = [
+  "What can we verify from the current setup?",
+  "How can I check if this still happens?",
+];
 
 function DraftPreview({ token, draft }: { token: string; draft: string }) {
   const [body, set] = useState("Preparing preview…");
@@ -69,15 +45,17 @@ function Context({
   chat,
   title,
   draft,
+  privacy,
   endpoint,
 }: {
   chat: Discussion;
   title: string;
   draft: string;
+  privacy: React.ReactNode;
   endpoint?: string;
 }) {
   const [preview, toggle] = useState(false);
-  const { assessment, diagnosis, examples } = chat.context;
+  const { assessment, diagnosis, examples, current_obo } = chat.context;
   return (
     <div className="chatContext">
       <button className="link" onClick={() => toggle(!preview)}>
@@ -88,6 +66,7 @@ function Context({
           <>
             <h3>Model request</h3>
             <code>{endpoint}</code>
+            {privacy}
             <Fold title="Instructions">
               <pre>{chat.prompt}</pre>
             </Fold>
@@ -99,16 +78,31 @@ function Context({
           </>
         ) : (
           <>
-            <div className="eyebrow">Discovery</div>
+            <div className="eyebrow">
+              {chat.context.classification ?? "Discovery"}
+            </div>
             <h3>{title}</h3>
-            <CurrentObo
-              sources={chat.sources}
-              registration={chat.context.current_obo.registration}
-            />
+            {current_obo.navigation && (
+              <Fold title="Current Obo navigation">
+                <p>
+                  Obo opens {current_obo.navigation.home}.{" "}
+                  {current_obo.navigation.terminal &&
+                    `${current_obo.navigation.terminal} is a separate tab. `}
+                  {current_obo.navigation.metrics &&
+                    `${current_obo.navigation.metrics} shows project activity and outcomes. `}
+                  More contains {current_obo.navigation.more.join(", ")}.
+                </p>
+              </Fold>
+            )}
             {assessment && (
               <>
-                <strong>Recommendation</strong>
+                <strong>Model recommendation</strong>
                 <p className="plain">{assessment.recommendation}</p>
+                {chat.context.skill_draft && (
+                  <Fold title="Draft SKILL.md">
+                    <pre>{chat.context.skill_draft}</pre>
+                  </Fold>
+                )}
                 <Fold title="Reasoning and exceptions">
                   <p className="plain">{assessment.reasoning}</p>
                   <p className="plain">{assessment.exceptions}</p>
@@ -123,13 +117,21 @@ function Context({
                 <p>{diagnosis.next_step}</p>
               </Fold>
             )}
-            {!assessment && !diagnosis && (
+            {chat.context.verification_required ? (
               <p>
-                Discuss the selected examples directly. Obo leaves out summaries
-                that rely on other evidence.
+                Check whether this still happens before choosing a fix. Earlier
+                recommendations are excluded from this discussion.
               </p>
+            ) : (
+              !assessment &&
+              !diagnosis && (
+                <p>
+                  Discuss the examples directly. Obo leaves out summaries that
+                  rely on other evidence.
+                </p>
+              )
             )}
-            <h3>Selected evidence</h3>
+            <h3>Supporting evidence</h3>
             {examples.map((e, i) => (
               <Fold key={e.id} title={"Example " + (i + 1)}>
                 <small>Request</small>
@@ -168,7 +170,8 @@ function Waiting() {
 export function FixDiscussion({
   title,
   pattern,
-  refs,
+  step,
+  examples,
   connection,
   close,
 }: Props) {
@@ -178,24 +181,37 @@ export function FixDiscussion({
   const [sending, wait] = useState(false);
   const [clearing, confirm] = useState(false);
   const [loading, load] = useState(true);
-  const [selection] = useState(refs);
+  const [items] = useState(() => exampleItems(examples));
+  const [excluded, exclude] = useState<string[]>([]);
+  const selection = remaining(items, excluded);
+  const [localStep] = useState(step);
+  const [sharing, share] = useState(false);
+  const requestedStep = sharing ? localStep : undefined;
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const busy = sending || loading;
   const enabled = !!connection?.model;
   const ready =
-    enabled && !!chat?.token && !busy && !clearing && !!draft.trim();
+    enabled &&
+    !!chat?.token &&
+    chat.context.inbox_step === requestedStep &&
+    !busy &&
+    !clearing &&
+    !!draft.trim();
   const prior = chat?.context.previous.length ?? 0;
   const count = chat?.context.examples.length ?? 0;
 
   useEffect(() => {
     let active = true;
-    call("discussion", pattern, selection)
+    call("discussion", pattern, selection, requestedStep)
       .then((result) => {
         if (active) show(result);
       })
       .catch((err) => {
-        if (active) warn(err.message);
+        if (active) {
+          show((previous) => previous && { ...previous, token: "" });
+          warn(err.message);
+        }
       })
       .finally(() => {
         if (active) load(false);
@@ -203,7 +219,7 @@ export function FixDiscussion({
     return () => {
       active = false;
     };
-  }, [pattern, selection]);
+  }, [pattern, excluded, requestedStep]);
 
   useEffect(() => {
     if (log.current) {
@@ -214,6 +230,12 @@ export function FixDiscussion({
     }
     if (chat && !busy && !clearing) input.current?.focus();
   }, [chat, busy, clearing]);
+
+  function toggleStep(include: boolean) {
+    load(true);
+    warn("");
+    share(include);
+  }
 
   async function send() {
     if (!chat || !ready) return;
@@ -230,7 +252,9 @@ export function FixDiscussion({
       );
       // A send consumes the context token even on failure. Never resubmit automatically.
       try {
-        show(await call("discussion", pattern, selection));
+        show(
+          await call("discussion", pattern, selection, chat.context.inbox_step),
+        );
       } catch {
         show({ ...chat, token: "" });
         warn(
@@ -276,6 +300,18 @@ export function FixDiscussion({
             title={title}
             draft={draft}
             endpoint={connection?.endpoint}
+            privacy={
+              <PrivacyOptions
+                items={items}
+                excluded={excluded}
+                busy={busy || clearing}
+                change={(next) => {
+                  load(true);
+                  warn("");
+                  exclude(next);
+                }}
+              />
+            }
           />
           <div className="chatBody">
             <div className="row chatTools">
@@ -316,14 +352,22 @@ export function FixDiscussion({
               {!chat.messages.length && !sending && (
                 <div className="chatStart">
                   <MessagesSquare />
-                  <h3>Talk through the fix</h3>
+                  <h3>
+                    {chat.context.verification_required
+                      ? "Check the current behavior"
+                      : "Talk through the fix"}
+                  </h3>
                   <p>
-                    Question the recommendation or work out how to test it.
-                    Nothing here changes files.
+                    {chat.context.verification_required
+                      ? "The model can compare your examples with Obo’s navigation and registered sources. It can’t inspect project files."
+                      : "Question the recommendation or work out how to test it. Nothing here changes files."}
                   </p>
                   {enabled &&
                     !draft &&
-                    suggestions.map((text) => (
+                    (chat.context.verification_required
+                      ? checks
+                      : suggestions
+                    ).map((text) => (
                       <button
                         key={text}
                         onClick={() => {
@@ -367,7 +411,7 @@ export function FixDiscussion({
               {enabled ? (
                 <>
                   <small>
-                    Current Obo setup · {count} selected{" "}
+                    Current Obo setup · {count}{" "}
                     {count === 1 ? "example" : "examples"}
                     {chat.context.assessment && " · Assessment"}
                     {chat.context.diagnosis && " · Diagnosis"}
@@ -384,6 +428,15 @@ export function FixDiscussion({
                     <small>
                       Older messages outside this context stay local.
                     </small>
+                  )}
+                  {localStep && (
+                    <ShareStep
+                      step={localStep}
+                      scope="discussion"
+                      checked={sharing}
+                      disabled={busy || clearing}
+                      toggle={toggleStep}
+                    />
                   )}
                   <textarea
                     ref={input}

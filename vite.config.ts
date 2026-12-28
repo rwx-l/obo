@@ -1,5 +1,19 @@
 import { defineConfig } from "vite";
+import { navigation } from "./ui/navigation";
+
 export default defineConfig({
+  plugins: [
+    {
+      name: "obo-navigation",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "navigation.json",
+          source: JSON.stringify(navigation),
+        });
+      },
+    },
+  ],
   build: {
     target: "es2020",
     outDir: "obo/assets",

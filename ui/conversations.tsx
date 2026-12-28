@@ -66,7 +66,10 @@ export function Conversations({
   const [advanced, show] = useState(false);
   const [scanning, scan] = useState(false);
   const [count, progress] = useState(0);
-  useEffect(() => set(filters), [filters]);
+  useEffect(() => {
+    set(filters);
+    if (filters.after && filters.after === filters.before) show(true);
+  }, [filters]);
   useEffect(() => {
     if (focus)
       document

@@ -1,8 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronRight,
   History,
   Search,
   Undo2,
@@ -12,6 +19,10 @@ import {
   call,
   label,
   type Config,
+  type WorkflowReport,
+  type RouteEvidence,
+  type WorkflowResult,
+  type WorkflowRole,
   type Details,
   type Entry,
   type Skill,
@@ -21,8 +32,259 @@ import {
   type Catalog,
   type Usage,
 } from "./api";
-import { Citation, Dialog, Diff, Fold } from "./common";
+import { Diff } from "./diff";
+import { Citation, Dialog, Fold } from "./common";
 import { Sources, Overview, Provenance, RegisterObserved } from "./inventory";
+
+export function WorkflowRoutes({
+  data,
+  jump,
+}: {
+  data: RouteEvidence;
+  jump?: (id: string) => void;
+}) {
+  const paths = data.routes;
+  if (!paths) return null;
+  if (!paths.length)
+    return (
+      <small>
+        Workflow order unknown. Obo couldn’t trace a model call to this item.
+      </small>
+    );
+  return (
+    <section className="routeMap" aria-label="Possible call order">
+      <strong>Possible call order</strong>
+      <small>
+        Confirmed means a direct code reference. Inferred steps rely on a helper
+        or naming convention. These paths don’t show what ran.
+      </small>
+      {paths.map((path, i) => (
+        <div key={i} className="routePath">
+          {!!path.conditions.length && (
+            <div className="routeConditions">
+              {path.conditions.map((condition, k) => {
+                const [when, term] = condition.split(" ");
+                return (
+                  <span key={k}>
+                    {k > 0 && " · "}
+                    {when} <code className="inline">{term}</code>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          <ol>
+            {path.steps.map((step, j) => (
+              <li key={j} aria-current={step.target ? "step" : undefined}>
+                {j > 0 && <ArrowRight aria-hidden="true" />}
+                {jump && !step.target && step.asset ? (
+                  <button onClick={() => jump(step.asset!)}>
+                    {step.name}
+                    <small>{step.confidence}</small>
+                  </button>
+                ) : (
+                  <span>
+                    {step.name}
+                    <small>{step.confidence}</small>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      {data.partialRoutes && (
+        <small>
+          Partial trace. Some code or branches couldn’t be followed.
+        </small>
+      )}
+      <details>
+        <summary>
+          <ChevronRight />
+          Call sites
+        </summary>
+        {paths.map((path, i) => (
+          <code key={i}>
+            {path.harness} ·{" "}
+            {path.steps.map((s) => s.name + " L" + s.line).join(" → ")}
+          </code>
+        ))}
+      </details>
+    </section>
+  );
+}
+
+export function WorkflowScope({ role }: { role: WorkflowRole }) {
+  return (
+    <div className="workflowScope">
+      <p>
+        <strong>Purpose</strong> {role.effect}
+      </p>
+      <p>
+        <strong>When used</strong> {role.when}
+      </p>
+      <small>{role.boundary}</small>
+    </div>
+  );
+}
+
+export function useWorkflow(
+  kind: "manual" | "review",
+  id: string,
+  report?: WorkflowReport | null,
+) {
+  const [approved, approve] = useState("");
+  const [goal, describe] = useState("");
+  const [include, share] = useState(false);
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const [preview, show] = useState<Preview>();
+  const [result, reviewed] = useState<WorkflowResult>();
+  const options = useRef<HTMLDetailsElement>(null);
+  const findings = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result && options.current) {
+      options.current.open = false;
+      findings.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [result]);
+  const signature = report?.signature;
+  useEffect(() => {
+    approve("");
+    describe("");
+    share(false);
+    warn("");
+    show(undefined);
+    reviewed(undefined);
+  }, [id, signature]);
+  if (!report) return { panel: null, blocked: false, acknowledgment: "" };
+  const warnings = report.warnings;
+  const conflicts = warnings.length > 0 || !!result?.risks.length;
+  async function prepare() {
+    warn("");
+    wait(true);
+    try {
+      show(await call("preview_workflow", kind, id, signature, include, goal));
+    } catch (e) {
+      warn(
+        e instanceof Error
+          ? e.message
+          : "Unable to prepare the workflow review.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const panel = (
+    <section className="workflowCheck" aria-label="Workflow check">
+      <strong>Workflow check</strong>
+      {kind === "review" && report.role && <WorkflowScope role={report.role} />}
+      <WorkflowRoutes data={report} />
+      <small>
+        {report.limited
+          ? "Partial check. Some text was too large or unavailable."
+          : report.neighbors
+            ? `Checked this draft and ${report.neighbors} related document${report.neighbors === 1 ? "" : "s"} for repeated wording.`
+            : "Checked for repeated wording within this file only."}{" "}
+        Local checks can miss paraphrases and conflicts in meaning.
+      </small>
+      {warnings.map((message, i) => (
+        <p role="alert" className="notice" key={i}>
+          {message}
+        </p>
+      ))}
+      {result && (
+        <div aria-live="polite" ref={findings}>
+          <strong>Independent model review</strong>
+          {result.risks.length ? (
+            result.risks.map((risk, i) => (
+              <p className="notice" key={i}>
+                {risk}
+              </p>
+            ))
+          ) : (
+            <p>The reviewer reported no specific risks.</p>
+          )}
+          <p>{result.check}</p>
+        </div>
+      )}
+      {report.enabled ? (
+        <details ref={options}>
+          <summary>
+            <ChevronRight />
+            Optional model review
+          </summary>
+          <p>
+            Get a second opinion on the diff without the original conversation
+            or the editor’s rationale. Review the exact request before sending.
+          </p>
+          <label>
+            Intended change or missing context (optional)
+            <input
+              maxLength={2000}
+              value={goal}
+              onChange={(e) => describe(e.target.value)}
+            />
+          </label>
+          {report.neighbors > 0 && (
+            <label>
+              <input
+                type="checkbox"
+                checked={include}
+                onChange={(e) => share(e.target.checked)}
+              />
+              Include the full text of {report.neighbors} related{" "}
+              {report.neighbors === 1 ? "document" : "documents"} for comparison
+            </label>
+          )}
+          <button disabled={busy} onClick={prepare}>
+            Preview workflow review
+          </button>
+          {error && (
+            <p className="notice" role="alert">
+              {error}
+            </p>
+          )}
+        </details>
+      ) : (
+        <small>Configure a model in Settings for an optional review.</small>
+      )}
+      {conflicts && (
+        <label>
+          <input
+            type="checkbox"
+            checked={approved === signature}
+            onChange={(e) => approve(e.target.checked ? report.signature : "")}
+          />
+          I reviewed the risks and want to keep this change
+        </label>
+      )}
+      {preview && (
+        <ModelPreview
+          preview={preview}
+          subscription={report.subscription}
+          close={() => show(undefined)}
+          submit={async () => {
+            try {
+              const response = await call("analyse_workflow", preview.token);
+              reviewed(response);
+              approve("");
+            } catch (e) {
+              warn(
+                e instanceof Error ? e.message : "Unable to review this diff.",
+              );
+            }
+          }}
+        />
+      )}
+    </section>
+  );
+  return {
+    panel,
+    blocked: busy || !!preview || (conflicts && approved !== signature),
+    acknowledgment: conflicts ? approved : report.signature,
+  };
+}
 
 function usageSummary(events?: Usage) {
   if (!events || events === "Unknown" || !events.length)
@@ -238,7 +500,7 @@ export function Skills({
               </div>
               {!!skill.local && (
                 <Fold title="Local changes from HEAD">
-                  <Diff text={skill.local} />
+                  <Diff text={skill.local} left="HEAD" right="Working copy" />
                 </Fold>
               )}
               <pre>{skill.text}</pre>
@@ -385,7 +647,8 @@ export function Skills({
   );
 }
 
-function AnalysisProgress({
+export function AnalysisProgress({
+  benchmark,
   token,
   count,
   multiple,
@@ -394,6 +657,7 @@ function AnalysisProgress({
   token: string;
   count?: number;
   multiple: boolean;
+  benchmark?: boolean;
   subscription: boolean;
 }) {
   const [started] = useState(Date.now);
@@ -439,9 +703,11 @@ function AnalysisProgress({
   return (
     <Dialog
       title={
-        count
-          ? "Analysing " + count + (count === 1 ? " exchange" : " exchanges")
-          : "Analysing request"
+        benchmark
+          ? "Running discovery benchmark"
+          : count
+            ? "Analysing " + count + (count === 1 ? " exchange" : " exchanges")
+            : "Analysing request"
       }
     >
       <div className="pad">
@@ -453,7 +719,8 @@ function AnalysisProgress({
         {multiple && (
           <>
             <p>
-              {completed} of {count} exchanges saved
+              {completed} of {count}{" "}
+              {benchmark ? "requests completed" : "exchanges saved"}
             </p>
             <progress
               aria-label="Selection progress"
@@ -465,7 +732,9 @@ function AnalysisProgress({
         <p>
           {subscription ? "Obo allows 120 seconds" : "Obo allows 45 seconds"}{" "}
           per request.
-          {multiple && " Completed exchanges are saved as you go."}
+          {benchmark
+            ? " Only complete benchmarks are saved."
+            : multiple && " Completed exchanges are saved as you go."}
         </p>
       </div>
       {multiple && (
@@ -494,23 +763,27 @@ function AnalysisProgress({
 
 export function ModelPreview({
   discovery,
-  skillReview,
+  fileReview,
   preview,
+  privacy,
+  error,
   subscription,
   close,
   submit,
 }: {
-  preview: Preview;
+  preview?: Preview;
+  privacy?: ReactNode;
+  error?: string;
   discovery?: number;
-  skillReview?: { name: string; count: number };
+  fileReview?: { name: string; count: number; lines?: [number, number] };
   subscription: boolean;
   close: () => void;
   submit: () => Promise<void>;
 }) {
   const [sending, send] = useState(false);
-  const extra = preview.additional ?? [];
+  const extra = preview?.additional ?? [];
   async function analyse() {
-    if (sending) return;
+    if (sending || !preview) return;
     send(true);
     try {
       await submit();
@@ -518,7 +791,7 @@ export function ModelPreview({
       close();
     }
   }
-  if (sending)
+  if (sending && preview)
     return (
       <AnalysisProgress
         token={preview.token}
@@ -530,85 +803,112 @@ export function ModelPreview({
   return (
     <Dialog title="Review model request">
       <div className="pad scroll">
-        <b>
-          {preview.data.model} ·{" "}
-          {discovery
-            ? "Semantic discovery"
-            : preview.assessment
-              ? "Discovery assessment"
-              : preview.allowed
-                ? "Edit permitted"
-                : "Diagnosis only"}
-        </b>
-        <code>{preview.endpoint}</code>
-        {preview.selection && (
-          <p role="status" className="notice">
-            History changed. Review the updated selection of{" "}
-            {preview.selection.pending}{" "}
-            {preview.selection.pending === 1 ? "exchange" : "exchanges"} before
-            sending.
-          </p>
-        )}
-        {extra.length > 0 ? (
-          <div className="notice">
-            <strong>
-              {discovery} exchanges · {extra.length + 1} requests
-            </strong>
-            <p>
-              Analyse sends all selected exchanges in sequence. Later requests
-              can reuse pattern titles generated during this run to match
-              related feedback.{" "}
-              {subscription
-                ? "Your ChatGPT plan’s usage limits apply."
-                : "Each API request may be billable."}
+        {privacy}
+        {!preview ? (
+          error ? (
+            <p role="alert" className="notice">
+              {error}
             </p>
-          </div>
-        ) : (
-          <p className="notice">
-            {subscription
-              ? "Analyse sends the material below to Codex for a read-only review using your ChatGPT plan."
-              : "Analyse sends this material once. API use may be billable."}{" "}
-            Go back to remove sensitive excerpts.
-          </p>
-        )}
-        {skillReview && (
-          <p>
-            The request includes the entire <strong>{skillReview.name}</strong>{" "}
-            skill and {skillReview.count} complete selected{" "}
-            {skillReview.count === 1 ? "turn" : "turns"}, including text outside
-            the excerpts. Check for sensitive information before sending.
-          </p>
-        )}
-        <Fold title="Model instructions" open={!skillReview}>
-          <pre>{preview.data.messages[0].content}</pre>
-        </Fold>
-        {extra.length > 0 ? (
-          [preview.data.messages[1].content, ...extra].map((text, i) => (
-            <Fold
-              title={"Request " + (i + 1) + " of " + (extra.length + 1)}
-              key={i}
-            >
-              <pre>{text}</pre>
-            </Fold>
-          ))
-        ) : skillReview ? (
-          <Fold title="Full request contents">
-            <pre>{preview.data.messages[1].content}</pre>
-          </Fold>
+          ) : (
+            <p role="status">Preparing preview…</p>
+          )
         ) : (
           <>
-            <h3>Request contents</h3>
-            <pre>{preview.data.messages[1].content}</pre>
+            <b>
+              {preview.data.model} ·{" "}
+              {discovery
+                ? "Semantic discovery"
+                : preview.skillDraft
+                  ? "New skill draft"
+                  : preview.assessment
+                    ? "Discovery assessment"
+                    : preview.allowed
+                      ? "Edit permitted"
+                      : "Diagnosis only"}
+            </b>
+            <code>{preview.endpoint}</code>
+            {preview.selection && (
+              <p role="status" className="notice">
+                History changed. Review the updated selection of{" "}
+                {preview.selection.pending}{" "}
+                {preview.selection.pending === 1 ? "exchange" : "exchanges"}{" "}
+                before sending.
+              </p>
+            )}
+            {extra.length > 0 ? (
+              <div className="notice">
+                <strong>
+                  {discovery} exchanges · {extra.length + 1} requests
+                </strong>
+                <p>
+                  Analyse sends all selected exchanges in sequence. Later
+                  requests can reuse pattern titles generated during this run to
+                  match related feedback.{" "}
+                  {subscription
+                    ? "Your ChatGPT plan’s usage limits apply."
+                    : "Each API request may be billable."}
+                </p>
+              </div>
+            ) : (
+              <p className="notice">
+                {preview.skillDraft
+                  ? "Generate draft sends the selected examples once and saves the draft locally for review. Installation requires separate approval. " +
+                    (subscription
+                      ? "Your ChatGPT plan’s usage limits apply."
+                      : "API use may be billable.")
+                  : subscription
+                    ? "Analyse sends the material below to Codex for a read-only review using your ChatGPT plan."
+                    : "Analyse sends this material once. API use may be billable."}{" "}
+                {privacy
+                  ? "Use Privacy exclusions to omit sensitive messages."
+                  : "Go back to remove sensitive excerpts."}
+              </p>
+            )}
+            {fileReview && (
+              <p>
+                The request includes{" "}
+                {fileReview.lines
+                  ? `lines ${fileReview.lines.join("–")} of`
+                  : "all of"}{" "}
+                <strong>{fileReview.name}</strong> and {fileReview.count}{" "}
+                complete selected {fileReview.count === 1 ? "turn" : "turns"},
+                including text outside the excerpts. Check for sensitive
+                information before sending.
+              </p>
+            )}
+            <Fold title="Model instructions" open={!fileReview}>
+              <pre>{preview.data.messages[0].content}</pre>
+            </Fold>
+            {extra.length > 0 ? (
+              [preview.data.messages[1].content, ...extra].map((text, i) => (
+                <Fold
+                  title={"Request " + (i + 1) + " of " + (extra.length + 1)}
+                  key={i}
+                >
+                  <pre>{text}</pre>
+                </Fold>
+              ))
+            ) : fileReview ? (
+              <Fold title="Full request contents">
+                <pre>{preview.data.messages[1].content}</pre>
+              </Fold>
+            ) : (
+              <>
+                <h3>Request contents</h3>
+                <pre>{preview.data.messages[1].content}</pre>
+              </>
+            )}
+            {preview.data.max_completion_tokens && (
+              <small>
+                Output limit · {preview.data.max_completion_tokens} tokens
+              </small>
+            )}
           </>
-        )}
-        {preview.data.max_completion_tokens && (
-          <small>
-            Output limit · {preview.data.max_completion_tokens} tokens
-          </small>
         )}
       </div>
       <footer>
         <button
+          disabled={!preview && !error}
           onClick={async () => {
             await call("discard");
             close();
@@ -617,8 +917,8 @@ export function ModelPreview({
           <ArrowLeft />
           Back
         </button>
-        <button className="primary" onClick={analyse}>
-          Analyse
+        <button className="primary" disabled={!preview} onClick={analyse}>
+          {preview?.skillDraft ? "Generate draft" : "Analyse"}
         </button>
       </footer>
     </Dialog>
@@ -667,8 +967,8 @@ export function Improvements({
                 <span className="badge">{label(e.status)}</span>
               </div>
               <small>
-                {e.created.slice(0, 16).replace("T", " ")} UTC ·{" "}
-                {e.status === "applied" ? e.outcome : e.intent}
+                {e.classification} · {e.created.slice(0, 16).replace("T", " ")}{" "}
+                UTC · {e.status === "applied" ? e.outcome : e.intent}
               </small>
             </button>
           ))}
@@ -679,10 +979,7 @@ export function Improvements({
           <div className="empty">
             <History />
             <h2>{entries.length ? "Open a review" : "No reviews yet"}</h2>
-            <p>
-              Select turns in Conversations and choose Review skill to get
-              started.
-            </p>
+            <p>Open a discovery and choose the file to review.</p>
           </div>
         ) : (
           <ReviewDetail
@@ -716,6 +1013,12 @@ export function ReviewDetail({
   const [note, write] = useState<string>();
   const [follow, link] = useState<string>();
   const r = details.review;
+  const workflow = useWorkflow(
+    "review",
+    r.id,
+    r.status === "proposed" ? details.workflow : null,
+  );
+  const file = r.target.scope === "file";
   const p = r?.proposal;
   async function action(kind: string) {
     try {
@@ -729,7 +1032,13 @@ export function ReviewDetail({
           note ?? r.note ?? "",
           follow ?? r.follow_ref ?? "",
         );
-      else await call("decide", r.id, kind, value);
+      else
+        await call(
+          "decide",
+          r.id,
+          kind,
+          kind === "accept" ? workflow.acknowledgment : value,
+        );
       edit(null);
     } finally {
       await inspect(r.id);
@@ -738,7 +1047,7 @@ export function ReviewDetail({
   const change = r.diff && (
     <>
       <h3>Proposed change</h3>
-      <Diff text={r.diff} />
+      <Diff text={r.diff} before={r.before} />
     </>
   );
   const evidence = (
@@ -747,10 +1056,10 @@ export function ReviewDetail({
       {details.evidence.map((t) => (
         <Citation key={t.ref} turn={t} open={open}>
           {r.contrary.includes(t.ref) && <b>Counterexample</b>}
-          <small>{signalLabel(r.usage?.[t.ref])}</small>
+          {!file && <small>{signalLabel(r.usage?.[t.ref])}</small>}
         </Citation>
       ))}
-      <small>These signals cannot establish compliance.</small>
+      {!file && <small>These signals cannot establish compliance.</small>}
     </div>
   );
   const reviewContext = (
@@ -760,7 +1069,12 @@ export function ReviewDetail({
           title="Reverse diff for manual recovery"
           open={!!details.errors.length}
         >
-          <Diff text={r.reverse} />
+          <Diff
+            text={r.reverse}
+            before={r.after}
+            left="Applied"
+            right="Restored"
+          />
         </Fold>
       )}
       {summary && change}
@@ -768,11 +1082,13 @@ export function ReviewDetail({
       <div className="row">
         <b>
           {r.intent === "standing"
-            ? "Standing rule"
+            ? file
+              ? "File edit"
+              : "Standing rule"
             : r.intent === "exception"
               ? "One-off exception"
               : "Uncertain"}{" "}
-          · {r.target.scope}
+          · {r.classification || "Skill improvement"}
         </b>
         <small>
           {r.model ? [r.model, r.prompt].join(" · ") : "Local only"}
@@ -788,7 +1104,7 @@ export function ReviewDetail({
         )}
         <div>
           <h3>{p ? "Diagnosis" : "Local decision"}</h3>
-          <p>{p?.reason || "This exception does not change the skill."}</p>
+          <p>{p?.reason || "This exception leaves the file unchanged."}</p>
           {p && (
             <>
               <b>Current instruction or gap</b>
@@ -801,12 +1117,15 @@ export function ReviewDetail({
           {r.reason && <p>Rejected · {r.reason}</p>}
         </div>
       </div>
-      <Fold title="Skill at review time">
+      {r.lines && (
+        <small>File excerpt sent for review · Lines {r.lines.join("–")}</small>
+      )}
+      <Fold title={file ? "File at review time" : "Skill at review time"}>
         <pre>{r.before}</pre>
       </Fold>
       {details.current?.local && (
         <Fold title="Working copy changes from HEAD">
-          <Diff text={details.current.local} />
+          <Diff text={details.current.local} left="HEAD" right="Working copy" />
         </Fold>
       )}
     </>
@@ -819,10 +1138,10 @@ export function ReviewDetail({
             {r.name} <span className="badge">{label(r.status)}</span>
           </h2>
           <small>
-            {r.target.skills}/{r.path}
+            {r.target.folder ?? r.target.skills}/{r.path}
           </small>
         </div>
-        {impact && (
+        {!file && impact && (
           <button
             className="link"
             onClick={() => impact(r.target.skills + "/" + r.path)}
@@ -830,7 +1149,7 @@ export function ReviewDetail({
             Check project impact
           </button>
         )}
-        {restart && (
+        {!file && restart && (
           <button onClick={() => restart(details.evidence.map((t) => t.ref))}>
             Review again
           </button>
@@ -844,11 +1163,17 @@ export function ReviewDetail({
         ))}
         {r.external && (
           <Fold title="External changes" open>
-            <Diff text={r.external} />
+            <Diff
+              text={r.external}
+              before={r.status === "applied" ? r.after : r.before}
+              left="Expected"
+              right="Working copy"
+            />
           </Fold>
         )}
+        {workflow.panel}
         {verification ? (
-          <Fold title="Review and evidence">{reviewContext}</Fold>
+          <Fold title="Supporting evidence">{reviewContext}</Fold>
         ) : (
           reviewContext
         )}
@@ -932,12 +1257,14 @@ export function ReviewDetail({
           </div>
           <span>
             {r.status === "accepted"
-              ? "Apply updates all linked projects"
+              ? file
+                ? "Apply updates the selected file"
+                : "Apply updates all linked projects"
               : "Accept leaves the file unchanged"}
           </span>
           <button
             className="primary"
-            disabled={!!details.errors.length}
+            disabled={!!details.errors.length || workflow.blocked}
             onClick={() => action(r.status === "accepted" ? "apply" : "accept")}
           >
             <Check />

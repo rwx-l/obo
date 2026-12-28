@@ -6,12 +6,12 @@ import {
   type Discovery,
   type Info,
   type Matrix,
-  type Preview,
   type Summary,
   type Turn,
 } from "./api";
-import { Dialog, Fold } from "./common";
-import { choices, ModelPreview, ReviewDetail } from "./review";
+import { Dialog, Fold, ShareStep } from "./common";
+import { EvidencePreview, turnItems } from "./previewEvidence";
+import { choices, ReviewDetail } from "./review";
 
 function Impact({ id }: { id: string }) {
   const [matrix, set] = useState<Matrix>();
@@ -69,10 +69,12 @@ function Impact({ id }: { id: string }) {
   );
 }
 
-export type ReviewStart = { target: string } | { saved: string };
+export type ReviewStart =
+  { target: string; lines?: [number, number] } | { saved: string };
 
 export function DiscoveryReview({
   start,
+  step,
   detail,
   turns,
   connection,
@@ -81,6 +83,7 @@ export function DiscoveryReview({
   close,
 }: {
   start: ReviewStart;
+  step?: string;
   detail: Discovery;
   turns: Turn[];
   connection: Info["config"]["connection"];
@@ -89,27 +92,57 @@ export function DiscoveryReview({
   close: () => void;
 }) {
   const [skills, list] = useState<Summary[]>();
+  const [share, includeStep] = useState(false);
   const [target, choose] = useState("target" in start ? start.target : "");
   const [details, show] = useState<Details>();
   const [intent, decide] = useState("");
-  const [preview, confirm] = useState<Preview>();
+  const [preview, confirm] = useState(false);
   const [contrary, flag] = useState<string[]>([]);
-  const [excluded, exclude] = useState<string[]>([]);
   const [busy, wait] = useState(false);
-  const source = skills?.find((s) => s.id === target);
-  const refs = turns.map((t) => t.ref).filter((ref) => !excluded.includes(ref));
+  const [lines, limit] = useState<[number, number] | undefined>(
+    "target" in start ? start.lines : undefined,
+  );
+  const isFile = detail.assessment?.classification !== "Skill improvement";
+  const sources = isFile ? detail.files.filter((f) => !f.missing) : skills;
+  const source = sources?.find((s) => s.id === target);
+  const kind = detail.assessment?.classification
+    .replace(" improvement", "")
+    .toLowerCase();
+  const intents = isFile
+    ? {
+        standing: "Allow a proposed edit to this file",
+        exception: choices.exception,
+        uncertain: "Check whether this file needs a change · diagnosis only",
+      }
+    : choices;
+  const refs = turns.map((t) => t.ref);
   useEffect(() => {
     let active = true;
     if ("saved" in start) {
       call("inspect", start.saved).then((data) => {
         if (active) show(data);
       });
-    } else {
+    } else if (!isFile) {
       call(
         "catalog",
         turns.map((t) => t.ref),
       ).then((data) => {
-        if (active) list(data.skills.filter((s) => s.registered && !s.missing));
+        if (!active) return;
+        const registered = data.skills.filter(
+          (s) => s.registered && !s.missing,
+        );
+        list(registered);
+        const report = detail.assessment;
+        if (
+          !start.target &&
+          report?.target &&
+          report.version === detail.version
+        ) {
+          const matches = registered.filter(
+            (s) => s.kind === "Skill" && s.name === report.target,
+          );
+          if (matches.length === 1) choose(matches[0].id);
+        }
       });
     }
     return () => {
@@ -120,20 +153,34 @@ export function DiscoveryReview({
   async function inspect(id: string) {
     show(await call("inspect", id));
   }
+  async function request(included: string[]) {
+    if (!source) throw Error("Choose a file or skill.");
+    return call(
+      "preview",
+      included,
+      contrary.filter((ref) => included.includes(ref)),
+      target,
+      intent,
+      {
+        id: detail.id,
+        version: detail.version,
+        sha256: source.sha256,
+        inbox_step: share && intent !== "exception" ? step : undefined,
+        lines,
+      },
+    );
+  }
+
   async function prepare() {
     if (!source || busy) return;
+    if (intent !== "exception") {
+      confirm(true);
+      return;
+    }
     wait(true);
     try {
-      const p = await call(
-        "preview",
-        refs,
-        contrary.filter((ref) => refs.includes(ref)),
-        target,
-        intent,
-        { id: detail.id, version: detail.version, sha256: source.sha256 },
-      );
+      const p = await request(refs);
       if ("saved" in p) await inspect(p.saved);
-      else confirm(p);
     } finally {
       wait(false);
     }
@@ -141,12 +188,17 @@ export function DiscoveryReview({
 
   if (preview)
     return (
-      <ModelPreview
-        preview={preview}
-        skillReview={{ name: source?.name || "registered", count: refs.length }}
+      <EvidencePreview
+        items={turnItems(turns)}
+        build={async (included) => {
+          const p = await request(included);
+          if ("saved" in p) throw Error("Expected a model preview.");
+          return p;
+        }}
+        file={{ name: source?.name || "registered", lines }}
         subscription={connection?.provider === "codex"}
-        close={() => confirm(undefined)}
-        submit={async () => inspect(await call("analyse", preview.token))}
+        close={() => confirm(false)}
+        submit={async (token) => inspect(await call("analyse", token))}
       />
     );
 
@@ -163,7 +215,14 @@ export function DiscoveryReview({
           open={open}
           selected={selected}
           summary={
-            <Impact key={details.review.status} id={details.review.skill} />
+            details.review.target.scope === "file" ? (
+              <small>
+                Only the selected file will change. Every workflow that uses it
+                may be affected.
+              </small>
+            ) : (
+              <Impact key={details.review.status} id={details.review.skill} />
+            )
           }
         />
       </Dialog>
@@ -171,34 +230,39 @@ export function DiscoveryReview({
 
   return (
     <Dialog
-      title="Review skill"
+      title={isFile ? `Review ${kind} file` : "Review skill"}
       className="discoveryReview"
       close={busy ? undefined : close}
     >
       <div className="pad scroll">
-        {!skills ? (
+        {!sources ? (
           <p>Loading review…</p>
-        ) : !skills.length ? (
-          <p>
-            No registered skills available. Register a skill from an example or
-            add a source in Settings.
-          </p>
+        ) : !sources.length ? (
+          isFile ? (
+            <p>File unavailable. Choose it again in the discovery.</p>
+          ) : (
+            <p>
+              No registered skills available. Register a skill from an example
+              or add a source in Settings.
+            </p>
+          )
         ) : (
           <>
             <label>
-              Registered skill
+              {isFile ? "Attached file" : "Registered skill"}
               <select
                 value={source?.id || ""}
-                aria-label="Registered skill"
+                aria-label={isFile ? "Attached file" : "Registered skill"}
                 onChange={(event) => {
                   choose(event.target.value);
+                  limit(undefined);
                   decide("");
                 }}
               >
                 <option disabled value="">
-                  Choose a skill
+                  {isFile ? "Choose a file" : "Choose a skill"}
                 </option>
-                {skills.map((s) => (
+                {sources.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} · {s.absolute}
                   </option>
@@ -211,40 +275,91 @@ export function DiscoveryReview({
                   <h3>{source.name}</h3>
                   <span className="badge">Review available</span>
                 </div>
-                <p>{source.description}</p>
+                {"description" in source && <p>{source.description}</p>}
+                {isFile && (
+                  <section className="impactSummary">
+                    <strong>{detail.assessment?.classification}</strong>
+                    <code>{source.absolute}</code>
+                    <small>
+                      Only this file will change. Other projects may use it. Obo
+                      won’t run code or deploy changes.
+                    </small>
+                  </section>
+                )}
                 {source.passage && (
                   <>
-                    <small>
-                      Current instruction matching the selected turns
-                    </small>
+                    <small>Current passage matching the examples</small>
                     <pre>{source.passage}</pre>
                   </>
                 )}
-                <Impact key={source.id} id={source.id} />
+                {"lines" in source && !!source.lines && (
+                  <div className="fileRange">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={!!lines}
+                        onChange={(e) => {
+                          const line = source.line ?? 1;
+                          limit(
+                            e.target.checked
+                              ? [
+                                  Math.max(1, line - 20),
+                                  Math.min(source.lines!, line + 20),
+                                ]
+                              : undefined,
+                          );
+                        }}
+                      />
+                      Send only selected lines of this file ({source.lines}{" "}
+                      total)
+                    </label>
+                    {lines && (
+                      <div className="actions">
+                        <label>
+                          From line{" "}
+                          <input
+                            type="number"
+                            min={1}
+                            max={source.lines}
+                            value={lines[0] || ""}
+                            onChange={(e) =>
+                              limit([Number(e.target.value), lines[1]])
+                            }
+                          />
+                        </label>
+                        <label>
+                          Through line{" "}
+                          <input
+                            type="number"
+                            min={lines[0]}
+                            max={source.lines}
+                            value={lines[1] || ""}
+                            onChange={(e) =>
+                              limit([lines[0], Number(e.target.value)])
+                            }
+                          />
+                        </label>
+                      </div>
+                    )}
+                    <small>
+                      Use a shorter range for large files. The full file stays
+                      in local review history for undo.
+                    </small>
+                  </div>
+                )}
+                {!isFile && <Impact key={source.id} id={source.id} />}
               </>
             )}
-            <Fold title={"Selected evidence · " + refs.length}>
+            <Fold title="Counterexamples">
               {turns.map((t) => (
                 <article className="reviewTurn" key={t.ref}>
                   <div className="row">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={!excluded.includes(t.ref)}
-                        onChange={(e) =>
-                          exclude(
-                            e.target.checked
-                              ? excluded.filter((r) => r !== t.ref)
-                              : [...excluded, t.ref],
-                          )
-                        }
-                      />
+                    <strong>
                       {t.role === "user" ? "You" : "Codex"} · L{t.line}
-                    </label>
+                    </strong>
                     <label>
                       <input
                         type="checkbox"
-                        disabled={excluded.includes(t.ref)}
                         checked={contrary.includes(t.ref)}
                         onChange={(e) =>
                           flag(
@@ -263,7 +378,7 @@ export function DiscoveryReview({
             </Fold>
             {source && (
               <>
-                {Object.entries(choices).map(([value, title]) => (
+                {Object.entries(intents).map(([value, title]) => (
                   <label className="radio" key={value}>
                     <input
                       type="radio"
@@ -274,6 +389,15 @@ export function DiscoveryReview({
                     {title}
                   </label>
                 ))}
+                {step && connection?.model && intent !== "exception" && (
+                  <ShareStep
+                    step={step}
+                    scope="review"
+                    checked={share}
+                    disabled={busy}
+                    toggle={includeStep}
+                  />
+                )}
                 {!connection?.model && (
                   <p>
                     Connect a model in Settings or record a local exception.

@@ -1,17 +1,21 @@
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  BookOpen,
+  Workflow,
+  ChartColumn,
   MoreHorizontal,
   ScanSearch,
   CircleCheck,
+  ChevronDown,
   FolderGit2,
   Table2,
   GitPullRequest,
+  GitBranch,
   Layers3,
   MessagesSquare,
   RefreshCw,
   Settings2,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -26,12 +30,21 @@ import {
   type Draft,
   type Turn,
   type Catalog,
+  type Pattern,
 } from "./api";
 import { Conversations, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
 import { Skills, Improvements } from "./review";
+import { AgentConfiguration } from "./configuration";
+import { FindInPage } from "./find";
+import { GitWorkspace } from "./git";
 import { Deployments } from "./deployments";
-import { Discoveries } from "./discoveries";
+import { useDiscoverySchedule } from "./automatic";
+import { useVerification } from "./verification";
+import { Discoveries, type DiscoveryFolder } from "./discoveries";
+import { Metrics } from "./metrics";
+import { useSubscription } from "./subscription";
+import { navigation } from "./navigation";
 import "./style.css";
 
 const blank: SearchState = {
@@ -40,16 +53,100 @@ const blank: SearchState = {
   turns: [],
   focus: "",
 };
-const tools = [
-  ["Conversations", MessagesSquare],
-  ["Skills", BookOpen],
-  ["Improvements", GitPullRequest],
-  ["Deployments", Table2],
-] as const;
-function App() {
-  const [tab, select] = useState<"Discoveries" | (typeof tools)[number][0]>(
-    "Discoveries",
+const { checkout, resume } = document.body.dataset;
+const icons = {
+  Conversations: MessagesSquare,
+  "Agent Configuration": Workflow,
+  "Improvement history": GitPullRequest,
+  Deployments: Table2,
+  Git: GitBranch,
+};
+type Tab =
+  | "Skills"
+  | typeof navigation.home
+  | typeof navigation.terminal
+  | typeof navigation.metrics
+  | (typeof navigation.more)[number];
+
+// pywebview runs calls on separate threads. Keep tab changes in display order.
+let terminalChange = Promise.resolve();
+function Codex({
+  project,
+  covered,
+  activity,
+  subscription,
+  switchTarget,
+}: {
+  project: string;
+  covered: boolean;
+  activity: React.ReactNode;
+  subscription: React.ReactNode;
+  switchTarget?: () => void;
+}) {
+  const [failure, setFailure] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (covered) return;
+    let active = true;
+    setFailure("");
+    terminalChange = terminalChange
+      .then(() => call("codex_tab", project))
+      .catch((e) => {
+        if (active) setFailure(e.message);
+      });
+    return () => {
+      active = false;
+      terminalChange = terminalChange
+        .then(() => call("codex_tab", null))
+        .catch(() => {});
+    };
+  }, [project, covered, attempt]);
+  return (
+    <>
+      <main className="codexTab" aria-label="Codex terminal">
+        {failure ? (
+          <div role="alert">
+            <h2>Couldn’t open Codex</h2>
+            <p>{failure}</p>
+            <button onClick={() => retry((n) => n + 1)}>Try again</button>
+          </div>
+        ) : (
+          !covered && "Opening Codex…"
+        )}
+      </main>
+      <div className="status codexBar">
+        <SquareTerminal />
+        {checkout && !switchTarget && <span>Editing Obo</span>}
+        {checkout && switchTarget && (
+          <button
+            className="link"
+            title={
+              project === checkout ? "Return to the active project" : checkout
+            }
+            onClick={switchTarget}
+          >
+            {project === checkout ? "Project Codex" : "Edit Obo"}
+          </button>
+        )}
+        <span title={project}>{project}</span>
+        {activity || <span>Ctrl+Shift+C to copy · Ctrl+Shift+V to paste</span>}
+        {subscription}
+      </div>
+    </>
   );
+}
+function App() {
+  const [tab, select] = useState<Tab>(navigation.home);
+  const [discoveryFolder, setDiscoveryFolder] =
+    useState<DiscoveryFolder>("inbox");
+  const [configurationStart, setConfigurationStart] = useState<Pattern>();
+  const [initialPattern, focusPattern] = useState("");
+  function openDiscoveries(folder: DiscoveryFolder = "inbox", pattern = "") {
+    focusPattern(pattern);
+    setDiscoveryFolder(folder);
+    select(navigation.home);
+  }
+  const [editingObo, editObo] = useState(resume === "obo");
   const [more, expand] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -63,6 +160,7 @@ function App() {
   }, [more]);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
   const [settings, configure] = useState<Draft>();
+  const [registrationSource, setRegistrationSource] = useState<string>();
   const [report, showReport] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState("");
@@ -82,9 +180,23 @@ function App() {
   const [details, display] = useState<Details>();
   const stats = info.report;
   const project = info.config.project;
+  const subscribed = info.config.connection?.provider === "codex";
+  const subscription = useSubscription(project, subscribed);
+  const schedule = useDiscoverySchedule(info, update);
+  const monitor = useVerification(info);
+  async function refreshSchedule() {
+    if (info.schedule_scope) update(await call("info"));
+  }
 
   useEffect(() => {
-    if (tab !== "Discoveries" || !stats || settings || busy) return;
+    if (
+      info.schedule_scope ||
+      (tab !== navigation.home && tab !== navigation.metrics) ||
+      !stats ||
+      settings ||
+      busy
+    )
+      return;
     const timer = window.setInterval(
       () => {
         if (!document.hidden && !document.querySelector('[role="dialog"]')) {
@@ -94,7 +206,7 @@ function App() {
       5 * 60 * 1000,
     );
     return () => window.clearInterval(timer);
-  }, [tab, stats, settings, busy, state.filters]);
+  }, [tab, stats, settings, busy, state.filters, info.schedule_scope]);
 
   useEffect(() => {
     window.addEventListener("unhandledrejection", (e) => {
@@ -104,12 +216,22 @@ function App() {
     async function boot() {
       const data = await call("info");
       update(data);
-      if (data.config.project && !data.needs_setup) await refresh();
-      else await options();
+      if (!data.config.project || data.needs_setup) return options();
+      if (!resume || !data.report) await refresh();
+      if (resume === "obo" || resume === navigation.terminal)
+        select(navigation.terminal);
+      else if (resume === navigation.metrics) select(navigation.metrics);
+      else if (resume === "Conversations") await conversations();
+      else if (resume === "Skills") await browse();
+      else if (resume === "Improvement history") await improvements();
+      else if (resume === "Deployments") deployments();
+      else if (resume === "Git" || resume === "Agent Configuration")
+        select(resume);
     }
     boot();
   }, []);
   async function options() {
+    setRegistrationSource(undefined);
     configure(await call("settings"));
   }
   async function find(filters: Filters) {
@@ -123,6 +245,8 @@ function App() {
     set({ filters, matches, focus, turns });
   }
   async function refresh() {
+    if (tab === "Git" || tab === "Agent Configuration")
+      return bump((n) => n + 1);
     if (tab === "Deployments") {
       deployments(origin);
       return;
@@ -132,7 +256,7 @@ function App() {
       update(await call("refresh"));
       if (tab === "Conversations") await find(state.filters);
       if (tab === "Skills") await browse(refs, skillList.context?.ref);
-      if (tab === "Improvements") await improvements();
+      if (tab === "Improvement history") await improvements();
     } finally {
       wait("");
     }
@@ -148,19 +272,24 @@ function App() {
       JSON.stringify(info.config.worktrees) ===
         JSON.stringify(data.config.worktrees)
     ) {
-      if (tab === "Improvements") await improvements();
+      if (tab === "Improvement history") await improvements();
       else if (tab === "Conversations") await find(state.filters);
       else if (tab === "Deployments") deployments(origin);
+      else if (tab === "Git" || tab === "Agent Configuration")
+        bump((n) => n + 1);
       else if (tab === "Skills") await browse(refs, skillList.context?.ref);
       return;
     }
     choose([]);
+    setConfigurationStart(undefined);
+    editObo(false);
     setSkill(undefined);
     set(blank);
     display(undefined);
     history([]);
     if (tab === "Deployments") deployments(origin);
-    else select("Discoveries");
+    else if (tab === "Git" || tab === "Agent Configuration") bump((n) => n + 1);
+    else if (tab !== navigation.metrics) openDiscoveries();
     warn("");
   }
   async function conversations() {
@@ -199,7 +328,7 @@ function App() {
     display(await call("inspect", id));
     history(await call("reviews"));
     setSkill(undefined);
-    select("Improvements");
+    select("Improvement history");
   }
   async function improvements() {
     const list = await call("reviews");
@@ -207,7 +336,7 @@ function App() {
     const id = list.find((e) => e.id === details?.review.id)?.id || list[0]?.id;
     display(id ? await call("inspect", id) : undefined);
     setSkill(undefined);
-    select("Improvements");
+    select("Improvement history");
   }
   function toggle(id: string) {
     choose((ids) =>
@@ -222,7 +351,13 @@ function App() {
     impact: deployments,
   };
   return (
-    <div className="app">
+    <div
+      className="app"
+      data-resume={
+        checkout && (tab === navigation.terminal && editingObo ? "obo" : tab)
+      }
+    >
+      <FindInPage key={tab} terminal={tab === navigation.terminal} />
       <nav>
         <div className="brand">
           <Layers3 />
@@ -230,15 +365,33 @@ function App() {
         </div>
         <button
           disabled={!project}
+          aria-label={navigation.home}
           className={tab === "Discoveries" ? "current" : ""}
-          onClick={() => select("Discoveries")}
+          onClick={() => openDiscoveries()}
         >
           <ScanSearch /> Discoveries
         </button>
-        {tab !== "Discoveries" && (
-          <span className="toolName">
-            / {tab === "Improvements" ? "Improvement history" : tab}
-          </span>
+        <button
+          disabled={!project}
+          aria-label="Codex"
+          title="Open interactive Codex CLI in this project"
+          className={tab === navigation.terminal ? "current" : ""}
+          aria-pressed={tab === navigation.terminal}
+          onClick={() => select(navigation.terminal)}
+        >
+          <SquareTerminal /> {navigation.terminal}
+        </button>
+        <button
+          disabled={!project}
+          aria-label={navigation.metrics}
+          className={tab === navigation.metrics ? "current" : ""}
+          aria-pressed={tab === navigation.metrics}
+          onClick={() => select(navigation.metrics)}
+        >
+          <ChartColumn /> {navigation.metrics}
+        </button>
+        {(tab === "Skills" || navigation.more.some((name) => name === tab)) && (
+          <span className="toolName">/ {tab}</span>
         )}
         <div className="spacer" />
         {project && (
@@ -247,12 +400,15 @@ function App() {
               <FolderGit2 />
               <select
                 aria-label="Active project"
+                disabled={!!schedule.activity}
                 title={project}
                 value={project}
                 onChange={async (e) => {
                   const result = await call("switch", e.target.value);
-                  if ("draft" in result) configure(result.draft);
-                  else await activate(result);
+                  if ("draft" in result) {
+                    setRegistrationSource(undefined);
+                    configure(result.draft);
+                  } else await activate(result);
                 }}
               >
                 {info.profiles.map((p) => (
@@ -265,6 +421,7 @@ function App() {
                   </option>
                 ))}
               </select>
+              <ChevronDown />
             </div>
             <button
               title="Refresh"
@@ -302,33 +459,83 @@ function App() {
           </button>
           {more && (
             <div className="tools">
-              {tools.map(([name, Icon]) => (
-                <button
-                  key={name}
-                  aria-current={tab === name ? "page" : undefined}
-                  onClick={() => {
-                    expand(false);
-                    if (name === "Conversations") return conversations();
-                    if (name === "Skills") return browse();
-                    if (name === "Improvements") return improvements();
-                    deployments();
-                  }}
-                >
-                  <Icon />
-                  {name === "Improvements" ? "Improvement history" : name}
-                </button>
-              ))}
+              {navigation.more.map((name) => {
+                const Icon = icons[name];
+                return (
+                  <button
+                    key={name}
+                    aria-current={tab === name ? "page" : undefined}
+                    onClick={() => {
+                      expand(false);
+                      if (name === "Conversations") return conversations();
+                      if (name === "Improvement history") return improvements();
+                      if (name === "Agent Configuration")
+                        setConfigurationStart(undefined);
+                      if (name === "Git" || name === "Agent Configuration")
+                        return select(name);
+                      deployments();
+                    }}
+                  >
+                    <Icon />
+                    {name}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       </nav>
+      {tab === navigation.metrics && project && stats && (
+        <Metrics
+          key={JSON.stringify([
+            project,
+            info.config.source,
+            info.config.worktrees,
+            revision,
+          ])}
+          report={stats}
+          remaining={
+            info.config.schedule?.mode === "automatic"
+              ? info.schedule_status?.remaining
+              : undefined
+          }
+          info={info}
+          verification={monitor.snapshot}
+          running={!!schedule.activity}
+          resume={schedule.resume}
+          discoveries={openDiscoveries}
+          improvements={improvements}
+          conversations={async (day) => {
+            await find({ ...defaults, after: day, before: day });
+            select("Conversations");
+          }}
+        />
+      )}
       {tab === "Discoveries" && project && stats && (
         <Discoveries
-          key={JSON.stringify([project, info.config.source, revision])}
+          key={JSON.stringify([
+            project,
+            info.config.source,
+            revision,
+            discoveryFolder,
+          ])}
           info={info}
+          initialFolder={discoveryFolder}
+          initialPattern={initialPattern}
+          configuration={(card) => {
+            setConfigurationStart(card);
+            select("Agent Configuration");
+          }}
+          monitor={monitor}
+          running={!!schedule.activity}
+          resume={schedule.resume}
+          refreshSchedule={refreshSchedule}
           open={open}
           settings={options}
-          conversations={conversations}
+          register={async (name) => {
+            setRegistrationSource(name);
+            configure(await call("settings"));
+          }}
           selected={refs}
         />
       )}
@@ -378,7 +585,7 @@ function App() {
           }}
         />
       )}
-      {tab === "Improvements" && (
+      {tab === "Improvement history" && (
         <Improvements
           key={details?.review.id}
           {...shared}
@@ -387,6 +594,25 @@ function App() {
             choose(ids);
             browse(ids);
           }}
+        />
+      )}
+      {tab === "Agent Configuration" && project && (
+        <AgentConfiguration
+          initial={configurationStart}
+          key={project}
+          revision={revision}
+          info={info}
+          open={open}
+          selected={refs}
+          settings={options}
+          skill={(id, sha) => browse(refs, "", id, sha)}
+        />
+      )}
+      {tab === "Git" && project && (
+        <GitWorkspace
+          key={JSON.stringify([project, revision])}
+          settings={options}
+          deployments={deployments}
         />
       )}
       {tab === "Deployments" && project && (
@@ -408,46 +634,82 @@ function App() {
           settings={options}
         />
       )}
-      <div className="status">
-        <button
-          className="link"
-          onClick={() => showReport(true)}
-          disabled={!stats}
-        >
-          <CircleCheck />
-          {busy ||
-            (stats
-              ? stats.available
-                ? stats.count +
-                  " turns · " +
-                  stats.sessions +
-                  (stats.sessions === 1 ? " session" : " sessions")
-                : "History unavailable"
-              : "Local workspace")}
-          {stats && !!Object.keys(stats.notes).length && (
-            <b>Review import report</b>
+      {tab === navigation.terminal && project ? (
+        <Codex
+          project={editingObo && checkout ? checkout : project}
+          switchTarget={
+            checkout && checkout !== project
+              ? () => editObo(!editingObo)
+              : undefined
+          }
+          covered={
+            more || !!settings || report || !!error || !!subscription.panel
+          }
+          activity={schedule.activity}
+          subscription={subscription.button}
+        />
+      ) : (
+        <div className="status">
+          <button
+            className="link"
+            onClick={() => showReport(true)}
+            disabled={!stats}
+          >
+            <CircleCheck />
+            {busy ||
+              (stats
+                ? stats.available
+                  ? stats.count +
+                    " turns · " +
+                    stats.sessions +
+                    (stats.sessions === 1 ? " session" : " sessions")
+                  : "History unavailable"
+                : "Local workspace")}
+            {stats && !!Object.keys(stats.notes).length && (
+              <b>Review import report</b>
+            )}
+          </button>
+          {schedule.activity ||
+            (schedule.label && (
+              <button className="link" onClick={() => openDiscoveries()}>
+                {schedule.label}
+              </button>
+            ))}
+          <span title={project}>{project}</span>
+          {!subscribed && (
+            <span>{info.config.connection?.model || "Analysis off"}</span>
           )}
-        </button>
-        <span title={project}>{project}</span>
-        <span>{info.config.connection?.model || "Analysis off"}</span>
-      </div>
+          {subscription.button}
+        </div>
+      )}
+      {subscription.panel}
       {settings && (
         <Settings
           info={info}
           draft={settings}
+          registrationSource={registrationSource}
           libraryAdded={() => {
             if (tab === "Deployments") deployments(origin);
             if (tab === "Skills") void browse(refs, skillList.context?.ref);
-            if (tab === "Discoveries") bump((n) => n + 1);
+            if (
+              tab === navigation.home ||
+              tab === navigation.metrics ||
+              tab === "Git"
+            )
+              bump((n) => n + 1);
           }}
-          close={() => configure(undefined)}
+          close={() => {
+            setRegistrationSource(undefined);
+            configure(undefined);
+          }}
           activate={activate}
           deleted={() => {
+            void refreshSchedule();
             history([]);
             display(undefined);
             setSkill(undefined);
             configure(undefined);
-            select("Discoveries");
+            openDiscoveries();
             bump((n) => n + 1);
           }}
         />

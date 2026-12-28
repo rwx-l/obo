@@ -10,6 +10,23 @@ class Problem(Exception):
     """Safe to display. Never include credentials or raw API errors."""
 
 
+class MeteredReply(dict[str, object]):
+    """Provider metadata stays outside the model-controlled JSON fields."""
+
+    def __init__(self, data, inputs, outputs):
+        super().__init__(data)
+        self.inputs = inputs
+        self.outputs = outputs
+
+
+def metered(data, usage, input_key, output_key):
+    if isinstance(data, dict) and isinstance(usage, dict):
+        counts = usage.get(input_key), usage.get(output_key)
+        if all(type(n) is int and 0 <= n <= 10**9 for n in counts):
+            return MeteredReply(data, *counts)
+    return data
+
+
 def digest(value):
     if not isinstance(value, bytes):
         value = json.dumps(value, ensure_ascii=False, sort_keys=True).encode()

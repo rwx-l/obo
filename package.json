@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "npm run build && .venv/bin/python dev.py",
     "build": "tsc --noEmit && vite build",
     "format": "prettier --write 'ui/*.{tsx,ts,css}' vite.config.ts"
   },

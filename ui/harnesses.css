@@ -1,0 +1,108 @@
+.harnessLibrary > aside .pad {
+  display: grid;
+  gap: 12px;
+}
+.harnessLibrary > aside .primary {
+  justify-self: start;
+}
+.harnessLibrary .result b {
+  overflow-wrap: anywhere;
+}
+.harnessLibrary main {
+  overflow: auto;
+  padding: 20px 24px;
+  gap: 14px;
+}
+.harnessLibrary .empty h3 {
+  margin: 0;
+}
+.harnessHeading {
+  overflow-wrap: anywhere;
+}
+.harnessHeading h3 {
+  margin: 0 0 4px;
+}
+.harnessHeading code,
+.harnessCard > code {
+  display: block;
+  font-size: 13px;
+  color: #344561;
+}
+.harnessHeading small {
+  margin-top: 4px;
+}
+.harnessHeading .actions,
+.harnessCard > .actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.harnessHeading .notice {
+  margin-top: 10px;
+}
+.harnessCode {
+  flex: 1;
+  min-height: 80px;
+  max-height: none;
+  margin: 0;
+  overflow: auto;
+  tab-size: 4;
+  font-size: 13px;
+}
+.harnessCode mark {
+  background: #ffedaf;
+}
+.dialog.manageHarnesses {
+  width: min(1080px, 96vw);
+  height: min(760px, 92vh);
+}
+.manageHarnesses .split {
+  grid-template-columns: minmax(250px, 30%) minmax(0, 1fr);
+}
+.dialog.harnessViewer {
+  width: min(940px, 94vw);
+  height: min(740px, 90vh);
+}
+.harnessViewer .harnessHeading {
+  padding: 14px 24px;
+}
+.harnessViewer .harnessCode {
+  border-radius: 0;
+  border-inline: 0;
+  padding: 18px 24px;
+}
+.harnessCard {
+  overflow-wrap: anywhere;
+  border: 1px solid #cbd7ef;
+  padding: 12px 16px 16px;
+  border-radius: 10px;
+  margin-block: 14px;
+}
+.harnessCard > .row {
+  justify-content: start;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.harnessCard > .row b svg {
+  color: var(--blue);
+}
+.harnessCard > .row .link {
+  margin-left: auto;
+}
+.harnessCard > select {
+  margin-bottom: 6px;
+  width: 100%;
+  font-size: 13px;
+}
+.harnessCard > small {
+  margin-top: 6px;
+}
+.harnessCard > pre {
+  padding: 10px 12px;
+  margin: 10px 0 0;
+  border: 0;
+  font-size: 13px;
+}
+.harnessCard > pre span {
+  color: var(--dim);
+  user-select: none;
+}
