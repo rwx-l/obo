@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CircleCheck,
   ClipboardCheck,
-  CloudUpload,
   FileText,
   History,
   Lightbulb,
@@ -33,22 +32,15 @@ import {
   type ScanRun,
   type Turn,
 } from "./api";
-import {
-  CommitLink,
-  SkillDraft,
-  InstallDraft,
-  gitNextStep,
-  pushStatus,
-  type GitReview,
-} from "./skillDraft";
+import { SkillDraft, InstallDraft } from "./skillDraft";
 import type { useVerification } from "./verification";
 import { ScheduleAlert } from "./automatic";
 import { Dialog, Fold } from "./common";
 import { Diff } from "./diff";
 import { HarnessCard } from "./harnesses";
 import { FixDiscussion } from "./discussion";
-import { RegisterObserved } from "./inventory";
 import { EvidencePreview, exampleItems } from "./previewEvidence";
+import { CurrentAssets, type AssetChoice } from "./currentAssets";
 import { ModelPreview, ReviewDetail } from "./review";
 import { DiscoveryReview, type ReviewStart } from "./discoveryReview";
 
@@ -64,7 +56,6 @@ type Props = {
   open: (ref: string) => void;
   selected: string[];
   settings: () => void;
-  register: (name: string) => void;
 };
 
 const status = {
@@ -325,31 +316,13 @@ function EmptyFolder({
   );
 }
 
-function FixRecord({ id, fix }: { id: string; fix: Fix }) {
+function FixRecord({ fix }: { fix: Fix }) {
   return (
     <div className="fixRecord">
       <div>
-        <strong>
-          {fix.action}
-          {fix.partial ? " · selected additions" : ""}
-        </strong>{" "}
-        · {new Date(fix.created).toLocaleString()}
+        <strong>{fix.action}</strong> · {new Date(fix.created).toLocaleString()}
       </div>
       <code>{fix.path}</code>
-      {fix.commit && (
-        <div>
-          {fix.repository} · {fix.branch} ·{" "}
-          <code title={fix.commit}>{fix.commit.slice(0, 12)}</code>
-          {fix.published && fix.upstream
-            ? " → " + fix.upstream
-            : !fix.pushed && " · Push unconfirmed"}
-          <CommitLink id={id} fix={fix} />
-        </div>
-      )}
-      {fix.message &&
-        !fix.published &&
-        !fix.pushed &&
-        fix.message !== "Committed locally." && <p>{fix.message}</p>}
       {fix.auto_resolved && (
         <p>Auto-resolved · {new Date(fix.auto_resolved).toLocaleString()}</p>
       )}
@@ -364,12 +337,9 @@ function FixRecord({ id, fix }: { id: string; fix: Fix }) {
 }
 
 function checkLabel(fix: Fix) {
-  if (fix.partial || fix.tested || fix.reopened || fix.scope === "personal")
-    return "Test needed";
-  if (fix.action === "Committed" && fix.remote_id && !fix.published)
-    return pushStatus(fix).title;
-  if (fix.commit && !fix.published) return "Checking publication";
-  return fix.review ? "File matches · Test needed" : "Installed locally";
+  return fix.review
+    ? "File matches · Test needed"
+    : "Saved to Library · Test needed";
 }
 
 function VerifyChange({
@@ -378,54 +348,19 @@ function VerifyChange({
   refresh,
   onDraftClose,
   open,
-  register,
 }: {
   card: Pattern;
   detail: Discovery;
   refresh: () => void;
   onDraftClose: () => void;
   open: Props["open"];
-  register: Props["register"];
 }) {
   const fix = card.fix!;
-  const [view, show] = useState<false | true | GitReview>(false);
-  const next = gitNextStep(detail.destinations, fix);
-  const status = next?.operation === "push" ? pushStatus(fix) : undefined;
-  const needsTest =
-    fix.partial || fix.tested || fix.reopened || fix.scope === "personal";
-  const watching = !needsTest && !!(next || (fix.commit && !fix.published));
-  const [gitError, setGitError] = useState("");
+  const [view, show] = useState(false);
   const [outcome, choose] = useState("");
   const [note, write] = useState("");
   const [busy, wait] = useState(false);
   const [error, warn] = useState("");
-  async function reviewGit() {
-    if (!next || !detail.draft?.skill_draft || busy) return;
-    wait(true);
-    setGitError("");
-    const { target, operation } = next;
-    try {
-      const git = await call(
-        "preview_skill_commit",
-        card.id,
-        card.version,
-        detail.draft.skill_draft,
-        target.scope,
-        target.library,
-        operation,
-      );
-      show({ target, git });
-    } catch (err) {
-      setGitError(
-        err instanceof Error
-          ? err.message
-          : "Refresh and check the Git branch.",
-      );
-      refresh();
-    } finally {
-      wait(false);
-    }
-  }
   async function submit() {
     wait(true);
     try {
@@ -443,47 +378,12 @@ function VerifyChange({
   return (
     <>
       <div className="scroll paper">
-        {next ? (
-          <>
-            <section className="publishNext">
-              <h3>{status?.title ?? "Installed locally"}</h3>
-              <code>{next.target.path}</code>
-              <p>
-                {status?.message ??
-                  "Review the file, then commit and push to publish it."}
-              </p>
-              <button className="primary" disabled={busy} onClick={reviewGit}>
-                <CloudUpload /> {next.label}
-              </button>
-              {gitError && <p role="alert">{gitError}</p>}
-              <small>
-                {needsTest
-                  ? "This change still needs a fresh test after publication."
-                  : "Obo resolves this automatically when the published file matches."}
-              </small>
-            </section>
-            <DiscoverySection icon={FileText} title="Change details">
-              <FixRecord id={card.id} fix={fix} />
-            </DiscoverySection>
-          </>
-        ) : (
-          <FixRecord id={card.id} fix={fix} />
-        )}
-        {!next && fix.scope === "shared" && (
-          <p>
-            Check the project uses this library skill. Link it from Deployments
-            if needed.
-          </p>
-        )}
-        {!next && (
-          <p className="monitorHint">
-            {watching
-              ? "Obo checks for this commit on the last synced upstream. A matching publication can resolve this discovery automatically."
-              : "The file matches. Obo will keep checking for changes. A fresh session can confirm whether the fix worked."}
-          </p>
-        )}
+        <FixRecord fix={fix} />
+        <p className="monitorHint">
+          The file matches. Check the result in a fresh session.
+        </p>
         {detail.draft?.skill_draft && (
-          <button onClick={() => show(true)}>View installed skill</button>
+          <button onClick={() => show(true)}>View saved skill</button>
         )}
         {fix.external && (
           <DiscoverySection icon={FileText} title="Detected patch">
@@ -503,12 +403,11 @@ function VerifyChange({
         </DiscoverySection>
         <DiscoverySection
           icon={ClipboardCheck}
-          key={watching ? "waiting" : "test"}
           title="Record a local test"
-          open={!watching}
+          open
         >
           <h3>Check in a fresh session</h3>
-          <p>{detail.assessment?.observation}</p>
+          {detail.finding && <p>{detail.finding.observation}</p>}
           <p>
             Repeat the original task and compare the result with the expected
             behavior. Save the result below.
@@ -533,7 +432,7 @@ function VerifyChange({
           {error && <p role="alert">{error}</p>}
 
           <button
-            className={next && !outcome ? "" : "primary"}
+            className="primary"
             disabled={busy || !outcome || !note.trim()}
             onClick={submit}
           >
@@ -543,20 +442,18 @@ function VerifyChange({
         {detail.fixes.length > 1 && (
           <DiscoverySection icon={History} title="Earlier changes">
             {detail.fixes.slice(1).map((f) => (
-              <FixRecord key={f.id} id={card.id} fix={f} />
+              <FixRecord key={f.id} fix={f} />
             ))}
           </DiscoverySection>
         )}
       </div>
-      {view && detail.draft?.skill_draft && detail.destinations && (
+      {view && detail.draft?.skill_draft && detail.skill_path && (
         <InstallDraft
           id={card.id}
           text={detail.draft.skill_draft}
           version={card.version}
-          destinations={detail.destinations}
-          fix={fix}
-          initialReview={view === true ? undefined : view}
-          registerLibrary={() => register("")}
+          path={detail.skill_path}
+          saved
           refresh={onDraftClose}
           close={() => show(false)}
         />
@@ -635,7 +532,6 @@ export function Discoveries({
   open,
   selected,
   settings,
-  register,
   resume,
   running,
   refreshSchedule,
@@ -734,8 +630,6 @@ export function Discoveries({
         " " +
         (c.fix?.path ?? "") +
         " " +
-        (c.fix?.commit ?? "") +
-        " " +
         (c.action ?? c.previous_action ?? "") +
         (folder === "archive" ? " " + cardLabel(c) : "")
       )
@@ -816,16 +710,7 @@ export function Discoveries({
     return () => {
       active = false;
     };
-  }, [
-    key,
-    info,
-    revision,
-    card?.version,
-    card?.bucket,
-    card?.fix?.id,
-    card?.fix?.commit,
-    card?.fix?.published,
-  ]);
+  }, [key, info, revision, card?.version, card?.bucket, card?.fix?.id]);
   const renderHeader = (tools?: ReactNode) =>
     card && (
       <header>
@@ -845,7 +730,7 @@ export function Discoveries({
             (card.bucket === "verify" || card.bucket === "inbox") && (
               <button
                 className="link discoveryTarget"
-                title="Find this target in Agent Configuration"
+                title="Find this target in the Library"
                 onClick={() => configuration(card)}
               >
                 Target · {card.target} <ArrowUpRight aria-hidden="true" />
@@ -862,7 +747,7 @@ export function Discoveries({
               {tools}
               {card.classification && (
                 <button onClick={() => configuration(card)}>
-                  Browse agent configuration
+                  Browse Library
                 </button>
               )}
               {folder === "inbox" && (
@@ -998,7 +883,9 @@ export function Discoveries({
                 )}
               </span>
               <strong className="snippet">{c.title}</strong>
-              {folder === "verify" && <small>{c.classification}</small>}
+              {folder === "verify" && (
+                <small>{c.classification ?? "Category undetermined"}</small>
+              )}
               {folder === "followup" && (
                 <small>{c.fix && checkLabel(c.fix)}</small>
               )}
@@ -1017,7 +904,7 @@ export function Discoveries({
                 <small role="alert">{checkError} Retrying in one minute.</small>
               ) : (
                 <small>
-                  Local files and last synced upstream · Every minute
+                  Local files · Every minute
                   {snapshot &&
                     " · Last checked " +
                       new Date(snapshot.checked).toLocaleTimeString()}
@@ -1085,7 +972,6 @@ export function Discoveries({
               card={card}
               detail={detail}
               open={open}
-              register={register}
               refresh={() => bump((n) => n + 1)}
               onDraftClose={() => {
                 follow.current = card.id;
@@ -1107,15 +993,12 @@ export function Discoveries({
               follow.current = card.id;
               bump((n) => n + 1);
             }}
-            register={register}
-            review={async (start, turns, registered) => {
+            review={async (start, turns, reload) => {
               launch({
                 start,
                 turns,
                 step: card.action ?? undefined,
-                detail: registered
-                  ? await call("discovery", detail.id)
-                  : detail,
+                detail: reload ? await call("discovery", detail.id) : detail,
               });
             }}
             open={open}
@@ -1189,6 +1072,7 @@ function Scan({
   const [offset, move] = useState(0);
   const [refs, select] = useState<string[]>(recheck ? [] : initial.refs);
   const [prior, compare] = useState(true);
+  const [assets, selectAssets] = useState<AssetChoice[]>([]);
   const [preview, confirm] = useState<Preview>();
   const [busy, wait] = useState(false);
   async function page(start: number) {
@@ -1206,7 +1090,14 @@ function Scan({
     try {
       warn("");
       const all = !recheck && refs.length === batch.pending;
-      const result = await call("preview_scan", refs, prior, all, recheck);
+      const result = await call(
+        "preview_scan",
+        refs,
+        prior,
+        all,
+        recheck,
+        assets,
+      );
       if (result.selection) {
         setBatch(result.selection);
         select(result.selection.refs);
@@ -1285,10 +1176,14 @@ function Scan({
         <small>
           Select all covers every page
           {!recheck && " and checks for new exchanges before preview"}. Long
-          messages are shortened. Requests include Obo’s navigation,
-          registration rules, source counts and matching source names mentioned
-          in the selected excerpts.
+          messages are shortened. Requests include Obo’s menu layout.
         </small>
+        <CurrentAssets selected={assets} change={selectAssets} busy={busy} />
+        {assets.length > 0 && (
+          <small>
+            Selected assets are included in every batch of this scan.
+          </small>
+        )}
         <div className="row">
           <button
             disabled={busy || refs.length === batch.pending}
@@ -1320,7 +1215,7 @@ function Scan({
             </button>
           </div>
         )}
-        {batch.scanned > 0 && (
+        {batch.scanned > 0 && batch.previous_limit > 0 && (
           <label>
             <input
               type="checkbox"
@@ -1328,7 +1223,8 @@ function Scan({
               disabled={busy}
               onChange={(e) => compare(e.target.checked)}
             />
-            Compare with up to 64 pattern titles from earlier runs
+            Compare with up to {batch.previous_limit} pattern titles from
+            earlier runs
           </label>
         )}
         {batch.items.map(({ ref, session, stamp, reply, text }) => (
@@ -1413,11 +1309,13 @@ function assetKind(report: DiscoveryAssessment) {
 
 function InboxSummary({
   card,
+  finding,
   report,
   save,
   children,
 }: {
   card: Pattern;
+  finding: Discovery["finding"];
   report?: DiscoveryAssessment;
   save: (next: string) => Promise<void>;
   children: ReactNode;
@@ -1436,12 +1334,10 @@ function InboxSummary({
   }
   return (
     <section className="inboxStep" aria-label="Confirmed improvement">
-      {report && (
+      {report && finding && (
         <>
           <h3>{report.new_asset ? "New " + assetKind(report) : "Problem"}</h3>
-          <p className="plain">
-            {card.registration_source ? card.reason : report.observation}
-          </p>
+          <p className="plain">{finding.observation}</p>
         </>
       )}
       <div className="nextStep">
@@ -1526,11 +1422,13 @@ function Assessment({
           excerpts in this request.
         </small>
       )}
-      <h3>{report.new_asset ? "New " + assetKind(report) : "Problem"}</h3>
-      <p>{report.observation}</p>
       {card && (
         <>
-          <h3>Recommended change</h3>
+          <h3>
+            {report.new_asset
+              ? "New " + assetKind(report)
+              : "Recommended change"}
+          </h3>
           <p>{report.recommendation}</p>
         </>
       )}
@@ -1612,7 +1510,6 @@ function Evidence({
   detail,
   refresh,
   decide,
-  register,
   installed,
   connection,
   card,
@@ -1624,7 +1521,6 @@ function Evidence({
   renderHeader: (tools?: ReactNode) => ReactNode;
   detail: Discovery;
   refresh: () => void;
-  register: Props["register"];
   installed: () => void;
   decide: (action?: string) => Promise<void>;
   connection: Info["config"]["connection"];
@@ -1632,7 +1528,7 @@ function Evidence({
   review: (
     start: ReviewStart,
     turns: Turn[],
-    registered?: boolean,
+    reload?: boolean,
   ) => Promise<void>;
   open: Props["open"];
   analysed: (result: DiscoveryAssessment | Discovery["diagnosis"]) => void;
@@ -1656,6 +1552,7 @@ function Evidence({
   const [preview, confirm] = useState<"assessment" | "diagnosis" | "draft">();
   const [preparing, wait] = useState(false);
   const { assessment, diagnosis, examples } = detail;
+  const [minimum, maximum] = detail.assessment_limits;
   const paper = useRef<HTMLDivElement>(null);
   const [citation, showCitation] =
     useState<Omit<Discovery["examples"][number], "skills">>();
@@ -1670,7 +1567,7 @@ function Evidence({
     {
       name: string;
       count: number;
-      registered: boolean;
+      managed: boolean;
       absolute?: string;
       focus: string;
     }
@@ -1702,7 +1599,7 @@ function Evidence({
       wait(false);
     }
   }
-  const targets = [...skills].filter(([, s]) => s.registered);
+  const targets = [...skills].filter(([, s]) => s.managed);
   const target = !card.target && targets.length === 1 ? targets[0][0] : "";
   // Adjacent exchanges share a turn between the follow-up and the next request.
   const turns = Array.from(
@@ -1758,11 +1655,13 @@ function Evidence({
     <button
       className={needsAssessment ? "primary" : ""}
       title={
-        examples.length < 2
-          ? "An assessment needs at least two examples."
+        examples.length < minimum
+          ? minimum === 2
+            ? "An assessment needs at least two examples."
+            : `An assessment needs at least ${minimum} examples.`
           : "Preview a request to replace this assessment."
       }
-      disabled={!connection?.model || examples.length < 2 || preparing}
+      disabled={!connection?.model || examples.length < minimum || preparing}
       onClick={() => confirm("assessment")}
     >
       {needsAssessment ? (
@@ -1780,8 +1679,10 @@ function Evidence({
       <p>
         {!connection?.model
           ? "Connect a model in Settings to assess the examples."
-          : examples.length < 2
-            ? "An assessment needs at least two examples."
+          : examples.length < minimum
+            ? minimum === 2
+              ? "An assessment needs at least two examples."
+              : `An assessment needs at least ${minimum} examples.`
             : "Assess the conversation examples. Project files stay local."}
       </p>
       {assessButton}
@@ -1864,16 +1765,8 @@ function Evidence({
           <div key={id}>
             <span className="badge">
               {s.name} · {s.count} of {examples.length}
-              {s.registered ? "" : " · Unregistered"}
+              {s.managed ? "" : " · Read only"}
             </span>
-            {!archived && !s.registered && s.absolute && (
-              <RegisterObserved
-                id={id}
-                path={s.absolute}
-                focus={s.focus}
-                registered={(key) => review({ target: key }, turns, true)}
-              />
-            )}
           </div>
         ))}
       </div>
@@ -1914,8 +1807,21 @@ function Evidence({
         {sourcesPanel}
       </DiscoverySection>
     );
+  const scanFinding = detail.finding && (
+    <section className="discoveryAssessment" aria-label="Scan finding">
+      <h3>Observation</h3>
+      <p>{detail.finding.observation}</p>
+      {detail.finding.expected_behavior && (
+        <>
+          <h3>Expected behavior</h3>
+          <p>{detail.finding.expected_behavior}</p>
+        </>
+      )}
+    </section>
+  );
   const evidenceContent = (
     <DiscoverySection title="Supporting evidence" icon={MessagesSquare}>
+      {inbox && scanFinding}
       <div className="inboxEvidence">
         {examples.length < count && (
           <small>Showing the latest {examples.length} examples.</small>
@@ -2011,7 +1917,6 @@ function Evidence({
     </section>
   );
   const skillDraft = !changed && detail.draft?.skill_draft;
-  const registration = card.registration_source;
   const draftAction = detail.can_draft ? (
     <button
       className="primary"
@@ -2028,7 +1933,7 @@ function Evidence({
   ) : (
     skillDraft && (
       <button className="primary" onClick={() => showDraft(true)}>
-        {detail.installed_draft ? "View installed skill" : "Review and install"}
+        {detail.installed_draft ? "View saved skill" : "Review and save"}
       </button>
     )
   );
@@ -2040,7 +1945,7 @@ function Evidence({
   ) : (
     !harness && (
       <button
-        className={inbox && !skillDraft && !registration ? "primary" : ""}
+        className={inbox && !skillDraft ? "primary" : ""}
         disabled={!turns.length || preparing}
         onClick={() => {
           if (!fileKind) return review({ target }, turns);
@@ -2099,21 +2004,11 @@ function Evidence({
           <InboxSummary
             key={card.action}
             card={card}
+            finding={detail.finding}
             report={changed ? undefined : (assessment ?? undefined)}
             save={decide}
           >
-            {registration ? (
-              <button
-                className="primary"
-                onClick={() => register(registration)}
-              >
-                Register source
-              </button>
-            ) : draftAction ? (
-              draftAction
-            ) : (
-              reviewTarget
-            )}
+            {draftAction || reviewTarget}
             {discussButton}
           </InboxSummary>
         )}
@@ -2126,10 +2021,11 @@ function Evidence({
         {detail.fixes.length > 0 && (
           <DiscoverySection icon={History} title="Fix history" open={archived}>
             {detail.fixes.map((f) => (
-              <FixRecord key={f.id} id={card.id} fix={f} />
+              <FixRecord key={f.id} fix={f} />
             ))}
           </DiscoverySection>
         )}
+        {!inbox && scanFinding}
         {!changed && verify ? report : harness}
         {!changed && verify && skillDraft && (
           <SkillDraft id={detail.id} text={skillDraft} />
@@ -2206,18 +2102,18 @@ function Evidence({
       </div>
       {!archived && !inbox && (
         <footer>
-          {draftAction || reviewTarget}
+          {card.classification && (draftAction || reviewTarget)}
           {discussButton}
         </footer>
       )}
-      {draftOpen && skillDraft && detail.destinations && (
+      {draftOpen && skillDraft && detail.skill_path && (
         <InstallDraft
           key={skillDraft}
           id={detail.id}
           text={skillDraft}
           version={detail.version}
-          destinations={detail.destinations}
-          registerLibrary={() => register("")}
+          path={detail.skill_path}
+          saved={!!detail.installed_draft}
           refresh={installed}
           close={() => showDraft(false)}
         />
@@ -2234,9 +2130,21 @@ function Evidence({
       )}
       {preview && (
         <EvidencePreview
-          items={exampleItems(examples)}
-          minimum={preview === "diagnosis" ? 1 : 2}
-          build={(refs) =>
+          items={exampleItems(
+            examples.slice(
+              0,
+              preview === "assessment"
+                ? maximum
+                : preview === "diagnosis"
+                  ? detail.diagnosis_limits[1]
+                  : examples.length,
+            ),
+          )}
+          minimum={
+            preview === "diagnosis" ? 1 : preview === "assessment" ? minimum : 2
+          }
+          allowAssets={preview !== "draft"}
+          build={(refs, assets) =>
             preview === "draft"
               ? call("preview_skill_draft", detail.id, refs)
               : call(
@@ -2244,6 +2152,7 @@ function Evidence({
                   detail.id,
                   refs,
                   preview === "assessment",
+                  assets,
                 )
           }
           subscription={connection?.provider === "codex"}

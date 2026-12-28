@@ -13,5 +13,17 @@ scrollback_lines = 10000
 spawn_timeout_ms = 10000
 ```
 
-The [native terminal](../../terminal.py) implements these rules. This
-session runs independently of [model reviews](model-requests.md).
+This terminal session runs independently of [model reviews](model-requests.md).
+
+```mermaid
+flowchart TD
+    select[Select project] --> session[Open terminal]
+    session --> reuse[Reuse session]
+    session --> start[Start Codex]
+    %% code select terminal.py#select
+    %% note select Check the chosen directory and locate the local Codex CLI.
+    %% code session terminal.py#_show
+    %% note session Look up the terminal for this directory.
+    %% note reuse Bring the existing terminal back into view.
+    %% note start Launch Codex with the user’s own configuration. Interactive input stays in the native terminal.
+```

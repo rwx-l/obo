@@ -9,7 +9,7 @@ from pathlib import Path
 
 import webview
 
-from . import composition, discovery, drafts, subscription, verification
+from . import composition, discovery, drafts, subscription
 from .app import App
 from .common import Problem, require
 from .terminal import CodexTabs
@@ -25,8 +25,12 @@ ACTIONS = frozenset(
         "refresh",
         "metrics",
         "selection_experiment",
+        "discovery_harness",
         "preview_benchmark",
         "run_benchmark",
+        "preview_harness",
+        "compare_harness",
+        "adopt_harness",
         "discoveries",
         "scan_batch",
         "preview_scan",
@@ -37,11 +41,6 @@ ACTIONS = frozenset(
         "generate_skill_draft",
         "preview_skill_install",
         "install_skill_draft",
-        "git_workspace",
-        "preview_git_change",
-        "preview_skill_commit",
-        "revise_skill_merge",
-        "commit_skill_draft",
         "dismiss_discovery",
         "detach_file",
         "agent_configuration",
@@ -71,17 +70,6 @@ ACTIONS = frozenset(
         "evidence",
         "catalog",
         "deployments",
-        "library_sources",
-        "apply_clone",
-        "cancel_clone",
-        "unregister_library",
-        "library_text",
-        "check_update",
-        "cancel_update",
-        "apply_update",
-        "preview_link",
-        "apply_link",
-        "cancel_link",
         "restore_folder",
         "read_source",
         "assess",
@@ -115,15 +103,6 @@ def copy_draft(text):
     require(copied.wait(3), "Clipboard unavailable. Copy the selected text manually.")
 
 
-def open_uri(uri):
-    from webview.platforms.gtk import Gio, glib
-
-    try:
-        Gio.AppInfo.launch_default_for_uri(uri, None)
-    except glib.Error as exc:
-        raise Problem("Could not open the location with the desktop default app.") from exc
-
-
 class Bridge:
     def __init__(self, app, pick):
         self._lock = threading.Condition()
@@ -149,7 +128,7 @@ class Bridge:
             self._app.close()
 
     def invoke(self, action, args):
-        # pywebview runs JS API calls in worker threads. Serialize DB/checkout operations
+        # pywebview runs JS API calls in worker threads. Serialize database and file operations
         # while keeping cancellation and progress independent of a slow search.
         try:
             if action in ("scan_progress", "stop_scan"):
@@ -193,6 +172,9 @@ class Bridge:
                     "preview_scan",
                     "preview_benchmark",
                     "run_benchmark",
+                    "preview_harness",
+                    "compare_harness",
+                    "adopt_harness",
                     "analyse_scan",
                     "analyse_discovery",
                     "generate_skill_draft",
@@ -237,29 +219,6 @@ class Bridge:
                     require(len(args) == 2, "Choose a discovery and a local file.")
                     path = self._pick(file=True)
                     result = self._app.attach_file(*args, Path(path)) if path else None
-                elif action in ("preview_clone", "preview_clone_at"):
-                    require(len(args) == 1, "Enter a repository URL.")
-                    pick = self._pick if action == "preview_clone_at" else None
-                    result = self._app.preview_clone(args[0], pick)
-                elif action == "open_fix_commit":
-                    require(len(args) == 2, "Choose a published commit.")
-                    result = open_uri(verification.commit_uri(self._app, *args))
-                elif action == "open_library":
-                    require(len(args) == 2, "Choose a registered source.")
-                    result = open_uri(self._app.library_uri(*args))
-                elif action == "register_observed":
-                    require(len(args) == 3, "Choose a skill and its source folder.")
-                    result = self._app.register_observed(*args, pick=self._pick)
-                elif action == "register_directories":
-                    require(not args, "Choose folders using the native dialog.")
-                    paths = self._pick(multiple=True)
-                    result = (
-                        self._app.register_directories(list(map(Path, paths))) if paths else None
-                    )
-                elif action == "register_library":
-                    require(not args, "Choose a checkout using the native dialog.")
-                    folder = self._pick()
-                    result = self._app.register_library(Path(folder)) if folder else None
                 elif action == "choose":
                     require(len(args) == 1, "Choose a folder using the native dialog.")
                     folder = self._pick()
@@ -276,7 +235,7 @@ class Bridge:
         except Problem as exc:
             return {"error": str(exc)}
         except (OSError, UnicodeError, subprocess.SubprocessError):
-            return {"error": "File or Git operation failed. Check paths, encoding and permissions."}
+            return {"error": "Local operation failed. Check paths, encoding and permissions."}
         except (KeyError, TypeError, ValueError, AttributeError, sqlite3.Error, RecursionError):
             return {
                 "error": "Could not complete this action. Refresh and check the selected inputs."
@@ -325,13 +284,11 @@ def guard_navigation(window, html):
 
 
 def launch(app, on_ready=None, *, development=None):
-    def select(*, multiple=False, file=False):
+    def select(*, file=False):
         if window is None:
             raise Problem("Window unavailable.")
         kind = webview.FileDialog.OPEN if file else webview.FileDialog.FOLDER
-        paths = window.create_file_dialog(kind, allow_multiple=multiple)
-        if multiple:
-            return paths
+        paths = window.create_file_dialog(kind, allow_multiple=False)
         return paths[0] if paths is not None and len(paths) else None
 
     window = webview.create_window(

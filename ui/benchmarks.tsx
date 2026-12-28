@@ -83,10 +83,9 @@ function Preview({
         ))}
         <Fold title="Model instructions and request order">
           <p>
-            Two identical full batches, one reversed batch, then the first and
-            second halves separately. IDs restart at E1 for each request. The
-            last request includes pattern titles and categories from the
-            preceding half.
+            Two passes in order, one reversed, then two halves. Each pass
+            respects the active batch size and earlier pattern limit. IDs
+            restart at E1 for each request.
           </p>
           <pre>{preview.prompt}</pre>
           <pre>{JSON.stringify(preview.context, null, 2)}</pre>
@@ -140,7 +139,7 @@ function Results({ runs }: { runs: Run[] }) {
   const regressions =
     baseline?.scores.passed.filter((k) => !s.passed.includes(k)) ?? [];
   const label = (r: Run) =>
-    `#${r.id} · ${r.created.slice(0, 16).replace("T", " ")} UTC · ${r.model} · Prompt ${r.prompt}`;
+    `#${r.id} · ${r.created.slice(0, 16).replace("T", " ")} UTC · ${r.model} · Prompt ${r.prompt}${r.harness ? " · Harness " + r.harness.version.slice(0, 10) : ""}`;
   return (
     <section className="benchmarkResults">
       <h3>Latest benchmark</h3>
@@ -258,7 +257,7 @@ function Results({ runs }: { runs: Run[] }) {
           {groups.map((g, n) => (
             <p key={n}>
               <strong>
-                {g.cases.join(", ")} · {g.category}
+                {g.cases.join(", ")} · {g.category ?? "Undetermined"}
               </strong>{" "}
               · {g.title}
             </p>
@@ -411,10 +410,7 @@ export function Benchmarks({
             Preview benchmark
           </button>
         </div>
-        <p>
-          12 synthetic exchanges · 5 paired improvements · 2 negative cases · 5
-          requests
-        </p>
+        <p>12 synthetic exchanges · 5 paired improvements · 2 negative cases</p>
         <p>
           Compare the same model input twice, then change the order and batch
           size. This small test checks grouping and classification. It cannot

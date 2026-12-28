@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { type Discovery, type Preview, type Turn } from "./api";
 import { ModelPreview } from "./review";
+import { CurrentAssets, type AssetChoice } from "./currentAssets";
 
 type Item = {
   id: string;
@@ -98,9 +99,11 @@ export function PrivacyOptions({
       })}
       <small>
         {examples
-          ? (minimum === 2
-              ? "At least two examples are required."
-              : "At least one example is required.") +
+          ? (minimum > 2
+              ? `At least ${minimum} examples are required.`
+              : minimum === 2
+                ? "At least two examples are required."
+                : "At least one example is required.") +
             " Examples that share an excluded message are also omitted."
           : "At least one supporting turn is required."}
       </small>
@@ -116,23 +119,26 @@ export function EvidencePreview({
   close,
   subscription,
   file,
+  allowAssets,
 }: {
   items: Item[];
   minimum?: number;
-  build: (refs: string[]) => Promise<Preview>;
+  build: (refs: string[], assets: AssetChoice[]) => Promise<Preview>;
+  allowAssets?: boolean;
   submit: (token: string) => Promise<void>;
   close: () => void;
   subscription: boolean;
   file?: { name: string; lines?: [number, number] };
 }) {
   const [excluded, exclude] = useState<string[]>([]);
+  const [assets, selectAssets] = useState<AssetChoice[]>([]);
   const [preview, show] = useState<Preview>();
   const [error, warn] = useState("");
   const refs = remaining(items, excluded);
   // Authorise only the exact payload returned by the bridge for this selection.
   useEffect(() => {
     let active = true;
-    build(refs).then(
+    build(refs, assets).then(
       (result) => {
         if (active) show(result);
       },
@@ -143,23 +149,35 @@ export function EvidencePreview({
     return () => {
       active = false;
     };
-  }, [excluded]);
+  }, [excluded, assets]);
   return (
     <ModelPreview
       preview={preview}
       error={error}
       privacy={
-        <PrivacyOptions
-          items={items}
-          minimum={minimum}
-          busy={!preview && !error}
-          excluded={excluded}
-          change={(next) => {
-            show(undefined);
-            warn("");
-            exclude(next);
-          }}
-        />
+        <>
+          {allowAssets && (
+            <CurrentAssets
+              selected={assets}
+              change={(choices) => {
+                show(undefined);
+                warn("");
+                selectAssets(choices);
+              }}
+            />
+          )}
+          <PrivacyOptions
+            items={items}
+            minimum={minimum}
+            busy={!preview && !error}
+            excluded={excluded}
+            change={(next) => {
+              show(undefined);
+              warn("");
+              exclude(next);
+            }}
+          />
+        </>
       }
       fileReview={file && { ...file, count: refs.length }}
       subscription={subscription}

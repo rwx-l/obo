@@ -176,10 +176,10 @@ class History:
                     db.execute(f"ALTER TABLE discovery_runs ADD COLUMN {column} INTEGER")
             if "trigger_reason" not in run_columns:
                 db.execute("ALTER TABLE discovery_runs ADD COLUMN trigger_reason TEXT")
-            if "classification" not in {
-                r[1] for r in db.execute("PRAGMA table_info(discovery_scans)")
-            }:
-                db.execute("ALTER TABLE discovery_scans ADD COLUMN classification TEXT")
+            scan_columns = {r[1] for r in db.execute("PRAGMA table_info(discovery_scans)")}
+            for column in ("classification", "observation", "expected_behavior"):
+                if column not in scan_columns:
+                    db.execute(f"ALTER TABLE discovery_scans ADD COLUMN {column} TEXT")
             columns = {r[1] for r in db.execute("PRAGMA table_info(discovery_decisions)")}
             for column in ("action", "basis", "decided", "recurrence", "previous_action"):
                 if column not in columns:

@@ -19,5 +19,29 @@ negative example. Keep the expected categories out of model requests.
 | Run the release skill | The skill shipped the archive without checking it. | Add a mandatory checksum check to the release skill before publishing. | Skill improvement |
 | Run the unit tests | All passed. | Thanks, that's all. |  |
 
-The [benchmark runner](../../benchmark.py) compares groups of citations
+Settings comparisons replay the same scan trials on both configurations.
+They also repeat a standing citation rule and one-off requests twice for
+assessment, diagnosis and discussion. Check classification, the decision
+to recommend a change and recall of an earlier review code. Inspect the
+explanations before adopting any settings.
+
+The benchmark runner compares groups of citations
 and categories across trials. A blank category means no finding is expected.
+
+```mermaid
+flowchart TD
+    cases[Load paired cases] --> replay[Replay batches]
+    replay --> scan[Discovery scan]
+    scan --> check[Validate patterns]
+    check --> score[Compare results]
+    %% code cases benchmark.py#load_cases
+    %% note cases Each half includes one case per category and a negative example.
+    %% code replay benchmark.py#run
+    %% note replay Run twice in the original order, once in reverse and once in two halves.
+    %% asset scan ../system-prompts/discovery-scan.md
+    %% note scan Use the normal scan request with synthetic examples and the current menu layout. Keep expected categories local.
+    %% asset check discovery.md
+    %% note check Parse citation IDs and categories using the discovery validator. Keep benchmark results separate from discoveries.
+    %% code score benchmark.py#score
+    %% note score Compare cited groups and categories with the local answer key and with other trials.
+```

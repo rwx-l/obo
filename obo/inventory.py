@@ -1,14 +1,13 @@
-"""Local Codex inventory. Only registered skills can enter review."""
+"""Local Codex inventory. Only managed skills can enter review."""
 
 import copy
-import hashlib
 import json
 import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import folders, libraries, signals, skills
+from . import contracts, folders, libraries, signals, skills
 from .common import Problem, digest, directory, open_regular, require
 from .history import in_scope
 
@@ -43,27 +42,10 @@ def locations(config, cwd):
 
 
 class Documents:
-    def __init__(self, tokens=None, deployments=False):
+    def __init__(self, tokens=None):
         self.tokens = tokens
-        self.deployments = deployments
         self.docs: dict[str, dict[str, Any]] = {}
-        self.repos: dict[Path, dict[str, str]] = {}
         self.warnings: list[str] = []
-
-    def provenance(self, folder):
-        for root in (folder, *folder.parents):
-            if root in self.repos:
-                return self.repos[root]
-            if (root / ".git").exists():
-                result = {"repository": str(root), "commit": ""}
-                try:
-                    head = skills.git(root, "rev-parse", "--verify", "HEAD", optional=True)
-                    result["commit"] = head.decode().strip() if head else ""
-                except ERRORS:
-                    pass
-                self.repos[root] = result
-                return result
-        return {}
 
     def add(self, path, scope, source=None, alias=None):
         # Keep same-name files distinct. Collapse only identical resolved locations.
@@ -76,7 +58,11 @@ class Documents:
                 doc["aliases"].append(str(alias))
             return
         try:
-            text = read_text(path)
+            if source:
+                with directory(path.parent) as fd:
+                    text = skills.contents(fd, identity=source.identity)[0]
+            else:
+                text = read_text(path)
             skill = path.name == "SKILL.md"
             if not skill and not text.strip():
                 return
@@ -96,17 +82,8 @@ class Documents:
                 "sha256": digest(text.encode()),
                 "aliases": [str(alias)] if alias and str(alias) != absolute else [],
                 "path": source.path if source else absolute,
-                "registered": bool(source),
-                **self.provenance(path.parent),
+                "managed": bool(source),
             }
-            commit = doc.get("commit")
-            if self.deployments and isinstance(commit, str) and commit:
-                # Match the checkout's Git object format and the exact bytes scanned.
-                raw = text.encode()
-                algorithm = "sha256" if len(commit) == 64 else "sha1"
-                doc["blob"] = hashlib.new(
-                    algorithm, b"blob %d\0" % len(raw) + raw, usedforsecurity=False
-                ).hexdigest()
             if self.tokens is not None:
                 doc.update(
                     description=description, **skills.rank(name, description, body, self.tokens)
@@ -117,17 +94,16 @@ class Documents:
 
 
 class Scan(Documents):
-    def __init__(self, config, tokens=None, *, deployments=False, registered=None):
+    def __init__(self, config, tokens=None, *, managed=None):
         self.config = config
-        super().__init__(tokens, deployments)
-        self.registered = registered or {}
+        super().__init__(tokens)
+        self.managed = managed or {}
         self.approved = [
             Path(config["project"]),
             *map(Path, config["worktrees"]),
         ]
-        if not deployments:
-            for path, source in self.registered.items():
-                self.add(Path(path), "Registered", source)
+        for path, source in self.managed.items():
+            self.add(Path(path), "Library", source)
 
     def inspect_external(self, state):
         roots = folders.detected_roots(state)
@@ -152,7 +128,7 @@ class Scan(Documents):
                     break
 
     def approved_link(self, path):
-        return str(path / "SKILL.md") in self.registered or any(
+        return str(path / "SKILL.md") in self.managed or any(
             path.is_relative_to(p) for p in self.approved
         )
 
@@ -218,8 +194,8 @@ def observe(db, config, stamp, state):
     ).fetchall()
     if not pending:
         return
-    _, registered = libraries.index(db, state)
-    common = Scan(config, registered=registered)
+    managed = libraries.index(state)
+    common = Scan(config, managed=managed)
     versions = {}
     for path, session, cwd in pending:
         if cwd not in versions:
@@ -287,15 +263,15 @@ def usage(db, config, turns, path):
             if event["path"] == path:
                 hits.append(entry)
             elif event["path"] in aliases:
-                hits.append({**entry, "via_alias": True})
+                hits.append({**entry, contracts.ALIAS: True})
         result[turn["ref"]] = hits or "Unknown"
     return result
 
 
 def annotate_examples(db, config, state, examples):
-    """Identify current sources and preserve unmatched transcript labels for registration."""
-    _, registered = libraries.index(db, state)
-    common = Scan(config, registered=registered)
+    """Identify current sources and preserve unmatched transcript labels as read-only items."""
+    managed = libraries.index(state)
+    common = Scan(config, managed=managed)
     directories = {}
     for example in examples:
         trace = signals.trace(db, example["reply"])
@@ -307,13 +283,13 @@ def annotate_examples(db, config, state, examples):
                 directories[cwd] = {}
         example["skills"] = task_skills(db, config, example, trace, directories[cwd])
 
-    # Only return trusted registrations. Transcript paths are labels, never read targets.
-    observed = {s["id"] for item in examples for s in item["skills"] if s["registered"]}
-    return {source.key: source for source in registered.values() if source.key in observed}
+    # Only return local skills. Transcript paths are labels, never read targets.
+    observed = {s["id"] for item in examples for s in item["skills"] if s["managed"]}
+    return {source.key: source for source in managed.values() if source.key in observed}
 
 
 def transcript_item(path):
-    """A label only. Neither discovery nor registration opens the path from the log."""
+    """A label only. Discovery never opens the path from the log."""
     skill = path.endswith("/SKILL.md")
     return {
         "absolute": path,
@@ -322,7 +298,7 @@ def transcript_item(path):
         "kind": "Skill" if skill else "Instructions",
         "path": path,
         "scopes": ["Transcript"],
-        "registered": False,
+        "managed": False,
         "aliases": [],
         "missing": True,
     }
@@ -347,11 +323,11 @@ def task_skills(db, config, example, trace, sources):
             if not location.endswith("/SKILL.md"):
                 continue
             source = transcript_item(location)
-        item = {key: source[key] for key in ("id", "name", "registered")}
+        item = {key: source[key] for key in ("id", "name", "managed")}
         item.update(event=event["event"], line=event["line"])
         if location != source["absolute"]:
-            item["via_alias"] = True
-        if not source["registered"]:
+            item[contracts.ALIAS] = True
+        if not source["managed"]:
             item["absolute"] = source["absolute"]
         seen[item["id"]] = item
     return list(seen.values())
@@ -397,7 +373,7 @@ def related_turns(db, config, source, cancelled):
                     aliases[cwd] = verified_aliases(db, config, reply, cwd, path)
                 if event["path"] not in aliases[cwd]:
                     continue
-                signal["via_alias"] = True
+                signal[contracts.ALIAS] = True
             matches[reply["id"]] = signal
     return matches
 
@@ -406,8 +382,8 @@ def catalog(db, config, evidence, turn, state, *, external=False):
     tokens = skills.terms(" ".join(t["text"] for t in evidence))
     trace = signals.trace(db, turn) if turn else None
     cwd = trace["cwd"] if trace else config["project"]
-    _, registered = libraries.index(db, state)
-    scan = Scan(config, tokens, registered=registered).include(cwd)
+    managed = libraries.index(state)
+    scan = Scan(config, tokens, managed=managed).include(cwd)
     docs = scan.docs
     if external and turn:
         local = set(docs)
@@ -441,8 +417,8 @@ def catalog(db, config, evidence, turn, state, *, external=False):
             "partial": bool(snapshot["warnings"]),
         }
         for path, doc in prior.items():
-            if path not in docs and set(doc["scopes"]) & {"Project", "Directory", "Registered"}:
-                docs[path] = {**doc, "id": digest(path), "registered": False, "missing": True}
+            if path not in docs and set(doc["scopes"]) & {"Project", "Directory", "Library"}:
+                docs[path] = {**doc, "id": digest(path), "managed": False, "missing": True}
         # Match an alias only when the first and current scans agree. A renamed
         # checkout must never inherit an unrelated file's transcript evidence.
         aliases = {
@@ -470,6 +446,6 @@ def catalog(db, config, evidence, turn, state, *, external=False):
         elif observed and not doc.get("missing") and not doc.get("external"):
             doc["new"] = True
     ranked = sorted(
-        docs.values(), key=lambda x: (-x["score"], not x["registered"], x["name"], x["absolute"])
+        docs.values(), key=lambda x: (-x["score"], not x["managed"], x["name"], x["absolute"])
     )
     return {"skills": ranked, "warnings": scan.warnings, "context": context}

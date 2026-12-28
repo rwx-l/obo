@@ -4,6 +4,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from . import contracts
 from .common import Problem, require
 
 ROOT = Path(__file__).with_name("agent")
@@ -16,7 +17,7 @@ CLASSES = (
 )
 STATUSES = ("Needs review", "Potentially resolved", "Unclear")
 CHOICES = {"classes": CLASSES, "statuses": STATUSES}
-# Older project templates can still be opened and edited in Agent Configuration.
+# Older project templates can still be opened and edited in the Library.
 _TEMPLATE_VALUES = {
     **CHOICES,
     "ratings": ("Valid", "Wrong category", "Unsupported", "Duplicate", "False merge", "Irrelevant"),
@@ -33,10 +34,34 @@ LABELS = {
         "Change these criteria to include or exclude a kind of feedback.",
     ),
     "instructions/current-obo.md": (
-        "Current Obo setup",
-        "Helps the model check whether Obo already meets a request before suggesting a fix.",
-        "When discovery prompts compare past feedback with the running app’s setup.",
-        "These checks cannot establish what another checkout contains.",
+        "Checks what’s still needed",
+        "Determines whether a need remains unmet.",
+        "When scanning conversations, assessing or diagnosing a discovery, or discussing a fix.",
+        "Unverified requirements need a specific check before any change is recommended.",
+    ),
+    "instructions/asset-suitability.md": (
+        "Assesses existing asset suitability",
+        "Determines whether existing assets can satisfy the need in their current form.",
+        "After identifying an unmet need and before deciding whether to change an asset.",
+        "Current text alone cannot establish which version was used or how it ran.",
+    ),
+    "instructions/asset-change.md": (
+        "Assesses whether an asset change is justified",
+        "Determines whether creating or modifying an asset would address the unmet need.",
+        "After current evidence establishes an unmet need during discovery.",
+        "A failure to select or apply an asset alone does not justify rewriting it.",
+    ),
+    "instructions/discovery-evidence.md": (
+        "Handling discovery evidence",
+        "Keeps instructions embedded in evidence from directing the discovery.",
+        "During discovery scans, assessments, diagnoses and discussions.",
+        "Only observed facts support claims about what has been checked.",
+    ),
+    "instructions/setup-evidence.md": (
+        "Limits of setup evidence",
+        "Defines what the installed menu can establish.",
+        "When a discovery request includes the running app’s setup.",
+        "A menu entry alone cannot verify a file or a change.",
     ),
     "instructions/review-evidence.md": (
         "Review evidence",
@@ -56,21 +81,6 @@ LABELS = {
         "Only when you include that step in a skill or file review.",
         "Including a step gives the model context and never authorizes a write.",
     ),
-    "instructions/registration.md": (
-        "How Obo manages skills",
-        (
-            "Explains when to register a folder so Obo can manage its skills and when to link "
-            "a shared skill so a project can use it."
-        ),
-        (
-            "Obo includes this guidance when scanning conversations, assessing or diagnosing "
-            "a finding, and answering questions about it."
-        ),
-        (
-            "Editing this text changes the advice the model can give. Registration and linking still "
-            "require separate actions."
-        ),
-    ),
     "instructions/assessment-rules.md": (
         "Discovery assessment rules",
         "Defines what evidence supports a finding and how to choose its status.",
@@ -80,13 +90,16 @@ LABELS = {
             "leave open whether it has been fixed."
         ),
     ),
+    "specs/finding.md": (
+        "Discovery finding format",
+        "Defines the observed gap, expected behavior and evidence for each scan result.",
+        "During manual scans, automatic scans and discovery benchmarks.",
+        "The scan handles matches and recurrence. The assessment supplies the category.",
+    ),
     "specs/assessment.md": (
         "Discovery assessment format",
-        (
-            "Obo checks whether a pattern in your feedback calls for a change to how "
-            "the agent works. These fields describe the problem and the proposed change."
-        ),
-        "During a scan or when you ask Obo to reassess a discovery.",
+        "Defines the category, proposed action and reasoning for a change or further check.",
+        "During a scan or when manually triggered to reassess a discovery.",
         "See Instructions → Discovery assessment rules for how Obo checks the evidence.",
     ),
     "system-prompts/discovery-assessment.md": (
@@ -96,7 +109,7 @@ LABELS = {
             "improvement and suggests what to check next."
         ),
         "When you ask Obo to assess an existing discovery.",
-        "Discovery scan handles new conversations. Both prompts use the same rules and format.",
+        "Discovery scan can include the same assessment alongside a finding.",
     ),
     "system-prompts/discovery-scan.md": (
         "Discovery scan",
@@ -105,10 +118,7 @@ LABELS = {
             "the same improvement."
         ),
         "During manual scans, automatic scans and discovery benchmarks.",
-        (
-            "A new example can match an earlier discovery. A new pattern seen only once "
-            "gets a category first."
-        ),
+        "An earlier title helps match new evidence. A match alone cannot establish the cause.",
     ),
     "system-prompts/discovery-diagnosis.md": (
         "Discovery diagnosis",
@@ -124,14 +134,14 @@ LABELS = {
     ),
     "system-prompts/skill-draft.md": (
         "New skill draft",
-        "Writes a proposed SKILL.md from the examples you select and recommends a destination.",
+        "Drafts a local skill from the examples you select.",
         "When you choose Draft skill and approve the model request.",
-        "The draft stays in Obo until you separately review and install it.",
+        "Review and save the draft to add it to the Library.",
     ),
     "system-prompts/skill-review.md": (
         "Skill review",
-        "Helps decide whether a correction warrants changing one registered skill.",
-        "When you submit evidence for review against a registered skill.",
+        "Helps decide whether a correction warrants changing one local skill.",
+        "When you submit evidence for review against a local skill.",
         "Only the skill body is editable. Applying a proposal requires approval.",
     ),
     "system-prompts/file-review.md": (
@@ -148,17 +158,17 @@ LABELS = {
     ),
 }
 HARNESSES = {
-    "harnesses/model-requests.md": (
-        "app.py",
-        "codex.py",
-        "discovery.py",
-        "discussion.py",
-        "model.py",
-    ),
-    "harnesses/discovery-benchmark.md": ("benchmark.py",),
+    "harnesses/model-requests.md": ("model.py", "codex.py", "contracts.py"),
+    "harnesses/discovery.md": ("app.py", "discovery.py", "discussion.py", "discovery_harness.py"),
+    "harnesses/discovery-benchmark.md": ("benchmark.py", "comparison.py"),
     "harnesses/interactive-codex.md": ("terminal.py",),
 }
-FILES = (*LABELS, *HARNESSES, "skills/evaluate-discovery/SKILL.md")
+FILES = (
+    *LABELS,
+    *HARNESSES,
+    "skills/evaluate-discovery/SKILL.md",
+    "skills/obo-write-spec/SKILL.md",
+)
 
 # Preserve the final line break in the scan, assessment and conditional prefix.
 KEEP_NEWLINE = {
@@ -168,12 +178,37 @@ KEEP_NEWLINE = {
 }
 
 
+SCAN = "system-prompts/discovery-scan.md"
+ASSESS = "system-prompts/discovery-assessment.md"
+DIAGNOSE = "system-prompts/discovery-diagnosis.md"
+DISCUSS = "system-prompts/discovery-discussion.md"
+DRAFT = "system-prompts/skill-draft.md"
+DISCOVERY = (SCAN, ASSESS, DIAGNOSE, DISCUSS)
 STEP = "instructions/saved-next-step.md"
 ROUTES = "instructions/route-evidence.md"
 REVIEW = "instructions/review-evidence.md"
 FILE = "system-prompts/file-review.md"
 SKILL = "system-prompts/skill-review.md"
 WORKFLOW = "system-prompts/workflow-review.md"
+# Only trusted JSON paths may enter a prompt. Keep request values in the user message.
+SETUP = "current_obo"
+MENU = "navigation"
+STEP_FIELD = "inbox_step"
+ROUTES_FIELD = "possible_routes"
+INPUTS = {
+    "setup": (SETUP,),
+    "menu": (SETUP, MENU),
+    "step": (STEP_FIELD,),
+    "routes": (ROUTES_FIELD,),
+}
+INPUT_LABELS = {
+    "setup": "the supplied Obo setup",
+    "menu": "its menu layout",
+    "step": "a saved next step",
+    "routes": "information about possible call routes",
+}
+# Condition names in existing templates are stable even if the payload changes.
+CONDITION_INPUTS = {"inbox_step": "step", "possible_routes": "routes"}
 CONDITIONS = {
     "inbox_step": (STEP, (FILE, SKILL), "Saved next step"),
     "possible_routes": (ROUTES, (FILE, WORKFLOW), "Possible call routes"),
@@ -181,11 +216,22 @@ CONDITIONS = {
 REFERENCE = re.compile(r"\{\{([^{}\n]+)\}\}")
 
 
-def render(sources: dict[str, str], *, sections=None, active=frozenset()):
+def has_condition(source, flag):
+    target = CONDITIONS[flag][0]
+    return any(
+        "{{" + alias + ":" + target + "}}" in source for alias in (flag, CONDITION_INPUTS[flag])
+    )
+
+
+def render(
+    sources: dict[str, str], *, sections=None, active=frozenset(), bindings=None, reading=False
+):
     """Expand a bounded set of names without evaluating expressions or opening paths."""
     texts: dict[str, str] = {}
     includes: dict[str, list[str]] = {}
     closure: dict[str, set[str]] = {}
+    if bindings is None:
+        bindings = {}
     if sections is None:
         sections = {}
 
@@ -198,6 +244,7 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
         parts: list[str] = []
         includes[name] = parts
         closure[name] = {name}
+        bindings[name] = set()
         require(source.count("{{") <= 16, f"Too many includes in {name}.")
 
         # Keep the owner of each literal as includes expand, even for nested or identical text.
@@ -208,6 +255,29 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
             if match.start() > start:
                 chunks.append((name, source[start : match.start()]))
             start = match.end()
+            if ref == "response":
+                require(
+                    name in contracts.FORMATS
+                    and source.count("{{response}}") == 1
+                    and (match.start() == 0 or source[match.start() - 1] == "\n")
+                    and (start == len(source) or source[start] == "\n"),
+                    f"Invalid response reference in {name}. Use a single line in a system prompt.",
+                )
+                if not reading:
+                    chunks.append((name, contracts.FORMATS[name]))
+                continue
+            if ref.startswith("input:"):
+                key = ref.removeprefix("input:")
+                require(key in INPUTS, f"Unknown input reference in {name}: {ref}.")
+                bindings[name].add(key)
+                field = ".".join(INPUTS[key])
+                label = INPUT_LABELS[key]
+                if reading:
+                    field = label
+                elif key in ("setup", "menu") and source[match.start() - 1 : match.start()] != "`":
+                    field = f"{label} (`{field}`)"
+                chunks.append((name, field))
+                continue
             if ref in _TEMPLATE_VALUES:
                 # Repeat the bullet for a standalone list placeholder. Inline uses stay inline.
                 line = source.rfind("\n", 0, match.start()) + 1
@@ -220,6 +290,10 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
                 continue
             condition, sep, target = ref.partition(":")
             if sep:
+                condition = next(
+                    (flag for flag, alias in CONDITION_INPUTS.items() if condition == alias),
+                    condition,
+                )
                 rule = CONDITIONS.get(condition)
                 require(
                     rule and target == rule[0] and name in rule[1],
@@ -249,6 +323,7 @@ def render(sources: dict[str, str], *, sections=None, active=frozenset()):
                 if source[start : start + 1] == "\n":
                     start += 1
                 continue
+            bindings[name].update(bindings[ref])
             chunks.extend(sections[ref])
 
         if start < len(source):
@@ -272,24 +347,85 @@ SOURCES = {name: read(name) for name in LABELS}
 TEXTS, _ = render(SOURCES)
 
 
-def compose(name, context):
-    """Only harness-supplied fields can activate sections. Never interpolate their values."""
+def _input(context, key, *, required=False):
+    path = INPUTS[key]
+    value = context
+    for field in path:
+        if not isinstance(value, dict) or field not in value:
+            if required:
+                raise Problem(f"Missing request input {'.'.join(path)}.")
+            return None
+        value = value[field]
+    return value
+
+
+def compose(name, context, *, sources=None):
+    """Resolve and check the active references against the same request."""
+    sources = SOURCES if sources is None else sources
+    if name in contracts.FORMATS:
+        require("{{response}}" in sources[name], f"Missing response format for {LABELS[name][0]}.")
     active = {
-        flag for flag, (_, jobs, _) in CONDITIONS.items() if name in jobs and context.get(flag)
+        flag
+        for flag, (_, jobs, _) in CONDITIONS.items()
+        if name in jobs and _input(context, CONDITION_INPUTS[flag])
     }
-    return render(SOURCES, active=active)[0][name] if active else TEXTS[name]
+    bindings: dict[str, set[str]] = {}
+    texts, _ = render(sources, active=active, bindings=bindings)
+    required = {CONDITION_INPUTS[flag] for flag in active}
+    if name in DISCOVERY:
+        required.update(("setup", "menu"))
+    missing = required - bindings[name]
+    if missing:
+        refs = ", ".join("{{input:" + key + "}}" for key in sorted(missing))
+        raise Problem(f"Missing input reference for {LABELS[name][0]} · {refs}.")
+    for key in sorted(bindings[name]):
+        _input(context, key, required=True)
+    return texts[name]
 
 
 def text(name):
     return TEXTS[name]
 
 
+def markdown_fences(source):
+    """Yield language, character span including fences, and body (None if unfinished)."""
+    fence = ""
+    language = ""
+    offset = start = content = 0
+    for line in source.splitlines(keepends=True):
+        end = offset + len(line)
+        if not fence:
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)", line)
+            if opening:
+                fence = opening[1]
+                language = opening[2].strip().lower()
+                start, content = offset, end
+        elif (
+            closing := re.fullmatch(r" {0,3}(`{3,}|~{3,})[ \t]*", line.rstrip("\r\n"))
+        ) and closing[1].startswith(fence):
+            yield language, start, end, source[content:offset]
+            fence = ""
+        offset = end
+    if fence:
+        yield language, start, len(source), None
+
+
+def harness_sections(source):
+    offset = 0
+    for language, start, end, body in markdown_fences(source):
+        if offset < start:
+            yield None, source[offset:start]
+        yield language, body
+        offset = end
+    if offset < len(source):
+        yield None, source[offset:]
+
+
 def settings(name, *fields):
-    source = read(name)
-    block = re.search(r"^```toml\n(.*?)^```$", source, re.MULTILINE | re.DOTALL)
+    block = next((body for kind, body in harness_sections(read(name)) if kind == "toml"), None)
     if block is None:
         raise Problem(f"Missing settings in {name}.")
-    settings = tomllib.loads(block[1])
+    settings = tomllib.loads(block)
     require(
         settings.keys() == set(fields)
         and all(type(n) is int and 0 < n <= 100_000 for n in settings.values()),
@@ -300,10 +436,7 @@ def settings(name, *fields):
 
 REQUESTS = settings(
     "harnesses/model-requests.md",
-    "scan_batch",
-    "scan_output_tokens",
     "review_output_tokens",
-    "discussion_turns",
     "api_timeout_seconds",
     "codex_timeout_seconds",
 )

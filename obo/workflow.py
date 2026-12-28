@@ -8,13 +8,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import composition, folders, guidance, libraries, model, routes, skills
+from . import composition, folders, guidance, libraries, model, review_files, routes, skills
 from .common import Problem, digest, directory, require
 
 HARNESS_ROLES = {
+    "harnesses/discovery.md": (
+        "Discovery",
+        "Selects evidence and prompts for scans, assessments, diagnoses and discussions.",
+        "When scanning conversations or reviewing an existing discovery.",
+        "Python checks approvals, evidence, citations and results. Diagrams document the flow.",
+    ),
     "harnesses/model-requests.md": (
         "Model requests",
-        "Controls batch size, response limits, discussion history and timeouts.",
+        "Controls shared response limits and provider timeouts.",
         "When Obo prepares model requests for discoveries and reviews.",
         "Only the settings block configures limits. The surrounding prose explains the implementation.",
     ),
@@ -35,6 +41,12 @@ HARNESS_ROLES = {
         "Guides comparisons of discovery quality, speed and repeatability.",
         "Intended for evaluating changes to a model, prompt or filter.",
         "Obo cannot tell from this file whether an agent used the skill.",
+    ),
+    "skills/obo-write-spec/SKILL.md": (
+        "Write an Obo response spec",
+        "Defines the Markdown template shared by response specs and their Library tables.",
+        "When creating or revising the fields, choices or presentation of an Obo response.",
+        "The response contract and validator determine which values Obo accepts.",
     ),
 }
 
@@ -144,6 +156,7 @@ class Check:
     report: dict[str, Any]
     sources: dict[str, str]
     view: routes.View | None
+    diagrams: dict[str, list[str]]
 
     def confirm(self, acknowledgment):
         require(not self.report["errors"], "Fix prompt assembly errors before saving.")
@@ -156,10 +169,15 @@ class Check:
             "Review the workflow warnings before continuing.",
         )
 
-    def request(self, settings, include, goal):
+    def request(self, settings, include, goal, diagram=False):
         require(
             type(include) is bool and isinstance(goal, str) and len(goal) <= 2000,
             "Enter a short description of the intended change.",
+        )
+        require(type(diagram) is bool, "Choose whether to include the diagram.")
+        require(
+            diagram or not self.report.get("diagramOnly"),
+            "Only diagram text changed. Include the diagram to review this change.",
         )
         # Excerpt reviews must never send adjacent, unselected lines.
         patch = difflib.unified_diff(
@@ -174,6 +192,8 @@ class Check:
             "workflow_scope": self.report["role"],
             "diff": "".join(line if line.endswith("\n") else line + "\n" for line in patch),
         }
+        if self.diagrams and diagram:
+            context["authored_diagrams"] = self.diagrams
         if self.report["role"]:
             context["other_obo_steps"] = {
                 title: effect
@@ -181,7 +201,7 @@ class Check:
                 if title != self.report["role"]["title"]
             }
         if self.view and self.view.paths:
-            context["possible_routes"] = self.view.context()
+            context[guidance.ROUTES_FIELD] = self.view.context()
         if include:
             context["nearby_documents"] = [
                 {
@@ -198,7 +218,7 @@ class Check:
         return model.request(settings, context, guidance.compose(guidance.WORKFLOW, context))
 
 
-def check(app, path, before, after, bounds=None, view=None):
+def check(app, path, before, after, bounds=None, view=None, *, harness=False):
     name = document(app.config, path)
     sources, limited = nearby(app, path, name)
     warnings = []
@@ -259,11 +279,10 @@ def check(app, path, before, after, bounds=None, view=None):
         "subscription": app.config.get("connection", {}).get("provider") == "codex",
         "enabled": bool(app.config.get("connection")),
     }
-    report["signature"] = digest(
-        [str(path), before, after, report, sources, bounds, view.evidence if view else None]
-    )
+    original_file, proposed_file = before, after
     # Limit optional disclosure to the reviewed range, even if a line diff would
     # align repeated lines with text outside it.
+    start = trim = 0
     if bounds:
         lines = before.splitlines(keepends=True)
         prefix = "".join(lines[: bounds[0] - 1])
@@ -272,9 +291,35 @@ def check(app, path, before, after, bounds=None, view=None):
             after.startswith(prefix) and after.endswith(suffix),
             "The change is outside the selected lines.",
         )
-        before = before[len(prefix) : len(before) - len(suffix)]
-        after = after[len(prefix) : len(after) - len(suffix)]
-    return Check(before, after, report, sources, view)
+        start, trim = len(prefix), len(suffix)
+    diagrams = {}
+    if harness:
+        original = review_files.review_parts(before, start, len(before) - trim)
+        proposed = review_files.review_parts(after, start, len(after) - trim)
+        if len(original) > 1 or len(proposed) > 1:
+            report["hasDiagram"] = True
+            if original[1::2] == proposed[1::2]:
+                diagrams = {"unchanged": original[1::2]}
+            else:
+                diagrams = {"original": original[1::2], "proposed": proposed[1::2]}
+                report["diagramOnly"] = "".join(original[::2]) == "".join(proposed[::2])
+        before = review_files.without_diagrams(original)
+        after = review_files.without_diagrams(proposed)
+    else:
+        before = before[start : len(before) - trim]
+        after = after[start : len(after) - trim]
+    report["signature"] = digest(
+        [
+            str(path),
+            original_file,
+            proposed_file,
+            report,
+            sources,
+            bounds,
+            view.evidence if view else None,
+        ]
+    )
+    return Check(before, after, report, sources, view, diagrams)
 
 
 def validate(reply):

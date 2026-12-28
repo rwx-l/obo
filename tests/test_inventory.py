@@ -89,15 +89,15 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
     assert str(override) not in rows(f, f.app.search({})["items"][-1]["ref"])
     skill = docs[str(f.path)]
     assert skill["aliases"] == [str((Path.home() / ".agents/skills") / "linked/SKILL.md")]
-    assert skill["scopes"] == ["Registered", "User"] and skill["duplicate"]
-    assert skill["repository"] == str(f.project)
-    assert skill["commit"] == f.git("rev-parse", "HEAD").decode().strip()
+    assert skill["scopes"] == ["Library", "User"] and skill["duplicate"]
+    assert "repository" not in skill
+    assert "commit" not in skill
     assert docs[str(plugin)]["scopes"] == ["Plugin cache"]
     assert docs[str(system)]["scopes"] == ["System"]
     assert docs[str(override)]["scopes"] == ["Directory"]
     for path in (local_skill, plugin, global_file):
         key = docs[str(path)]["id"]
-        assert not docs[str(path)]["registered"]
+        assert not docs[str(path)]["managed"]
         assert f.app.read_source(key, f.refs[0], True)["text"] == path.read_text()
         with pytest.raises(Problem):
             f.app.preview(f.refs, [], key, "standing")
@@ -106,16 +106,16 @@ def test_multiscope_aliases_overrides_and_only_explicit_targets(local):
 def test_related_turns_require_evidence_for_the_selected_file(local):
     f = local
     f.path.write_text(
-        "---\nname: kitted-python\n"
+        "---\nname: sample-python\n"
         "description: The rules for writing Python code and tests that work.\n---\nPython rules.\n"
     )
     f.file.write_text(
         f.file.read_text().replace(
-            "Build the release SBOM.", "Use kitted-writing-tests to reproduce that failure."
+            "Build the release SBOM.", "Use sample-writing-tests to reproduce that failure."
         )
     )
-    insert(f, 6, message(f"## Skills\n- kitted-python (file: {f.path})"))
-    insert(f, 8, message("<skill><name>kitted-python</name><path>/other/SKILL.md</path>x</skill>"))
+    insert(f, 6, message(f"## Skills\n- sample-python (file: {f.path})"))
+    insert(f, 8, message("<skill><name>sample-python</name><path>/other/SKILL.md</path>x</skill>"))
     f.setup()
     assert f.app.search({"q": "writing tests that"})["items"]
     assert not f.app.search({"related": {"id": f.key}})["items"]
@@ -133,7 +133,6 @@ def test_related_replies_follow_verified_links_once_and_filter_before_paging(loc
     reply = f.file.read_text().splitlines()[8] + "\n"
     with f.file.open("a") as stream:
         stream.write(reply + (read + reply) * 40)
-    f.app.register_library(f.skills)
     for kind in ("project", "source"):
         f.app.choose(kind, getattr(f, kind))
     f.app.configure(CONNECTION)
@@ -185,7 +184,7 @@ def test_turn_cutoff_and_private_signals(local):
 
 def test_tool_success_and_rejected_reads(local):
     f = local
-    command = ["/bin/bash", "-lc", "cat skills/release/SKILL.md"]
+    command = ["/bin/bash", "-lc", "cat " + str(f.path)]
 
     def run(code, cmd):
         return entry(
@@ -279,36 +278,6 @@ def test_snapshot_immutable_rebuild_and_removal(local):
         assert not f.app.db.execute(f"SELECT * FROM {table}").fetchall()
 
 
-def test_register_transcript_skill_requires_matching_native_selection(local, tmp_path):
-    f = local
-    external = write(tmp_path / "external/foo/SKILL.md", f.path.read_text())
-    insert(
-        f,
-        7,
-        entry("event_msg", type="exec_command_end", command=["cat", str(external)], exit_code=0),
-    )
-    f.setup()
-    ref = f.refs[0]
-    item = rows(f)[str(external)]
-    assert item["missing"] and not item["registered"]
-    args = [item["id"], ref, False]
-    choices = iter([None, str(f.skills), str(external.parent)])
-    bridge = Bridge(f.app, lambda: next(choices))
-    assert "error" in bridge.invoke("register_observed", [*args, str(external.parent)])
-    assert "error" in bridge.invoke(
-        "register_observed", [item["id"], f.app.search({})["items"][-1]["ref"], False]
-    )
-    assert bridge.invoke("register_observed", args) == {"value": None}
-    assert "error" in bridge.invoke("register_observed", args)
-    assert f.app.library_folders() == [str(f.skills)]
-    key = bridge.invoke("register_observed", args)["value"]
-    current = rows(f)[str(external)]
-    assert current["id"] == key and current["registered"] and current["events"] == item["events"]
-    assert f.app.skill(key, [ref])["usage"][ref][0]["event"] == "File read"
-    assert not (f.project / ".agents/skills/release").exists()
-    assert "error" in bridge.invoke("register_observed", [key, ref, False])
-
-
 def test_reindex_preexisting_database_and_invalidate_mixed_session(local):
     f = local
     f.setup()
@@ -339,7 +308,6 @@ def test_compact_listing_current_and_retargeted_symlink(local, tmp_path):
             f"<skills_instructions>\n- `r0` = `{root}`\n- release [r0]\n- older: (file: r0/older/SKILL.md)\n</skills_instructions>"
         ),
     )
-    f.app.register_library(f.skills)
     for kind in ("project", "source"):
         f.app.choose(kind, getattr(f, kind))
     f.app.configure(CONNECTION)

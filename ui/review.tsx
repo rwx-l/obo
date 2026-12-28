@@ -35,7 +35,7 @@ import {
 } from "./api";
 import { Diff } from "./diff";
 import { Citation, Dialog, Fold } from "./common";
-import { Sources, Overview, Provenance, RegisterObserved } from "./inventory";
+import { Sources, Overview, Provenance } from "./inventory";
 
 export function WorkflowRoutes({
   data,
@@ -122,7 +122,7 @@ export function WorkflowScope({ role }: { role: WorkflowRole }) {
         <strong>Purpose</strong> {role.effect}
       </p>
       <p>
-        <strong>When used</strong> {role.when}
+        <strong>Used When</strong> {role.when}
       </p>
       <small>{role.boundary}</small>
     </div>
@@ -137,6 +137,7 @@ export function useWorkflow(
   const [approved, approve] = useState("");
   const [goal, describe] = useState("");
   const [include, share] = useState(false);
+  const [diagram, includeDiagram] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
   const [preview, show] = useState<Preview>();
@@ -154,6 +155,7 @@ export function useWorkflow(
     approve("");
     describe("");
     share(false);
+    includeDiagram(false);
     warn("");
     show(undefined);
     reviewed(undefined);
@@ -165,7 +167,17 @@ export function useWorkflow(
     warn("");
     wait(true);
     try {
-      show(await call("preview_workflow", kind, id, signature, include, goal));
+      show(
+        await call(
+          "preview_workflow",
+          kind,
+          id,
+          signature,
+          include,
+          goal,
+          diagram,
+        ),
+      );
     } catch (e) {
       warn(
         e instanceof Error
@@ -273,6 +285,23 @@ export function useWorkflow(
               onChange={(e) => describe(e.target.value)}
             />
           </label>
+          {report.hasDiagram && (
+            <label>
+              <input
+                type="checkbox"
+                checked={diagram}
+                onChange={(e) => includeDiagram(e.target.checked)}
+              />
+              Include Mermaid diagrams from the reviewed text
+              <small>
+                {report.diagramOnly
+                  ? "Only the diagram changed. Include it for a model review or review it locally."
+                  : report.diagramOnly === false
+                    ? "This edit changes a diagram. Leave this off to review only the other changes."
+                    : "Include the diagram when the change affects routing or step order."}
+              </small>
+            </label>
+          )}
           {report.neighbors > 0 && (
             <label>
               <input
@@ -349,14 +378,12 @@ function usageSummary(events?: Usage) {
 }
 
 export const choices = {
-  standing:
-    "Review a standing rule for all linked projects · allow a proposed edit",
+  standing: "Review a standing rule in the Library · allow a proposed edit",
   exception: "Save a one-off exception locally",
   uncertain: "I’m unsure whether this skill applies · diagnosis only",
 };
 
 type Shared = {
-  impact: (path: string) => void;
   entries: Entry[];
   inspect: (id: string) => Promise<void>;
   open: (ref: string) => void;
@@ -369,7 +396,6 @@ type SkillsProps = Shared &
     setSkill: (skill?: Skill) => void;
     focusTurn: (ref: string) => void;
     inspectExternal: (ref: string, include: boolean) => void;
-    registered: (id: string) => Promise<void>;
     related: (source?: Summary) => void;
     remove: (ref: string) => void;
     skip: () => void;
@@ -377,7 +403,6 @@ type SkillsProps = Shared &
   };
 export function Skills({
   config,
-  impact,
   skills,
   warnings,
   skill,
@@ -385,7 +410,6 @@ export function Skills({
   context,
   focusTurn,
   inspectExternal,
-  registered,
   related,
   remove,
   skip,
@@ -414,11 +438,11 @@ export function Skills({
     warn(false);
   }
   async function select(source: Summary) {
-    const result = source.registered
+    const result = source.managed
       ? await call("skill", source.id, selected)
       : undefined;
     const read =
-      source.registered || source.missing
+      source.managed || source.missing
         ? undefined
         : await call(
             "read_source",
@@ -485,7 +509,7 @@ export function Skills({
               <button onClick={overview}>Overview</button>
             </header>
             <div className="scroll paper" key={key}>
-              <Provenance item={item} context={context} impact={impact} />
+              <Provenance item={item} context={context} />
               {item.missing ? (
                 <p>
                   This source is absent from the current inventory. Transcript
@@ -499,17 +523,7 @@ export function Skills({
               )}
             </div>
             <footer>
-              {item.kind === "Skill" ? (
-                <RegisterObserved
-                  id={item.id}
-                  path={item.absolute}
-                  focus={context?.ref || ""}
-                  external={item.external}
-                  registered={registered}
-                />
-              ) : (
-                <span>Local inspection only</span>
-              )}
+              <span>Local inspection only</span>
               {!item.external && (
                 <button onClick={() => related(item)}>
                   <Search />
@@ -534,26 +548,8 @@ export function Skills({
               </div>
             </header>
             <div className="scroll paper" key={key}>
-              <Provenance item={item} context={context} impact={impact} />
-              <div className="row">
-                <b>Working copy</b>
-                <small>
-                  {skill.target.scope === "directory" ? (
-                    "Local directory"
-                  ) : (
-                    <>
-                      Git · {skill.revision || "No commit"} ·{" "}
-                      {skill.staged ? "Staged · " : ""}
-                      {skill.dirty ? "Local edits" : "Matches index"}
-                    </>
-                  )}
-                </small>
-              </div>
-              {!!skill.local && (
-                <Fold title="Local changes from HEAD">
-                  <Diff text={skill.local} left="HEAD" right="Working copy" />
-                </Fold>
-              )}
+              <Provenance item={item} context={context} />
+              <b>Local Library</b>
               <pre>{skill.text}</pre>
               {!!history.length && (
                 <Fold title={"Earlier reviews · " + history.length}>
@@ -625,8 +621,7 @@ export function Skills({
                 <>
                   <h3>What would you like to do?</h3>
                   <p className="muted">
-                    Applying an edit changes the registered file for every
-                    project linked to it.
+                    Applying an edit changes only the local Library file.
                   </p>
                   {Object.entries(choices).map(([v, title]) => (
                     <label className="radio" key={v}>
@@ -945,11 +940,19 @@ export function ModelPreview({
                 The request includes{" "}
                 {fileReview.lines
                   ? `lines ${fileReview.lines.join("–")} of`
-                  : "all of"}{" "}
-                <strong>{fileReview.name}</strong> and {fileReview.count}{" "}
-                complete selected {fileReview.count === 1 ? "turn" : "turns"},
-                including text outside the excerpts. Check for sensitive
-                information before sending.
+                  : preview.diagram === false
+                    ? "the text of"
+                    : "all of"}{" "}
+                <strong>{fileReview.name}</strong>
+                {preview.diagram === false
+                  ? " with Mermaid diagrams omitted"
+                  : preview.diagram
+                    ? " including Mermaid diagrams"
+                    : ""}{" "}
+                and {fileReview.count} complete selected{" "}
+                {fileReview.count === 1 ? "turn" : "turns"}, including text
+                outside the excerpts. Check for sensitive information before
+                sending.
               </p>
             )}
             {preview.composition && (
@@ -1018,7 +1021,6 @@ type DetailProps = Shared & {
   restart: (r: string[]) => void;
 };
 export function Improvements({
-  impact,
   details,
   entries,
   inspect,
@@ -1061,9 +1063,7 @@ export function Improvements({
             <p>Open a discovery and choose the file to review.</p>
           </div>
         ) : (
-          <ReviewDetail
-            {...{ details, inspect, open, selected, impact, restart }}
-          />
+          <ReviewDetail {...{ details, inspect, open, selected, restart }} />
         )}
       </main>
     </section>
@@ -1076,13 +1076,11 @@ export function ReviewDetail({
   open,
   selected,
   restart,
-  impact,
   summary,
   verification,
 }: Pick<Shared, "inspect" | "open" | "selected"> & {
   details: Details;
   restart?: DetailProps["restart"];
-  impact?: Shared["impact"];
   summary?: React.ReactNode;
   verification?: boolean;
 }) {
@@ -1199,14 +1197,15 @@ export function ReviewDetail({
       {r.lines && (
         <small>File excerpt sent for review · Lines {r.lines.join("–")}</small>
       )}
+      {r.diagram !== undefined && (
+        <small>
+          Mermaid diagrams {r.diagram ? "included in" : "excluded from"} the
+          file review
+        </small>
+      )}
       <Fold title={file ? "File at review time" : "Skill at review time"}>
         <pre>{r.before}</pre>
       </Fold>
-      {details.current?.local && (
-        <Fold title="Working copy changes from HEAD">
-          <Diff text={details.current.local} left="HEAD" right="Working copy" />
-        </Fold>
-      )}
     </>
   );
   return (
@@ -1220,14 +1219,6 @@ export function ReviewDetail({
             {r.target.folder ?? r.target.skills}/{r.path}
           </small>
         </div>
-        {!file && impact && (
-          <button
-            className="link"
-            onClick={() => impact(r.target.skills + "/" + r.path)}
-          >
-            Check project impact
-          </button>
-        )}
         {!file && restart && (
           <button onClick={() => restart(details.evidence.map((t) => t.ref))}>
             Review again
@@ -1338,7 +1329,7 @@ export function ReviewDetail({
             {r.status === "accepted"
               ? file
                 ? "Apply updates the selected file"
-                : "Apply updates all linked projects"
+                : "Apply to the local Library"
               : "Accept leaves the file unchanged"}
           </span>
           <button

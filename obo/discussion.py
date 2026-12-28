@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
-from . import discovery, guidance, model
+from . import contracts, discovery, guidance, model
+from . import discovery_harness as harness
 from .common import digest, require
 
 SCHEMA = """
@@ -13,13 +14,13 @@ CREATE TABLE IF NOT EXISTS discussions(
 CREATE INDEX IF NOT EXISTS discussion_by_pattern ON discussions(project,source,pattern,id);
 """
 
-PROMPT = guidance.text("system-prompts/discovery-discussion.md")
+PROMPT = guidance.text(harness.PROMPTS["discussion"])
 
 
-def evidence(detail, refs):
-    context = discovery.context(detail, refs)
+def evidence(detail, refs, assets=None):
+    context = discovery.context(detail, refs, assets)
     if not detail["confirmed"]:
-        context["verification_required"] = True
+        context[contracts.VERIFY] = True
         return context
     # A summary can describe an excluded conversation. Only send it when all
     # of its sources are selected and the underlying pattern is still current.
@@ -29,11 +30,13 @@ def evidence(detail, refs):
             report
             and report["version"] == detail["version"]
             and set(report["citations"]) <= set(refs)
+            and (not report.get("asset_context") or report["asset_context"] == digest(assets))
         ):
             context[name] = {
                 k: v
                 for k, v in report.items()
-                if k not in ("version", "model", "created", "dependencies", "rating")
+                if k
+                not in ("version", "model", "created", "dependencies", "rating", "asset_context")
             }
     draft = detail.get("draft")
     if draft and "assessment" in context and set(draft["citations"]) <= set(refs):
@@ -48,46 +51,50 @@ class Plan:
     refs: list[str]
     signature: str
     context: dict[str, Any]
-    sources: list[dict[str, Any]]
+    asset_selection: list[dict[str, object]] | None = None
 
 
-def payload(context, sources, question):
-    questions = [question, *(pair["question"] for pair in context["previous"])]
-    matches = discovery.mentioned(sources, questions)
-    result = {**context, "question": question}
-    if matches:
-        result["question_registered_sources"] = matches
-    return result
+def payload(context, question):
+    return {**context, "question": question}
 
 
-def prepare(db, config, key, context, sources):
+def prepare(db, config, key, context):
     settings = config["connection"]
-    fingerprint = digest([settings, context, sources])
+    prompt = guidance.compose(harness.PROMPTS["discussion"], context)
+    if settings and context.get("current_assets"):
+        # Reject an oversized selection while the picker is still open.
+        model.request(settings, payload({**context, "previous": []}, ""), prompt)
+    fingerprint = digest([settings, context])
     rows = db.execute(
         """SELECT id, context, created, model, question, reply FROM discussions
            WHERE project=? AND source=? AND pattern=? ORDER BY id""",
         (config["project"], config["source"], key),
     ).fetchall()
     messages = [{k: row[k] for k in ("created", "model", "question", "reply")} for row in rows]
+    previous = recent(config, context, rows, fingerprint, prompt)
+    state = {"messages": messages, "context": {**context, "previous": previous}, "prompt": prompt}
+    return state, digest([fingerprint, rows[-1]["id"] if rows else None]), fingerprint
+
+
+def recent(config, context, rows, fingerprint, prompt):
+    settings = config["connection"]
+    limit = harness.effective(config)["discussion_turns"]
     # Keep the local thread intact. Give the model only a recent, contiguous
     # suffix with identical context and provider, leaving room for a question.
     previous = []
-    for row in reversed(rows[-guidance.REQUESTS["discussion_turns"] :]):
+    for row in reversed(rows[-limit:] if limit else []):
         if row["context"] != fingerprint or not settings:
             break
         candidate = [{"question": row["question"], "reply": row["reply"]}, *previous]
         try:
-            model.request(
-                settings, payload({**context, "previous": candidate}, sources, "x" * 8000), PROMPT
-            )
+            model.request(settings, payload({**context, "previous": candidate}, "x" * 8000), prompt)
         except model.InputTooLarge:
             break
         previous = candidate
-    state = {"messages": messages, "context": {**context, "previous": previous}, "prompt": PROMPT}
-    return state, digest([fingerprint, rows[-1]["id"] if rows else None]), fingerprint
+    return previous
 
 
-def save(db, config, key, fingerprint, created, question, result):
+def validate(result):
     require(
         isinstance(result, dict)
         and set(result) == {"reply"}
@@ -95,6 +102,11 @@ def save(db, config, key, fingerprint, created, question, result):
         and result["reply"].strip(),
         "Invalid discussion reply. Review your message and try again.",
     )
+    return result["reply"].strip()
+
+
+def save(db, config, key, fingerprint, created, question, result):
+    reply = validate(result)
     with db:
         db.execute(
             """INSERT INTO discussions(project,source,pattern,context,created,model,question,reply)
@@ -107,6 +119,6 @@ def save(db, config, key, fingerprint, created, question, result):
                 created,
                 config["connection"]["model"],
                 question,
-                result["reply"].strip(),
+                reply,
             ),
         )

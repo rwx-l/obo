@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from . import discovery, folders, libraries, skills
+from . import discovery, folders, guidance, libraries, skills
 from .common import digest, directory, require
 
 SCHEMA = """
@@ -21,7 +21,7 @@ def validate(path, state, config):
         and not path.is_relative_to(config["source"])
         and path.name.casefold() != "skill.md"
         and path.name.isprintable(),
-        "Choose a local text file outside Git metadata, Obo state and history. Register skills separately.",
+        "Choose a local text file outside Git metadata, Obo state and history. Review skills in the Library.",
     )
     return libraries.directory_identity(path.parent)
 
@@ -86,6 +86,8 @@ def listing(db, state, config, pattern, category, tokens):
             data = read(resolve(db, state, config, key, pattern, category))
             item["sha256"] = data["sha256"]
             item["lines"] = len(data["text"].splitlines())
+            if category == "Harness improvement" and any(diagram_ranges(data["text"])):
+                item["hasDiagram"] = True
             item.update(discovery.passage(data["text"], tokens))
         except folders.UNAVAILABLE:
             item["missing"] = True
@@ -93,7 +95,7 @@ def listing(db, state, config, pattern, category, tokens):
     return results
 
 
-def selection(text, bounds):
+def selection_span(text, bounds):
     lines = text.splitlines(keepends=True)
     require(
         isinstance(bounds, list)
@@ -102,4 +104,34 @@ def selection(text, bounds):
         and 1 <= bounds[0] <= bounds[1] <= len(lines),
         "Choose a valid range of lines from this file.",
     )
-    return "".join(lines[bounds[0] - 1 : bounds[1]])
+    return sum(map(len, lines[: bounds[0] - 1])), sum(map(len, lines[: bounds[1]]))
+
+
+def selection(text, bounds):
+    start, end = selection_span(text, bounds)
+    return text[start:end]
+
+
+def diagram_ranges(text):
+    # Parse the original file first. An excerpt may start inside a diagram.
+    for language, start, end, _ in guidance.markdown_fences(text):
+        if language.split()[:1] == ["mermaid"]:
+            yield start, end
+
+
+def review_parts(text, start=0, end=None):
+    """Return alternating ordinary and diagram passages within the requested span."""
+    if end is None:
+        end = len(text)
+    parts = []
+    for left, right in diagram_ranges(text):
+        if right <= start or left >= end:
+            continue
+        parts.extend((text[start:left], text[max(start, left) : min(end, right)]))
+        start = right
+    parts.append(text[start:end])
+    return parts
+
+
+def without_diagrams(parts):
+    return "[Diagram omitted]\n".join(parts[::2])

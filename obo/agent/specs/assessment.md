@@ -1,22 +1,44 @@
-When a full assessment is required, include all nine fields in the nested
-"assessment" object. Use a boolean for "new_asset" and
-a nonempty string or null for "target". The other seven fields are nonempty strings.
-{"classification":"Instruction improvement","target":"AGENTS.md","status":"Unclear",
-"new_asset":false,
-"observation":"the specific problem shown by the cited exchanges",
-"recommendation":"the specific change to the target and when it applies",
-"reasoning":"why the evidence supports that advice","exceptions":"exceptions or uncertainty",
-"next_step":"one concrete check the user can perform now and what result would confirm the issue"}
+**Full assessment**
 
-**Allowed values for classification**
+A full assessment identifies whether a finding warrants a change, what to
+change or verify and what remains uncertain. All eight topics are required.
+
+**Category**
+
+Choose exactly one improvement category supported by the evidence.
 
 - {{classes}}
 
-**Allowed values for status**
+**Existing asset**
+
+Give its exact name when the evidence identifies it. Leave it unspecified for
+a new asset or an uncertain match.
+
+**Status**
+
+Choose exactly one status indicating whether the issue still needs attention.
 
 - {{statuses}}
 
-Use the exact asset name, filename or symbol for "target". Use null when the
-evidence does not identify one existing asset or "new_asset" is true.
-Set "new_asset" to true to propose creating an asset in the selected classification.
-Set it to false to propose changing an existing asset.
+**Proposed action**
+
+Identify the proposal under review. A proposal can still need verification.
+
+- Create a new asset
+- Change an existing asset
+
+**Recommendation**
+
+Describe the supported change and its scope, or only what to verify if the evidence is insufficient.
+
+**Reasoning**
+
+Explain why the evidence supports the recommendation.
+
+**Exceptions**
+
+State when the advice might not apply and what remains uncertain.
+
+**Next step**
+
+Give one concrete check and the result that would confirm the problem.

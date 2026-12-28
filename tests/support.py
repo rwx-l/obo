@@ -20,13 +20,19 @@ class Fixture:
         self.project = root / "project"
         self.source = root / "sessions"
         self.file = self.source / "release.jsonl"
-        self.skills = self.project / "skills"
+        self.skills = root / "state/skills"
         self.path = self.skills / "release/SKILL.md"
         self.home = root / "state"
         self.source.mkdir()
+        self.project.mkdir()
+        (self.project / "README.md").write_text("Fixture")
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes((FIXTURES / "skills/release/SKILL.md").read_bytes())
-        self.file.write_text(SAMPLE.replace("/example/obo", str(self.project)))
+        self.file.write_text(
+            SAMPLE.replace("/example/obo/skills", str(self.skills)).replace(
+                "/example/obo", str(self.project)
+            )
+        )
         self.git("init", "-q")
         self.git("add", ".")
         self.git(
@@ -47,7 +53,6 @@ class Fixture:
     def setup(self):
         for field in ("project", "source"):
             self.app.choose(field, getattr(self, field))
-        self.app.register_library(self.skills)
         self.app.configure(CONNECTION)
         self.refs = [t["ref"] for t in self.app.search({})["items"][:2]]
         self.key = self.app.catalog(self.refs)["skills"][0]["id"]
@@ -116,37 +121,6 @@ def project(f, name):
     return root
 
 
-class LibraryFixture(Fixture):
-    def __init__(self, root):
-        super().__init__(root)
-        self.app.choose("project", self.project)
-        self.app.choose("source", self.source)
-        self.app.configure(CONNECTION)
-        self.repo = root / "agent-kit"
-        git(root, "clone", "-q", str(self.project), str(self.repo))
-        self.source_file = self.repo / "skills/release/SKILL.md"
-
-
-def local_ssh(monkeypatch, repo):
-    """Let Git clone a real fixture over a local stand-in for SSH."""
-    ssh = repo.parent / "ssh"
-    ssh.write_text('#!/bin/sh\nexec git-upload-pack "$TEST_REPOSITORY"\n')
-    ssh.chmod(0o700)
-    monkeypatch.setenv("TEST_REPOSITORY", str(repo))
-    monkeypatch.setenv("PATH", str(ssh.parent), prepend=":")
-    return "git@example.invalid:team/toolkit.git"
-
-
-def upstream_change(f, path=None):
-    file = path or f.path
-    file.parent.mkdir(exist_ok=True, parents=True)
-    with file.open("a") as out:
-        out.write("\nNew upstream content.\n")
-    git(f.project, "add", str(file))
-    git(f.project, "commit", "-qm", "Change the library")
-    return git(f.project, "rev-parse", "HEAD")
-
-
 def conversation(f, name, correction="Use uv instead of pip.", *, skill=None, repeat=1, cwd=None):
     records = [
         ("session_meta", {"id": name, "cwd": str(cwd or f.project)}),
@@ -192,12 +166,12 @@ def diagnosis(settings, data):
     }
 
 
+PACKAGE_OBSERVATION = "The user asked to install dependencies with uv."
 PACKAGE_ASSESSMENT = {
     "classification": "Instruction improvement",
     "target": None,
     "status": "Needs review",
     "new_asset": False,
-    "observation": "The user asked to install dependencies with uv.",
     "recommendation": "Use uv to install project dependencies.\n\nKeep pip for compatibility jobs that explicitly require it.",
     "reasoning": "Using the project installer keeps local and CI environments consistent.",
     "exceptions": "The preference may be specific to this repository.",
@@ -213,8 +187,8 @@ def package_pattern(data, assessment=PACKAGE_ASSESSMENT):
     )
     if len(ids) > 1 or "match" in label:
         label["assessment"] = assessment
-    else:
-        label["assessment"] = {"classification": assessment["classification"]}
+    label["observation"] = PACKAGE_OBSERVATION
+    label["expected_behavior"] = "Use uv to install dependencies."
     return {"patterns": [{**label, "citations": ids}]}
 
 

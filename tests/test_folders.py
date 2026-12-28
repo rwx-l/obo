@@ -16,7 +16,7 @@ def f(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("CODEX_HOME", raising=False)
     item = Fixture(tmp_path)
-    monkeypatch.chdir(item.skills)
+    monkeypatch.chdir(item.project)
     try:
         yield item
     finally:
@@ -36,7 +36,7 @@ def test_first_launch_does_not_auto_register_project_skills(f):
     assert "personal" not in draft and "detected" not in draft
     assert draft["project"] == str(f.project)
     assert draft["source"] == str(history)
-    assert "skills" not in draft and "scope" not in draft and not f.app.library_folders()
+    assert "skills" not in draft and "scope" not in draft and draft["skill_folder"] == str(f.skills)
     assert not f.app.config and not f.app.profiles and not f.app.report
     assert f.app.db.execute("SELECT count(*) FROM sources").fetchone()[0] == 0
     skill.unlink()
@@ -55,7 +55,6 @@ def test_legacy_scans_are_retired_without_registering_or_modifying_folders(f, tm
     for config in [f.app.settings(), f.app.config, *f.app.profiles.values()]:
         assert not {"personal", "roots", "extra"}.intersection(config)
     assert [s["absolute"] for s in f.app.catalog([])["skills"]] == [str(f.path)]
-    assert f.app.library_folders() == [str(f.skills)]
     assert (old / "SKILL.md").read_bytes() == f.path.read_bytes()
     bridge = Bridge(f.app, lambda: str(old))
     for kind in ("user", "global", "plugins", "extra"):
@@ -121,7 +120,7 @@ def test_external_inspection_is_local_to_a_single_turn(f):
     view = f.app.catalog([], f.refs[0], True)
     assert view["context"]["external"]
     (item,) = [s for s in view["skills"] if s.get("external")]
-    assert item["absolute"] == str(target) and not item["registered"]
+    assert item["absolute"] == str(target) and not item["managed"]
     assert "new" not in item and "previous" not in item
     assert f.app.read_source(item["id"], f.refs[0], True)["text"] == target.read_text()
     with pytest.raises(Problem):
@@ -134,23 +133,6 @@ def test_external_inspection_is_local_to_a_single_turn(f):
     assert not f.app.db.execute(
         "SELECT 1 FROM manifests WHERE instr(data, ?)", (str(target),)
     ).fetchone()
-
-
-def test_linked_library_remains_read_only_until_registered(f):
-    user = Path.home() / ".agents/skills"
-    user.mkdir(parents=True)
-    (user / "release").symlink_to(f.path.parent)
-    f.app.choose("project", f.project)
-    f.app.choose("source", f.source)
-    f.app.configure(CONNECTION)
-    ref = f.app.search({})["items"][0]["ref"]
-    assert not f.app.catalog([], ref)["skills"]
-    (item,) = f.app.catalog([], ref, True)["skills"]
-    assert not item["registered"] and not f.app.deployments()["links"]
-    bridge = Bridge(f.app, lambda: str(f.project))
-    key = bridge.invoke("register_observed", [item["id"], ref, True])["value"]
-    assert f.app.skill(key)["name"] == "release"
-    assert f.app.deployments()["links"]
 
 
 def test_bridge_restore_cannot_introduce_paths(f):

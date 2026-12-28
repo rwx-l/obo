@@ -291,13 +291,9 @@ def test_bad_recommendation(f, patch):
 
 
 def test_accept_restart_rebuild_apply_undo(f):
-    original = f.path.read_bytes().replace(b"\n", b"\r\n") + b"\r\nStaged change.\r\n"
-    f.path.write_bytes(original)
-    f.git("add", ".")
-    original += b"An unrelated local edit."
+    original = f.path.read_bytes().replace(b"\n", b"\r\n") + b"\r\nAn unrelated local edit."
     f.path.write_bytes(original)
     f.path.chmod(0o640)
-    index = f.git("ls-files", "--stage")
     rid = f.accept()
     assert f.app.get(rid)["status"] == "accepted"
     f.app.close()
@@ -305,16 +301,15 @@ def test_accept_restart_rebuild_apply_undo(f):
     f.app.refresh(True)
     assert f.path.read_bytes() == original
     assert f.app.context(f.refs[0])[-1]["native"] == "correction"
-    assert f.app.skill(f.key)["dirty"] and f.app.skill(f.key)["staged"]
+    assert f.app.skill(f.key)["text"].encode() == original
     append(f, event("The check passed."))
     f.app.change(rid)
     assert f.path.read_bytes() == original.replace(b"spdx-json", b"cyclonedx")
-    assert f.git("ls-files", "--stage") == index
     f.app.follow(rid, "worked", "", matches(f, "passed")[0]["ref"])
     assert f.app.get(rid)["outcome"] == "worked"
     f.app.change(rid, True)
     assert f.path.read_bytes() == original
-    assert stat.S_IMODE(f.path.stat().st_mode) == 0o640 and f.git("ls-files", "--stage") == index
+    assert stat.S_IMODE(f.path.stat().st_mode) == 0o640
 
 
 def test_revocation_reject_and_delete(f):
@@ -331,9 +326,7 @@ def test_revocation_reject_and_delete(f):
     assert not f.app.reviews() and len(matches(f)) == 3
 
 
-@pytest.mark.parametrize(
-    "kind", ["evidence", "deleted", "registration", "file", "mode", "moved", "untracked"]
-)
+@pytest.mark.parametrize("kind", ["evidence", "deleted", "file", "mode", "moved"])
 def test_revalidate(f, kind):
     rid = f.accept()
     f.app.refresh(True)
@@ -341,8 +334,6 @@ def test_revalidate(f, kind):
         f.file.write_bytes(f.file.read_bytes().replace(b"Keep Trivy", b"Drop Trivy"))
     elif kind == "deleted":
         f.file.unlink()
-    elif kind == "registration":
-        f.app.unregister_library(f.app.deployments()["libraries"][0]["id"])
     elif kind == "file":
         f.path.write_text(f.path.read_text() + "External edits\n")
     elif kind == "mode":
@@ -351,8 +342,6 @@ def test_revalidate(f, kind):
         outside = f.project / "outside"
         f.path.parent.rename(outside)
         f.path.parent.symlink_to(outside)
-    else:
-        f.git("rm", "--cached", str(f.path))
     with pytest.raises((OSError, Problem)):
         f.app.change(rid)
     assert OLD in f.path.read_text() and f.app.inspect(rid)["errors"]

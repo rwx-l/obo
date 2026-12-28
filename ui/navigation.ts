@@ -4,9 +4,9 @@ export const navigation = {
   metrics: "Metrics",
   more: [
     "Conversations",
-    "Agent Configuration",
+    "Library",
     "Improvement history",
     "Deployments",
-    "Git",
+    "About",
   ],
 } as const;

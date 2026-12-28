@@ -4,8 +4,10 @@ Obo looks for recurring opportunities to improve specs, instructions, skills,
 agent harnesses and system prompts in your Codex history.
 In **Discoveries**, compare the agent’s replies with your corrections, discuss
 a fix, review a change to one file at a time and record whether it worked.
-Open **More** for Conversations, Agent Configuration, Improvement history,
-Deployments and Git.
+Open **More** for Conversations, Library, Improvement history and Deployments.
+In **More → About**, explore how the history indexer, scheduler and Discovery
+harness work together. **Agent engineering** walks through choosing and
+verifying a change when an agent repeatedly misses a requirement.
 
 Open **Codex** beside Discoveries to run the interactive CLI in a full-width
 tab. Closing Obo leaves any coding agents you started outside Obo running.
@@ -65,13 +67,14 @@ exchanges and expected labels before running. The two examples for each of
 the five improvement categories should form a pair. Two examples should
 produce no finding. Each exchange stands for a different session.
 
-Each run uses five manual requests to the configured provider, outside the
+The default batch size uses five manual requests to the configured provider, outside the
 automatic discovery limit. Charges or subscription limits can apply.
 Obo sends the discovery prompt, synthetic examples and built-in context.
-It keeps the answer key, project history and skill registry local.
-The first two requests are identical. The third reverses the order.
-The final two split the cases in half and pass predicted titles and
-categories from the first half to the second. You can stop after a request.
+It keeps the answer key, project history and Library contents local.
+Obo runs the cases twice in order, once in reverse and once split in half.
+Smaller scan batches can require more requests. Within a pass, earlier
+predictions supply matching hints up to the configured limit. The preview
+shows the request count. You can stop after a request.
 Only complete runs enter the comparison. Benchmarks do not change discoveries,
 scan coverage, ratings or fix outcomes.
 
@@ -83,7 +86,7 @@ replays to the first pass. Two empty predictions give no agreement score.
 Use **How scoring works** and expand the predictions to inspect errors.
 
 Obo keeps the latest 20 completed runs per project and history folder,
-including model label, prompt fingerprint, time, reported usage, predicted
+including model label, prompt and harness versions, time, reported usage, predicted
 titles, categories and synthetic case IDs. Compare against a previous run
 on the same suite after switching models or updating Obo. Codex identifies
 the subscription connection, which may use different underlying models.
@@ -95,6 +98,52 @@ or predict MiniLM savings. With only five expected groups, one miss changes
 recall by 20 percentage points. Before adopting a filter, compare both
 strategies on a larger set of independently labelled project examples,
 including missed findings, request counts and elapsed time.
+
+### Compare Discovery settings
+
+Open **More → Library → Harnesses → Discovery → Settings and evaluation**.
+Change a setting and choose **Review changes**. Obo shows the active and
+proposed values and how many manual model requests an evaluation would use.
+Previewing and adopting settings are local actions. An evaluation uses the
+configured provider and can incur charges or use subscription quota.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Exchanges per scan | 12 | Sets a ceiling of 1–64 exchanges per request. Obo still splits oversized inputs. |
+| Scan reply tokens | 6,000 | Sets the API reply limit from 256 to 32,000 tokens. The Codex subscription ignores this field. |
+| Earlier patterns | 64 | Provides up to 128 earlier titles and categories. Zero omits matching hints. |
+| Discussion turns kept | 8 | Includes up to 32 recent turns with matching evidence and connection settings. Zero omits all previous turns. The local thread stays intact. |
+| Assessment examples | 2–8 | Sets the minimum and maximum selection for reassessment. |
+| Diagnosis examples | 1–8 | Sets the maximum selection for diagnosis. |
+
+**Run evaluation** compares both configurations with the same synthetic
+inputs. Check the answer key before starting. With the default batch size
+on both sides the comparison uses 34 requests. Each side runs the scan
+benchmark and repeats a positive and a negative case twice for assessment,
+diagnosis and discussion. The latter three use the same underlying examples
+up to their respective selection limits. Discussion replays a fixed two-turn
+history, then checks a decision and recall of a review code. Read the actual
+explanations before relying on those scores.
+
+Compare precision, recall, decision accuracy, repeatability, false positives,
+latency and token counts by operation. A wrong category counts as a false
+positive and a missed expected result. Scan scores use the first pass as
+the reference for repeatability. The other operations compare decisions
+across both trials. Missing token totals stay unknown. The preview flags
+limits that these small fixtures may never reach. A stopped or invalid run
+saves no partial scores. Evaluation leaves live discoveries, discussions
+and scan coverage unchanged.
+
+**Adopt configuration** requires confirmation. **Adopt without evaluation**
+is also available after reviewing the proposed settings. Changes apply to
+future requests for this project, including automatic scans. Existing
+approval checks, the schedule and its daily request limit still apply.
+**Use installed defaults** removes the project override after confirmation.
+**Version history** keeps the latest 20 observed configurations and can
+restore their settings with the currently loaded code and prompts.
+**Past comparisons** retains ten completed comparisons per project and
+history folder, including synthetic answer excerpts. **Delete reviews**
+clears these histories and preserves the active settings.
 
 ### Test optional instructions offline
 
@@ -230,194 +279,38 @@ checkout to suggest that project, or choose one in Settings.
 | Project | The Git worktree containing the launch directory. Outside Git, the launch directory must contain `AGENTS.md` or `.agents/skills` |
 | Codex history | `$CODEX_HOME/sessions`, usually `~/.codex/sessions`. An explicit `CODEX_HOME` keeps the search within that profile |
 
-Choose **Save and index** to browse conversations without registering any
-skills. Use **Change** or **Choose** to select folders. **Use default**
+Choose **Save and index** to browse conversations. Use **Change** or
+**Choose** to select folders. **Use default**
 restores the detected history folder. Saved settings belong to each project.
 If a saved project or history folder is unavailable, Settings flags it for repair.
 
 Under **Project**, expand **Additional Git worktrees** to include conversations
-from other worktrees of the same repository. Adding a worktree does not
-register its skills.
+from other worktrees of the same repository.
 
-Settings no longer includes an external discovery switch. Obo ignores
-previous personal folder overrides and extra read-only folders. Existing
-registrations and first-scan records are preserved. To manage a folder,
-use **Registered skill sources → Add local folder**.
+## Manage local skills
 
-## Manage skills across projects
+Obo keeps one Library across projects. **Settings → Local Library** shows
+its path, normally `$XDG_STATE_HOME/obo/skills` or `~/.local/state/obo/skills`.
+Each skill has its own folder containing `SKILL.md` with a YAML name and
+description. To bring in an existing skill, copy its folder here, including
+supporting files, then refresh **More → Library → Skills**.
 
-### Register a skill from a conversation
+Obo reviews and edits only its local copy. Saving a skill does not install
+it into a project or make it available to a running agent. Skills found in
+projects or conversations remain available for inspection. A transcript path
+alone never gives Obo permission to read or change a file.
 
-Open **More → Conversations → Skill context** and select an unregistered skill.
-Obo highlights recorded reads and instruction blocks through the selected
-turn. The **Unregistered** filter also shows skills that were only listed.
-You can also start from an example in **Discoveries**.
+Existing external checkouts and their files stay on disk after an upgrade.
+Obo no longer uses those checkouts as writable skill sources. Back up the
+Library with your other local files. **Delete reviews** leaves skills intact.
 
-Choose **Register with Obo**, check the file path and select **Choose folder
-and register**. Pick the original skill folder or a local checkout that
-contains the file. Obo checks the path against eligible files from your
-selection. A different skill with the same name will not match. Cancelling
-or picking the wrong folder leaves the registry unchanged.
+### Compare project installations
 
-Registration includes all eligible skills in that source across projects.
-Obo opens the selected skill with your evidence intact. Review, edits and
-deployment are separate actions. If the source moved or you need to clone
-it, use Settings. Obo cannot assume the new copy is the one Codex saw.
-
-### Register a source in Settings
-
-To review, edit or link an existing skill, register its source first. In **Settings → Registered skill sources**, pick a trusted
-source. Registration takes effect immediately for every saved and future
-project. Each project chooses which skills to link.
-
-- **Add repository** accepts GitHub, GitLab and other HTTPS or SSH Git
-  URLs. You can also paste a skills.sh repository or skill listing, such as
-  `https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices`.
-  Obo maps the owner and repository to GitHub locally. Even for a single
-  skill listing, Obo clones the repository and registers its tracked skills.
-  Check the Git URL in the preview. Leave credentials out of the URL.
-  Git needs noninteractive access.
-  **Preview checkout** shows the full destination under
-  `~/.local/share/obo/repos/` or `$XDG_DATA_HOME/obo/repos/` when
-  `XDG_DATA_HOME` is an absolute path. **Change location** picks a different
-  parent for this clone. **Clone and register** creates missing folders and
-  a new local checkout, skips submodules and registers the checkout. Existing
-  paths are never overwritten. If registration fails, the clone stays on disk.
-- **Add local folder** registers one or more folders in place. Obo detects
-  Git checkouts automatically. Choose the checkout root or a specific skills
-  folder. At the root, Obo checks `skills/` then `.agents/skills/` before
-  falling back to the checkout root. Only tracked skills are eligible in Git.
-  Register worktrees separately. In plain directories Obo looks for regular
-  `SKILL.md` files up to five directories deep, stopping at the first skill
-  in each branch. It skips hidden subdirectories and linked children.
-
-Settings and Deployments show the provider and repository name. Other Git
-hosts include the hostname. A **via skills.sh** badge identifies a listing
-used for registration. Expand a source to see the local paths, branch,
-commit and supported remote URL. URLs containing credentials are hidden.
-**Open folder** opens the skill directory. GitHub and GitLab sources also
-have a button to open the repository in your browser.
-
-Every source needs at least one valid skill. Obo edits the registered file
-in place. For remote sources this is the local clone. Registration and edits stay local.
-Under **More → Agent Configuration → Skills**, select a registered skill and
-choose **Open in Skills** to review it even before linking it.
-Use **Deployments → Skill sources → Show skills** to filter by source.
-**Read instructions** displays the file. Registration alone supplies no
-evidence that Codex saw a skill.
-
-Existing Git registrations remain available after upgrading. A previous
-review folder or read-only discovery path does not grant permission to edit
-or deploy skills. Register the original checkout explicitly. Start a new
-review for pending proposals from the old workflow. To undo an earlier
-project edit, register the exact original Git skills folder. Saved reviews
-and reverse diffs stay available.
-
-### Compare installations
-
-Open **More → Deployments** to compare saved projects, or **Check project impact**
-from Skills or Improvement history to focus on one source. Refresh rescans the
-folders without switching projects, reindexing conversations or calling a model.
-
-| Matrix entry | What Obo found |
-| --- | --- |
-| Project | A skill under the project root's `.agents/skills` |
-| Directory or Worktree | A skill limited to an observed subdirectory or a registered worktree |
-| — or ? | No match in the scanned folders, or an incomplete scan |
-
-A row represents one resolved file. Several links to it share future edits.
-Independent copies stay separate even when their names and contents match.
-The filters identify projects with multiple sources of the same name,
-varying file hashes and working bytes that differ from Git HEAD. Versions
-describe `SKILL.md` alone. Scans cover known local folders, including nested
-directories observed during indexing. Personal installations and cached
-plugins are outside this count. The matrix cannot prove that Codex enabled
-or used a skill. See **Skill context** for evidence from a specific turn.
-
-### Link a shared skill to the active project
-
-1. Select a registered skill in **Deployments**. Choose **Link to project…**.
-   Check the source folder, the file hash and the exact destination. Only
-   link a folder you trust, including its scripts. The link follows later
-   changes to the entire folder.
-2. **Create link** makes `.agents/skills/<name>` in the active project,
-   creating parent directories if needed. Obo checks the registered source
-   again and refuses occupied destinations. Local links contain absolute
-   paths. Keep them out of commits, for example with a path-specific entry
-   in the checkout's `.git/info/exclude`.
-3. To undo, select **Remove project link…** and confirm. Obo checks the
-   link against its local creation record. Manually created, replaced or
-   Git-tracked links stay under your control. If a source disappears, check
-   **Managed links with unavailable sources**. Avoid concurrent edits to the
-   link while making changes.
-
-Linking leaves the source files, global installations, Git index and
-Git configuration unchanged. **Unregister** forgets the library across
-projects and leaves the files and all links on disk. Obo keeps local
-link records separately so you can remove a link even when its source is
-unavailable. Register the library again to inspect links that point outside
-the project's other approved folders.
-
-### Consolidate identical skills
-
-**More → Agent Configuration → Skills** marks identical skill folders automatically.
-Obo compares file contents, executable flags and directory structure, including
-hidden files. It skips folders containing links, nested Git checkouts or special
-files, and limits each comparison to 512 entries, 16 levels and 16 MB per folder.
-
-Choose **Consolidate…** to review the registered source and an untracked
-`.agents/skills/<name>` copy in the active project. **Replace copy with link**
-rechecks both folders, moves the original to a private `skill-backup-*` folder
-in Obo's state directory and creates a managed symbolic link. This requires
-the project and backup to share a filesystem. The confirmation result shows
-the backup location. Changes through the link affect the shared skill.
-Keep the local link out of commits. To restore the original, remove the
-managed link from **Deployments** and move the saved folder back.
-
-### Manage skills in Git
-
-Open **More → Git** to see the active project's `.agents/skills` and all
-registered Git skill folders. **Register checkout** adds a local repository
-or its skills folder. **Add repository** previews a clone by URL.
-**Refresh** reads local changes and the last known upstream state.
-
-- **Review changes** compares a new or edited `SKILL.md` with the current
-  commit. **Commit skill** saves just that file. Other staged and unstaged
-  changes stay in place. For deletions, conflicts, mode changes or different
-  staged and working copies of the same file, use your usual Git tools.
-- **Commit and push** is available on a branch in sync with a single
-  upstream. After committing locally, **Review push** can publish the
-  same Obo commit if it is the only commit ahead and the file still matches.
-  Obo commits the reviewed bytes directly and skips hooks and filters.
-- **Share a project skill** copies a project skill into a writable Git
-  library. If the destination already tracks it, **Review changes or merge**
-  lets you select additions and preserve the library's instructions.
-  The original project file stays in place.
-- **Skill drafts** opens current discovery drafts. Publishing one here
-  uses the same review and verification rules as Discoveries.
-- **Check for updates** fetches a registered library's upstream for review.
-  **Show skills** opens Deployments filtered to that library.
-
-### Review a Git update
-
-Ordinary scans read local state. **Skill sources → Check for updates**
-fetches the current branch's configured upstream and updates its remote
-tracking ref. It uses the checkout's Git configuration and noninteractive
-Git access over HTTPS, SSH or a local path. A detached checkout or branch
-without a supported upstream remains available for linking.
-
-Review the two revisions, changed file names and affected projects. The
-impact list matches files inside installed skill folders, including scripts,
-against saved projects and enabled sources. Other consumers and dependencies
-outside those folders can also be affected. Use Git to inspect the full diff
-when needed. **Back** leaves the working files unchanged.
-
-**Fast-forward checkout** advances the entire checkout to the reviewed
-commit. Every link sees the new files immediately, including personal links.
-Moving or deleting a skill can break links. Obo checks the preview again and
-requires a clean, fast-forwardable checkout. Handle local edits, divergence
-and unfinished Git operations in Git. Avoid concurrent checkout changes
-during the update. Updates never push or run on a schedule.
+**More → Deployments** shows the skills found in saved projects, including
+their worktrees and previously observed working directories. Search by name
+or path. Select a row to inspect the file location or find related turns in
+the active project. Duplicate names and different file contents are flagged.
+A partial scan means some folders could not be checked. The view is read-only.
 
 ## Discover improvements
 
@@ -426,10 +319,29 @@ select **Codex subscription** or a **Chat Completions API**, then **Save and
 index**. With the model off, you can still search conversations and inspect
 saved discoveries. Only the model identifies patterns.
 
-Each new discovery names a proposed change and its target. For example,
-“Use uv” alone is a preference. Repeated corrections about an ambiguous
-setup guide could support “Specify uv for dependency installs in project
-instructions.” Product requests, bugs and execution mistakes qualify only
+Each discovery identifies a change or a gap to verify. The model looks for
+patterns in past conversations. Before recommending a change, it needs current
+evidence that a need remains unmet and that creating or modifying the proposed
+asset would address it. When only part of a need remains, the recommendation
+should cover only that part. If the evidence is insufficient, the assessment
+should explain what to check and what result would confirm the gap.
+
+The same unmet need can lead to four different decisions. For example, suppose
+repeated model evaluations are needed to measure consistency.
+
+| Current evidence | Decision |
+| --- | --- |
+| A review of the available assets finds no reusable evaluation procedure or suitable asset to extend. | **Create** a skill covering repeated runs and comparisons. |
+| The evaluation skill measures accuracy and cost but omits repeated runs. | **Modify** the skill to measure consistency across runs. |
+| The skill and runner specify repeated runs, and logs confirm a temporary provider outage interrupted them. | **No asset change warranted.** Retry after service recovers. |
+| The current skill and execution records are unavailable. | **Insufficient evidence.** Check whether the skill specifies repeated runs and whether the runner attempted them. |
+
+These decisions guide recommendations. They do not add review statuses.
+
+For example, “Use uv” alone is a preference. Repeated corrections about
+dependency installs could warrant checking the project instructions. If they
+already specify uv, a missed instruction alone does not justify rewriting it.
+Product requests, bugs and execution mistakes qualify only
 when they reveal a specific gap in one of the five areas. A harness change
 might add a check to the agent runner or change the context it supplies.
 A single exchange can support several discoveries. For example, a missing
@@ -451,60 +363,17 @@ Check whether an existing skill already covers the workflow. You can choose
 
 To create a draft, choose **Draft skill…** and review the examples in the
 request preview. **Generate draft** sends the selected evidence to the model
-and saves a proposed `SKILL.md` and destination separately from the assessment.
-Installation is a separate step. **Copy draft** copies the full file, including
+and saves a proposed `SKILL.md` separately from the assessment.
+**Copy draft** copies the full file, including
 its YAML header.
 
-### Install a new skill from a discovery
+### Save a new skill from a discovery
 
-1. From **Problems encountered** or **Suggested Improvements**, choose **Review and install**.
-   Obo preselects the **Recommended** destination in blue, even if a copy
-   already exists elsewhere. The badge stays on Obo’s choice when you
-   select another destination. New drafts include a reason for the recommendation.
-   Obo uses local rules for older drafts.
-
-   | Destination | When to use it | Where Obo writes the file |
-   | --- | --- | --- |
-   | Project | Instructions tied to this codebase | `.agents/skills/<name>/SKILL.md` in the project |
-   | Shared library | Workflows reused by several projects | `<name>/SKILL.md` in a writable registered library |
-   | Personal | Private workflows or individual preferences | `~/.agents/skills/<name>/SKILL.md` |
-
-2. Check the path and choose **Install skill**. Obo rechecks the draft and
-   refuses occupied destinations or duplicate names in the selected folder.
-   Installation creates a regular file. It leaves Git and links unchanged.
-   **View installed skill** reopens a matching installation. Choosing
-   **Install copy** elsewhere leaves the original in place.
-3. To share a draft, select **Shared library** or use **Share in Git library**
-   from the installed project skill. Choose the registered repository. **Review
-   Git changes** shows the proposed file, branch and push destination before
-   writing anything. The project copy stays in place.
-4. If the library already tracks a skill with the same name at that path,
-   **Review merge** shows the proposed additions. Use **Choose additions** to
-   exclude paragraphs, then undo or redo your choices before committing.
-   Obo keeps fenced examples together, skips identical paragraphs and preserves
-   the original YAML and instructions. Check for conflicting advice. Uncommitted
-   changes to the target block the merge.
-5. **Commit skill** creates a local commit containing only the reviewed file.
-   **Commit and push** publishes it to the displayed upstream when the branch
-   is in sync. For GitHub and GitLab HTTPS remotes, **Use SSH for this push**
-   uses your existing SSH key and leaves the repository settings unchanged.
-   Obo checks the remote branch after pushing and remembers the successful
-   connection method for that remote. Credentials stay with your SSH agent
-   or Git credential helper. After a successful push,
-   open the commit on GitHub or GitLab from the result or **Fix history**.
-   Other staged and unstaged files stay untouched. Obo uses the
-   reviewed bytes directly and skips Git hooks and filters. Use your usual
-   Git tools if your repository requires them.
-   **Close for now** leaves the skill local. In **Metrics → Verification queue**,
-   choose **Review Git changes** to publish an uncommitted skill. If a push
-   failed, **Retry push** shows the existing commit and destination. After
-   an HTTPS sign-in failure, Obo preselects SSH when supported. Confirm
-   with **Push with SSH** or **Push commit**. Obo checks that the commit
-   contains only the reviewed skill and is the only commit ahead of the
-   upstream branch.
-6. For a shared library, use **Deployments** to link the skill to projects.
-   Git libraries need the file tracked first. A complete, verified publication
-   moves to **Resolved**. Archiving leaves files in place.
+1. Choose **Review and save** to inspect the draft and its path.
+2. Choose **Save to Library**. Obo rechecks the evidence and draft, then
+   creates the skill folder and file without overwriting an existing skill.
+3. Choose **View saved skill** to inspect the matching file. Test the skill
+   in a fresh session before recording the outcome.
 
 ### Find text in the current view
 
@@ -548,9 +417,9 @@ Choose **Settings → Automatic discovery** after connecting a model, then
   Discoveries to review, adjust and approve the pending exchanges.
 - **Automatic** authorises Obo to send **existing and future pending
   exchanges** to the selected model without another preview. Requests include
-  shortened requests, replies and follow-ups, up to 64 earlier pattern titles
-  with their categories, and relevant Obo navigation and registration details.
-  Subscription limits or API charges apply. File reviews, edits and deployment
+  shortened requests, replies and follow-ups, earlier pattern titles (up to 64 by default)
+  with their categories and the current menu layout.
+  Subscription limits or API charges apply. File reviews and edits
   still need your approval. Changing the connection, history or worktrees in
   Settings resets the mode to Manual.
 
@@ -603,7 +472,10 @@ to continue. A provider may have counted an interrupted request.
    generated during the run so it can match feedback across requests.
    Exchanges that arrive later stay pending.
 3. The model groups examples that support the same improvement. Obo checks
-   the category and citations and saves titles locally for future matching.
+   the finding and citations and saves titles locally for future matching.
+   A recurring gap with an undetermined category appears in **Problems
+   encountered**. **Preview assessment** can establish a category from
+   selected evidence. File review requires a classified assessment.
    The two-conversation threshold applies except for new skill proposals.
    Check the evidence yourself. Shortened excerpts, limited earlier titles
    and model errors can cause missed or incorrect matches.
@@ -621,10 +493,9 @@ to continue. A provider may have counted an interrupted request.
    **Open citation** shows an older exchange in place. **Open conversation**
    opens the surrounding messages for a deeper investigation. Skill badges require
    a recorded read or instruction block between the request and reply.
-   These signals cannot establish what caused a mistake. For unregistered
-   skills Obo can show the folder name from the transcript without opening
-   the file. Choose **Related skills → Register with Obo** to add a trusted source.
-6. When the model matches an earlier pattern by title, the assessment uses
+   These signals cannot establish what caused a mistake. For unknown skills,
+   Obo can show a folder name from the transcript without opening the file.
+6. When the model matches an earlier pattern by title, any assessment uses
    excerpts from the latest matching request. Obo labels this limitation.
    To reassess a finding, choose **⋯ → Reassess discovery…** beside the
    title. An assessment needs at least two examples.
@@ -635,10 +506,30 @@ to continue. A provider may have counted an interrupted request.
    If an assessment or diagnosis finds no supported improvement in the
    selection, Obo leaves the saved results unchanged.
 7. For a separate diagnosis, choose **⋯ → Diagnose separately…** beside the
-   title. Inspect the excerpts and registered skill signals before
+   title. Inspect the excerpts and local skill signals before
    choosing **Analyse**.
    Obo flags later changes to the group. Neither discovery nor diagnosis
    edits files.
+
+### Check current assets during discovery
+
+Expand **Current assets** when selecting exchanges for a manual scan, in
+an assessment or diagnosis preview, or under **Preview request** in a
+discussion. Search the Library for relevant specs, instructions,
+skills, harnesses and system prompts. **Names only for all** lists the local
+inventory without file contents. Choose **Include text** or **Select lines**
+for the assets whose coverage the model should check. A name alone cannot
+show what an asset does.
+
+Review the preview for sensitive text, including paths and secrets. Obo
+omits harness diagrams and limits embedded prompts to their declarations.
+The entire request must fit within 64 KiB. Each batch of a manual scan
+includes the selection. Obo rechecks it before each send. If a file changed,
+use **Reset and refresh**, select it again and review the new preview.
+
+Asset sharing starts off each time the workflow opens. A discussion keeps
+the selection for subsequent messages until it changes or the window closes.
+Scheduled scans never include these selections.
 
 ### Keep sensitive evidence out of a request
 
@@ -653,10 +544,10 @@ Exclusions last for the current preview or open discussion. Reopening
 starts with all the examples, even if the last diagnosis used fewer.
 The original evidence stays available.
 
-### Browse agent configuration
+### Browse the Library
 
-Open **More → Agent Configuration** for a local inventory of the active project,
-its configured worktrees, registered skills and harnesses, and files attached
+Open **More → Library** for a local inventory of the active project,
+its configured worktrees, local skills, saved harnesses and files attached
 to discoveries in this project and history. **Refresh** rescans the sources.
 Search across categories by name, symbol, path or purpose.
 
@@ -664,7 +555,7 @@ Search across categories by name, symbol, path or purpose.
 | --- | --- |
 | Specs | `specs/`, `SPEC.md`, acceptance criteria |
 | Instructions | `AGENTS.md`, `CLAUDE.md`, directory rules |
-| Skills | `SKILL.md` files, including unregistered project skills |
+| Skills | Local Library skills and read-only project copies of `SKILL.md` |
 | Harnesses | Markdown in `harnesses/`, agent runners, tool controls and evaluation code |
 | System prompts | Prompt files, embedded definitions and Obo’s built-in prompts |
 
@@ -677,10 +568,10 @@ a different project never changes the running app’s instructions.
 | Directory | What to edit |
 | --- | --- |
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
-| [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context, [how Obo manages skills](obo/agent/instructions/registration.md) and the optional saved-step prefix |
-| [specs](obo/agent/specs) | The [discovery assessment format](obo/agent/specs/assessment.md), including JSON fields and allowed values |
-| [harnesses](obo/agent/harnesses) | Request settings, terminal settings and synthetic benchmark cases |
-| [skills](obo/agent/skills) | The example evaluation skill in its own directory with a `SKILL.md` file |
+| [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
+| [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), shared request limits, terminal settings and synthetic benchmark cases |
+| [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
 
@@ -697,11 +588,34 @@ wrong guidance at request time, investigate the harness. A bad answer alone
 cannot identify its cause. The synthetic discovery benchmark includes a pair
 for each distinction. Older runs stay separate when the suite changes.
 
-**Specs → Discovery assessment format** opens on **Response format**.
-Every full assessment has nine required fields. The `target` names one existing
+Both Discovery specs open on **Response format** in the Library. Each table
+uses the same Markdown that the model receives. **Source** shows the original
+template, including references to shared choices. The
+[obo-write-spec skill](obo/agent/skills/obo-write-spec/SKILL.md) includes a
+reusable template with a caption, topic descriptions and optional choice
+lists. Custom specs that use a different layout show the full expanded text.
+
+**Specs → Discovery finding format** defines what a scan returns for each gap.
+Each finding has a title, an observation, the expected behavior and citations
+to the supporting exchanges. For example, a reply contains `pip install pytest`
+and the user asked for `uv`. The command alone leaves execution unconfirmed.
+
+**System prompts → Discovery scan** controls matching, recurrence and when to
+assess. A match references an earlier finding in place of a new title. Earlier
+titles and known categories serve as matching hints. To show recurrence, the
+model cites the exact words in a new follow-up that report another occurrence.
+Discussing the earlier finding alone cannot reopen it.
+
+The scan returns a new finding with one citation on its own. For a match or a
+finding with at least two citations, it includes an assessment in the same
+response when the evidence supports a category. Otherwise the finding can
+wait for a later scan or manual assessment.
+
+**Specs → Discovery assessment format** defines the eight required fields
+of a full assessment. The `target` names one existing
 asset mentioned in the cited examples. It is `null` for new assets or when
 the examples do not identify one asset. Select **Target** on a discovery to
-find an exact match in the same category in **Agent Configuration**. Matching
+find an exact match in the same category in **Library**. Matching
 runs locally. If several assets match, choose one by its path. If none match,
 choose **Show all** to browse the category.
 
@@ -711,14 +625,14 @@ unknown. For example, a new harness has classification `Harness improvement`,
 `new_asset` set to `true` and `target` set to `null`. Choose **Plan this harness**
 to save the proposal. Drafting a `SKILL.md` is available only for new skills.
 
-Obo tracks relevant navigation changes locally. **Source** shows
-the Markdown template. If a project customizes the format, **Response format**
-shows the expanded project text. **Instructions → Discovery assessment rules**
+Obo tracks relevant navigation changes locally. **Instructions → Discovery assessment rules**
 explains how the model chooses values and when to propose a new asset.
 **System prompts → New skill draft** contains the separate drafting instructions.
 
-Select **System prompts → Discovery assessment** to read the assembled
-prompt. In **Prompt text**, select a section label to open the instruction,
+Select **System prompts → Discovery assessment**. **Guidance** shows the
+task and shared rules in plain language. **Prompt text** shows the assembled
+instructions, including the field names, response format and examples that
+Obo supplies. In either view, select a section label to open the instruction,
 spec or prompt source it comes from. These labels stay out of copied text
 and model requests. **Source** shows the Markdown template. Under **Depends on**, open
 **Discovery scope** to see which prompts use it. **Used by** lists the
@@ -731,7 +645,7 @@ For a conditional workflow, use **Preview request context** to see each
 combination and any skipped guidance. The model request preview also shows
 the assembly for the actual local instructions. The provider can add its
 own context. The **Version history** of a prompt, instruction or spec
-keeps the latest 20 changes observed during Agent Configuration scans for
+keeps the latest 20 changes observed during Library scans for
 this project and history folder. It stores source and dependency fingerprints,
 timestamps and affected workflow names. It cannot reconstruct unobserved
 edits or restore historical text. **Delete reviews** clears this history.
@@ -749,11 +663,36 @@ supplied by the review harness.
 
 | Reference | Included when |
 | --- | --- |
-| `{{inbox_step:instructions/saved-next-step.md}}` | You include a saved step in a file or skill review |
-| `{{possible_routes:instructions/route-evidence.md}}` | A file or workflow review has possible routes |
+| `{{step:instructions/saved-next-step.md}}` | You include a saved step in a file or skill review |
+| `{{routes:instructions/route-evidence.md}}` | A file or workflow review has possible routes |
 
 Keep the trust rule independent of both conditions. Saved steps and routes
-stay in the JSON evidence. Registration guidance also travels as context.
+stay in the JSON evidence.
+Older templates can still use the condition names `inbox_step` and `possible_routes`.
+
+Keep one `{{response}}` on its own line in each Obo system prompt.
+Obo inserts the format for that workflow from [the request contracts](obo/contracts.py).
+The editable spec describes what an assessment must cover. The harness
+supplies the exact keys and types for both scans and reassessments.
+Removing the reference blocks the request. A project preview uses the
+installed harness and never runs code from the project.
+
+Describe evidence in plain language in shared instructions. When a prompt
+needs to identify a request field, use an inline reference. The harness
+supplies the JSON path shown in **Prompt text**. The field's value stays
+in the evidence.
+
+| Reference | Meaning | Required in |
+| --- | --- | --- |
+| `{{input:setup}}` | Running Obo app | All four discovery prompts |
+| `{{input:menu}}` | Main tabs and More menu, or null when unknown | All four discovery prompts |
+| `{{input:step}}` | Saved next step | File and skill reviews when the step is shared |
+| `{{input:routes}}` | Possible call routes | File and workflow reviews with routes |
+
+The local workflow check rejects unknown references, missing required
+references and references unavailable in a request variant. Obo checks the
+active references again against the actual input before sending a request.
+These checks cannot recognize arbitrary field names typed into prose.
 
 Preserve references such as `{{instructions/discovery-scope.md}}` when
 editing the surrounding prose. Obo expands only known sections and fills
@@ -767,23 +706,22 @@ validation and execution stay in Python. In an Obo checkout the library
 shows the Markdown harness for each group of modules. You can still register
 a specific implementation file for review.
 
-Installed files are read-only in Agent Configuration. When the project
+Installed files are read-only in the Library. When the project
 contains an identical copy of Obo’s guidance, the library shows the project
 copy once. Use [development mode](#edit-the-running-obo-window) to try
 changes locally, or rebuild and reinstall to update the installed app.
 
-### Edit agent configuration locally
+### Edit Library items locally
 
-Select a writable item in **More → Agent Configuration** and choose **Edit**.
+Select a writable item in **More → Library** and choose **Edit**.
 Change the text, choose **Preview diff**, then **Save**. **Back to edit**
 keeps your draft. These steps need no discovery or model connection.
 
 - Specs, instructions, standalone prompts and harnesses open the full file.
   For an embedded prompt, edit its source definition, including quotes and
   variable names. Check **Used by** before changing shared instructions.
-- Registered skills open the body of `SKILL.md` and preserve the YAML header.
-  Saving a shared skill changes it for every linked project.
-- Saving updates the local file and rescans Agent Configuration. It does
+- Library skills open the body of `SKILL.md` and preserve the YAML header.
+- Saving updates the local file and rescans the Library. It does
   not commit, deploy or reload the agent. Test the result in a fresh session.
 
 Choose **Undo** on the edited item, check the reverse diff and choose
@@ -861,11 +799,11 @@ whether to save or apply the change.
 
 ### Review an item with a discovery
 
-Open **⋯ → Browse agent configuration** on an active discovery and select a
+Open **⋯ → Browse Library** on an active discovery and select a
 project item in the matching category. **Review changes** attaches the file to
 that discovery. For an embedded prompt, the review starts with its defining
 lines selected. Confirm the symbol and scope before reviewing. Skills must be
-registered before review. Find saved reviews in **More → Improvement history**.
+in the local Library for review. Find saved reviews in **More → Improvement history**.
 
 Detection uses filenames, folders and static source analysis. It can miss
 custom layouts or misclassify general-purpose tests. Python prompt definitions
@@ -882,9 +820,72 @@ project files. Files must be regular UTF-8 text files you own, up to 2 MB.
 Automatic harness and embedded prompt detection skip source files longer
 than 512,000 characters.
 
+### Follow a harness diagram
+
+Open **More → Library → Harnesses → Discovery**. Choose
+**Scan**, **Assessment**, **Diagnosis** or **Discussion** to inspect a workflow.
+The **Authored flow** opens on the scan. Select **Discovery scan** to
+inspect the prompt sections in assembly order. Open any section and use
+**Back to Discovery** to return to the same step. Select **Request context**
+and expand **Inspect request data** to see an example built by the running app with
+synthetic messages and the current menu layout. **Validate patterns** links to
+the finding format. Expand **Implementation** to identify the validator.
+
+Open **Discovery benchmark** to see the replay flow and all 12 cases in a
+table. Blank categories mean no finding is expected. In a Markdown harness
+with a diagram, **Source** shows the complete file, including Mermaid
+annotations. **Overview** returns to the selected step.
+
+**Detected calls** draws a separate map from the scanned Python definitions.
+Choose a step to see direct calls, the first matching line and repeated call
+counts. Links to other steps use matching function names. Branches can be
+mutually exclusive and dynamic calls can be missed. This view cannot confirm
+what ran. **Refresh** rescans the files. On reopening the diagram, Obo flags
+changes to tracked code or linked assets since it first saw that diagram.
+Changing the Mermaid block starts a new comparison.
+
+To add a diagram to a project, put a fenced Mermaid block in a Markdown file
+under `harnesses/`. For example, a project with a prompt file and a detected
+Python runner can use the following flow.
+
+```mermaid
+flowchart TD
+    prompt[Review prompt] --> send[Send request] --> check[Check citations]
+    %% asset prompt ../prompts/review.md
+    %% code send ../runner.py#review
+    %% note check Match each returned ID to a selected example.
+```
+
+Obo displays up to four diagrams per file. It renders a local subset of Mermaid with
+top-down acyclic flows (`TD` or `TB`), rectangular nodes, and `-->` arrows.
+Keep it within 32 nodes, 48 arrows and 16,000 characters. Unsupported syntax
+leaves the Markdown available. The optional comments above link to an indexed
+asset, identify a Python harness function or explain a step. Paths are relative
+to the Markdown and must match the same checkout. Append `#SYMBOL` to link
+an embedded prompt. Obo’s own harnesses also recognize their packaged Python
+modules by filename.
+
+Authored diagrams describe the intended flow. Obo ignores their contents
+when loading settings and benchmark cases. Opening a diagram runs locally.
+Obo regenerates **Detected calls** from source and stores only fingerprints
+for change detection. Neither view adds content to discovery or assessment
+requests.
+
+In a harness file review, **Include Mermaid diagrams in the selected text**
+starts unchecked. Select it for questions about routing, dependencies or step
+order. Leave it off for unrelated changes such as a timeout adjustment. Obo
+marks omitted blocks in the preview and rejects edits that change them.
+Choosing a line range still limits what the model receives, even if the range
+starts inside a diagram.
+
+The optional workflow review has its own diagram checkbox. When selected,
+the preview shows the authored diagrams from the reviewed range alongside
+the diff. If only the diagram changed, include it to get a model review or
+review the change locally. Generated call maps stay local.
+
 ### Find and manage a harness
 
-Open **More → Agent Configuration → Harnesses** to inspect detected agent
+Open **More → Library → Harnesses** to inspect detected agent
 controls. Select a responsibility such as **Tool permissions** to see why
 the file was included and which lines matched. **View full file** shows
 the surrounding implementation. When you start a review here, the selected
@@ -924,18 +925,16 @@ locally. Obo never opens a path solely because it appeared in a conversation.
 instance, **Review instructions** opens a file picker if you haven’t attached
 a file yet. Once you attach a file, expand **Review files** to manage it.
 For skill findings, expand **Related skills** to inspect observed instructions.
-**Review and install** opens the proposed `SKILL.md` and recommended destination
-for a new skill. **Register source** opens the registration controls in Settings
-when Obo detects a missing source.
+**Review and save** opens the proposed `SKILL.md` and its Library path.
 
 In **Problems encountered**, choose the target using the actions below. You can
-start with no registered skills for the four categories that use individual files.
+start with an empty skills folder for the four categories that use individual files.
 
 | Discovery | Choose a target | What to verify |
 | --- | --- | --- |
 | Spec | **Choose spec file** for a requirements document or acceptance criteria | A boundary case now has an unambiguous expected result |
 | Instruction | **Choose instruction file** for project or personal guidance such as `AGENTS.md` | A fresh task follows the rule and respects its exceptions |
-| Skill | **Review skill** or **Choose skill** for a registered `SKILL.md` | The skill produces the expected result on a new task |
+| Skill | **Review skill** or **Choose skill** for a local `SKILL.md` | The skill produces the expected result on a new task |
 | Harness | **Review changes** on the Harness card or **Choose harness file** | Exercise the changed runner and check existing behavior |
 | System prompt | **Choose system prompt file** for prompt text or a template you control | Load the revised prompt and try a representative input |
 
@@ -947,14 +946,13 @@ provider's hidden prompt. Applying a file edit does not run the harness,
 reload a prompt or deploy changes.
 
 Obo uses shared words to highlight conversation excerpts and matching lines
-in attached files or observed registered skills. Expand **Surrounding lines**
+in attached files or observed Library skills. Expand **Surrounding lines**
 to check conditions and **Show more** for complete turns. These matches can
 miss paraphrases. Current files may differ from what the agent saw. Discovery
 and discussion requests exclude local file excerpts.
 
 1. Choose the review action for the discovery. Check the
    exact file path. Other workflows or projects using the file may be affected.
-   Skill reviews also show **Project impact** for known installations.
 2. Optionally flag contrary evidence under **Counterexamples**.
    Save a local exception, request a diagnosis or allow a proposed edit.
    For individual files, **Send only selected lines** limits the file content
@@ -992,31 +990,28 @@ history stays under **More**.
 
 ### Automatic verification
 
-You can use an installed skill immediately. Verification tracks what happened
+Verification tracks what happened
 after a fix. In **Metrics → Overview**, select **Verification queue** for
 applied fixes that still await confirmation or **Resolved** for completed
 discoveries. You can also open the queue from **Discoveries → ⋯** to see
-the last check time, review a pending push or choose **Check now**.
+the last check time or choose **Check now**.
 
 Obo checks the active project when you open Discoveries and every minute
 across tabs while Obo is open. The timer skips open dialogs and checks
 already in progress. A failed check shows an error and retries on the next
 tick. These local checks run independently of automatic discovery and never
-send model requests, fetch from a remote, publish changes or run project code.
+send model requests or run project code.
 
 Obo compares the reviewed change with files in approved locations. It can
 detect matching files installed or edited outside Obo. A changed or missing
 fix returns the discovery to **Problems encountered**. Obo also checks applied reviews
 without a linked discovery and flags a changed file in the queue.
 
-A complete shared skill can move to **Resolved** automatically when its
-reviewed contents match the file and the last synced upstream branch.
-That confirms publication. To check behavior, repeat the original task
-in a fresh session. Use
+To check behavior, repeat the original task in a fresh session. Use
 **Record a local test** on a skill or save an observation on the applied
 review. **Worked** moves a discovery to **Resolved** after a final file check.
 **Inconclusive** keeps it in the queue. **Problem recurred** returns it to
-**Problems encountered**. Partial merges and reopened fixes need a fresh test.
+**Problems encountered**. Reopened fixes need a fresh test.
 
 Open **⋯ → Archived discoveries** to search by title, category, status or
 resolution text. This includes resolved and dismissed discoveries and
@@ -1025,20 +1020,10 @@ resolution text. This includes resolved and dismissed discoveries and
 categories. Reopen a resolved discovery or restore a dismissed pattern to
 make it available for reassessment.
 
-A model’s **Potentially resolved** label alone sends a discovery to **Problems encountered**. For saved registration checks, Obo verifies its registration
-rules or looks for exactly one available source matching a name in the
-cited user text. An ambiguous match cannot confirm a fix. A later
-registration can satisfy a pending requirement.
-
-Expand **Fix history** for the file, time, observation and available Git
-details. Obo automatically resolves a complete change when the reviewed
-file matches the working copy, the local commit and the last synced
-upstream branch containing that commit. The history records automatic
-resolution separately from a successful behavior test. Browsing discoveries
-does not contact the remote. Fetch in Git or check for library updates to
-refresh the upstream branch. **Reopen** requests a fresh test and prevents
-automatic resolution of the same change. Dismiss unrelated findings to
-clear them without recording a successful outcome.
+A model’s **Potentially resolved** label alone sends a discovery to **Problems encountered**.
+Expand **Fix history** to see local changes and observations. **Reopen**
+requests a fresh test. Dismiss unrelated findings to clear them without
+recording a successful outcome.
 
 When a scan matches an earlier title, Obo asks the model to separate new
 corrections from requests to explain or review the finding. Obo filters
@@ -1048,40 +1033,16 @@ The model can still misinterpret the words. Check **Supporting evidence** in
 **Problems encountered** before acting. Any previous next step stays available
 there. Older decisions without a recorded time use the upgrade as the cutoff.
 
-Obo also checks relevant changes to the home view, More menu, registration
-rules and source availability. An unrelated registration leaves the decision
-in place. A change to a relevant setting can prompt another check without
-counting as a new correction. These checks cannot verify arbitrary code.
-
-### Check current registration
-
-Open **Settings → Registered skill sources** to see the folders and
-repositories Obo can use across projects. If `agent-kit` is listed and
-available, Obo can review and edit its eligible skills with your approval.
-Use **Deployments** to link a skill to a project. A discovery that requires
-a missing source offers **Register source** directly.
-
-Scans, assessments, diagnoses and discussions include the home view and
-**More** destinations from the installed interface, Obo’s registration rules,
-the number of registered sources and the number whose folders failed validation.
-Obo includes up to 16 matching source names and their availability from the
-selected excerpts, and up to 16 from questions included in a discussion.
-Matching uses exact, case-sensitive words such as `agent-kit`. The registry
-check adds no paths, remote URLs or file contents. A name alone cannot identify
-a specific checkout. The check does not verify project code or deployments.
-
-Obo checks again before sending. If the examples or registry change, review a
-fresh preview. Older advice, including advice saved before this check existed,
-stays available under **Earlier assessment** or **Earlier diagnosis**. Reassess
-with **Preview assessment** or request a new diagnosis with **⋯ → Diagnose separately…**.
-Opening a discovery never spends model credits or dismisses it automatically.
+Changes to relevant menu entries can prompt a fresh check. Menu data alone
+cannot establish how a feature behaves.
 
 ### Discuss a fix
 
 Open a discovery and choose **Discuss fix**.
 Ask about alternatives, exceptions or a draft change and a test. The discussion
 uses the conversation excerpts even if the discovery has no assessment.
-It cannot read the working tree, edit files, or replace the assessment.
+The model can read the selected asset text. It cannot browse the working
+tree, edit files or replace the assessment.
 Use the discovery’s file or skill review action to propose a change.
 
 Your saved next step stays local by default. Select **Include my saved next
@@ -1099,10 +1060,11 @@ or API charges apply.
 
 When a problem is unconfirmed, the discussion starts with verification
 questions and leaves earlier assessments and diagnoses out of the request.
-The model can compare past requests with Obo’s navigation and registration
-details. Other behavior may require a manual check.
+The model can compare past requests with Obo’s current menu layout.
+Other behavior may require a manual check.
 Obo includes an assessment or diagnosis only for a confirmed issue when the
-report is current and all its cited examples are included. It sends up to
+report is current and all its cited examples are included. Reports based on
+selected assets also require matching asset evidence. Obo sends up to
 eight recent question and reply
 pairs that fit the request limit and share the same evidence and model settings.
 Changing that context can leave earlier messages visible only on this device.
@@ -1119,7 +1081,7 @@ priority to **Suggested Improvements**. An analysis can also update an existing 
 or save an observation for future matching without creating a new discovery.
 
 During analysis the dialog shows the current step and elapsed time. Obo
-fits up to 12 exchanges into each request and saves the results after each
+fits up to 12 exchanges by default into each request and saves the results after each
 successful response. For longer selections, a progress bar tracks saved
 exchanges across requests. **Stop after this request** lets the current
 request finish and leaves the rest pending.
@@ -1152,13 +1114,12 @@ along with all other review data for the project.
 
 ## Start a review manually
 
-1. Check the project and Codex history paths in Settings. Register the skill
-   source and choose **Save and index**.
+1. Check the project and Codex history paths in Settings. Choose **Save and index**.
 2. In **Conversations**, search words or a quoted phrase with **Ranked**, or use **Literal** for
    punctuation such as `--format` or `A|B`. Select the agent's command and
    your correction. **Review skill** ranks skills by overlapping terms.
    Choose one explicitly, inspect local changes and mark counterexamples.
-   If you start in **Agent Configuration → Skills**, select a registered skill,
+   If you start in **Library → Skills**, select a Library skill,
    choose **Open in Skills → Find related turns**, select the
    messages you want to include, then click **Review skill** to return to
    that skill with your evidence in view. Check the skill's purpose and the
@@ -1171,13 +1132,12 @@ along with all other review data for the project.
    concern a different skill, choose it in the sidebar. **Skip review** clears
    the selection and returns to Conversations without saving or sending anything.
 3. Record a one-off exception locally, request a diagnosis for an uncertain
-   case, or mark a standing rule for all linked projects. Use **Check project
-   impact** to see which projects could be affected.
+   case, or mark a standing rule in the Library.
    Preview the complete request. Go back to remove sensitive turns. Only
    **Analyse** starts a review. Obo never applies the recommendation automatically.
 4. Check the citations, current instruction, proposed diff and verification
-   case. **Accept** saves the decision. **Apply** writes the registered file. All links see the change immediately.
-   Revising clears acceptance. Applying an edit leaves Git staging and commits to you. Avoid editing
+   case. **Accept** saves the decision. **Apply** writes the local Library file.
+   Revising clears acceptance. Avoid editing
    that file concurrently with the final replacement. **Undo** requires
    unchanged applied bytes and mode. A conflict leaves a reverse diff for
    manual resolution.
@@ -1197,7 +1157,7 @@ Choose **Inspect external instructions** on the turn overview to check for
 conflicts. This optional scan reads current files, including linked personal
 skills. Use the **External instructions** filter to see additional files.
 **Hide external instructions**, switching turns or refreshing clears the
-view. Obo does not add these files to the registry, first-scan records or
+view. Obo does not add these files to the Library, first-scan records or
 deployment counts. Any assessment you explicitly save stays local.
 
 | Source | What Obo checks |
@@ -1206,14 +1166,11 @@ deployment counts. Any assessment you explicitly save stays local.
 | Personal, on demand | `~/.agents/skills`, `$CODEX_HOME/skills`, its `.system` directory, global instructions in `$CODEX_HOME`, and `/etc/codex/skills`. The default Codex home is `~/.codex` |
 | Plugins, on demand | Local skills under `$CODEX_HOME/plugins/cache`. Cached versions may be disabled or obsolete |
 | Transcript | Paths recorded through the selected turn, even when no current file is available |
-| Registered | Skills from registered directories and tracked files from registered Git checkouts |
+| Library | Local skills in Obo’s skills folder |
 
-For example, link individual skills from a personal checkout into
-`~/.agents/skills`. Obo combines aliases of the same file while keeping
-distinct files with the same name separate. A project link outside the
-approved folders needs its target registered separately. Obo cannot
-reconstruct custom Codex configuration,
-unavailable remote installations or every historical plugin state.
+Obo keeps distinct files with the same name separate. A project link
+outside approved folders is skipped. Historical plugin states and
+custom Codex configurations may be incomplete.
 
 ### Reading the evidence
 
@@ -1234,7 +1191,7 @@ Changing a symlink target can invalidate a review.
 
 Obo preserves its first local scan per project, history folder, session file,
 session ID and working directory. This records resolved paths, aliases,
-scopes, file hashes and checkout revisions. The first scan can be much
+scopes and file hashes. The first scan can be much
 later than the conversation. It is a baseline for detecting changed, newly
 discovered or missing files. It cannot recover earlier file contents.
 A changed inventory can also reflect a change to Settings.
@@ -1310,7 +1267,7 @@ before accepting it.
   Settings can delete the active project's reviews and undo copies without
   changing any working files. Backups outside the app are unaffected.
 - Reviews support regular UTF-8 files up to 2 MB. Editing existing skills
-  requires registration and a YAML name and description. Skill edits are confined to the body.
+  requires a local Library file with a YAML name and description. Skill edits are confined to the body.
   Individual attachments must be files you own without symbolic or hard
   links or special mode bits. Git metadata, Obo state and the active history
   folder are excluded. Mixed line endings require manual resolution. Writes preserve
@@ -1361,7 +1318,7 @@ also runs the GTK check on Ubuntu 24.04.
 ## Full desktop check
 
 Pending on the target desktop. Use an authorised Codex session and a
-disposable Git checkout of the [release skill](tests/fixtures/skills/release/SKILL.md).
+disposable local copy of the [release skill](tests/fixtures/skills/release/SKILL.md) in the Library.
 Keep a native session running. Search for `spdx-json`, select the command
 and a standing CycloneDX correction, then explicitly approve one real
 request. Check that only the format changes. Accept, restart, apply and undo.

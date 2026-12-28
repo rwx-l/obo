@@ -4,10 +4,56 @@ import os
 import subprocess
 from pathlib import Path
 
-from . import skills
 from .common import Problem, require
 
 UNAVAILABLE = (OSError, RuntimeError, UnicodeError, Problem, subprocess.SubprocessError)
+
+
+def _rev_parse(root, *args, optional=False):
+    """Read local project and worktree metadata without contacting remotes."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(
+        GIT_OPTIONAL_LOCKS="0",
+        GIT_TERMINAL_PROMPT="0",
+        GIT_NO_LAZY_FETCH="1",
+        GIT_NO_REPLACE_OBJECTS="1",
+        GIT_ALLOW_PROTOCOL="",
+    )
+    run = subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            str(root),
+            "rev-parse",
+            *args,
+        ],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+        check=False,
+    )
+    if run.returncode:
+        if optional:
+            return None
+        raise Problem("Choose a readable Git project.")
+    return run.stdout
+
+
+def worktree(project, path):
+    def common(root):
+        return _rev_parse(root, "--path-format=absolute", "--git-common-dir").strip()
+
+    require(
+        common(project) == common(path)
+        and Path(_rev_parse(path, "--show-toplevel").decode().rstrip("\n")) == path,
+        "Choose a worktree root of the selected project.",
+    )
 
 
 def codex_home():
@@ -15,13 +61,6 @@ def codex_home():
     if configured:
         return Path(os.path.expanduser(configured)).absolute()
     return Path.home() / ".codex"
-
-
-def repository_parent():
-    data = Path(os.environ.get("XDG_DATA_HOME", ""))
-    if not data.is_absolute():
-        data = Path.home() / ".local/share"
-    return data / "obo/repos"
 
 
 def personal_roots():
@@ -36,7 +75,7 @@ def personal_roots():
     }
 
 
-def validate(path, state, *, new_child=None):
+def validate(path, state):
     resolved = path.resolve(strict=True)
     require(
         resolved.is_dir()
@@ -44,11 +83,6 @@ def validate(path, state, *, new_child=None):
         and os.access(resolved, os.R_OK | os.X_OK),
         "Choose a readable directory below /.",
     )
-    if new_child is not None:
-        # Only the checkout becomes a source. Its parent can be the user's home.
-        require(new_child not in ("", ".", "..") and "/" not in new_child, "Invalid folder name.")
-        require(os.access(resolved, os.W_OK), "Choose a writable parent folder.")
-        resolved = resolved / new_child
     require(
         not state.is_relative_to(resolved) and not resolved.is_relative_to(state),
         "The private state directory must be outside selected folders.",
@@ -70,7 +104,7 @@ def detected_roots(state):
 
 def checkout(folder):
     try:
-        root = skills.git(folder, "rev-parse", "--show-toplevel", optional=True)
+        root = _rev_parse(folder, "--show-toplevel", optional=True)
         if root:
             return Path(root.decode().rstrip("\n"))
     except UNAVAILABLE:
@@ -89,17 +123,6 @@ def launch_project(state):
     except UNAVAILABLE:
         pass
     return None
-
-
-def has_tracked_skill(folder):
-    try:
-        for relative in skills.tracked(folder):
-            path = folder / relative
-            if path.is_file() and path.resolve() == path and os.access(path, os.R_OK):
-                return True
-    except UNAVAILABLE:
-        pass
-    return False
 
 
 def suggestions(state):

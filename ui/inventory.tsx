@@ -7,86 +7,7 @@ import {
   type Turn,
   type SessionContext,
 } from "./api";
-import { Dialog, Fold } from "./common";
-
-export function RegisterObserved({
-  id,
-  path,
-  focus,
-  external = false,
-  registered,
-}: {
-  id: string;
-  path: string;
-  focus: string;
-  external?: boolean;
-  registered: (id: string) => Promise<void>;
-}) {
-  const [open, show] = useState(false);
-  const [busy, wait] = useState(false);
-  const [error, warn] = useState("");
-  async function register() {
-    wait(true);
-    warn("");
-    let key;
-    try {
-      key = await call("register_observed", id, focus, external);
-    } catch (e) {
-      warn(e instanceof Error ? e.message : "Could not register this source.");
-    } finally {
-      wait(false);
-    }
-    if (key) {
-      show(false);
-      await registered(key);
-    }
-  }
-  return (
-    <>
-      <button
-        className="link"
-        onClick={() => {
-          warn("");
-          show(true);
-        }}
-      >
-        Register with Obo
-      </button>
-      {open && (
-        <Dialog
-          title="Register skill source"
-          close={busy ? undefined : () => show(false)}
-        >
-          <div className="scroll pad">
-            <p>
-              Choose the original skill folder or a local checkout containing
-              this file.
-            </p>
-            <code>{path}</code>
-            <p>
-              Obo registers all eligible skills in the selected source for every
-              project. Only tracked files qualify in Git. You can link skills
-              separately in Deployments.
-            </p>
-            {error && (
-              <p role="alert" className="notice">
-                {error}
-              </p>
-            )}
-          </div>
-          <footer>
-            <button disabled={busy} onClick={() => show(false)}>
-              Cancel
-            </button>
-            <button className="primary" disabled={busy} onClick={register}>
-              Choose folder and register
-            </button>
-          </footer>
-        </Dialog>
-      )}
-    </>
-  );
-}
+import { Fold } from "./common";
 
 function signal(s: Summary) {
   if (s.events?.some((e) => e.event === "Skill block")) return "Skill block";
@@ -127,8 +48,8 @@ export function Sources({
   const groups: Record<string, (s: Summary) => boolean> = {
     "All sources": () => true,
     "In transcript": (s) => !!s.events?.length,
-    Registered: (s) => s.registered,
-    Unregistered: (s) => s.kind === "Skill" && !s.registered,
+    Library: (s) => s.managed,
+    "Read only": (s) => s.kind === "Skill" && !s.managed,
     ...(context?.external
       ? { "External instructions": (s: Summary) => !!s.external }
       : {}),
@@ -221,8 +142,8 @@ export function Sources({
                   {signal(s)}
                 </span>
               )}
-              {s.kind === "Skill" && !s.registered && (
-                <span className="muted">Unregistered</span>
+              {s.kind === "Skill" && !s.managed && (
+                <span className="muted">Read-only</span>
               )}
               {s.duplicate && <span className="caution">Same name</span>}
               {change(s) && <span className="caution">{change(s)}</span>}
@@ -265,7 +186,7 @@ export function Overview({
   const mentioned = skills.filter((s) => s.events?.length);
   const read = mentioned.filter((s) => signal(s) !== "Listed");
   const externalCount = skills.filter((s) => s.external).length;
-  const unregistered = read.filter((s) => s.kind === "Skill" && !s.registered);
+  const readOnly = read.filter((s) => s.kind === "Skill" && !s.managed);
   const same = new Set(skills.filter((s) => s.duplicate).map((s) => s.name));
   return (
     <div className="scroll paper overview">
@@ -301,13 +222,11 @@ export function Overview({
             read suggests the agent saw the instructions. Judge compliance
             against the response.
           </p>
-          {unregistered.length > 0 && (
+          {readOnly.length > 0 && (
             <>
-              <h3>Unregistered skills in this conversation</h3>
-              <small>
-                Select a skill to check the evidence and register its source.
-              </small>
-              {unregistered.map((s) => (
+              <h3>Read-only skills in this conversation</h3>
+              <small>Select a skill to check the evidence.</small>
+              {readOnly.map((s) => (
                 <div key={s.id}>
                   <button className="link" onClick={() => choose(s)}>
                     {s.name} · {signal(s)}
@@ -363,8 +282,8 @@ export function Overview({
       </h3>
       <p>
         Choose a source to inspect its instructions, location and version. Only
-        registered skills can be reviewed and deployed. Matching words affect
-        ranking only.
+        Library skills can be reviewed and edited. Matching words affect ranking
+        only.
       </p>
       {!!same.size && (
         <p className="notice">
@@ -379,10 +298,8 @@ export function Overview({
 export function Provenance({
   item: s,
   context,
-  impact,
 }: {
   item: Summary;
-  impact: (path: string) => void;
   context?: SessionContext | null;
 }) {
   const [judgement, set] = useState(s.assessment);
@@ -390,13 +307,8 @@ export function Provenance({
     <div className="provenance">
       <div className="row">
         <b>{s.scopes.join(" · ")}</b>
-        {s.kind === "Skill" && !s.missing && !s.external && (
-          <button className="link" onClick={() => impact(s.absolute)}>
-            Check project impact
-          </button>
-        )}
         <span className="badge">
-          {s.registered ? "Review available" : "Read only"}
+          {s.managed ? "Review available" : "Read only"}
         </span>
       </div>
       {s.duplicate && (
@@ -465,18 +377,12 @@ export function Provenance({
             {s.aliases.map((a) => (
               <code key={a}>Linked from {a}</code>
             ))}
-            {s.repository && <code>Repository · {s.repository}</code>}
-            <code>HEAD · {s.commit || "Unknown"}</code>
             <code>File SHA-256 · {s.sha256}</code>
           </>
         )}
         {s.previous && (
           <>
             <b>First scan · {context?.observed}</b>
-            {s.previous.repository && (
-              <code>Repository · {s.previous.repository}</code>
-            )}
-            <code>HEAD · {s.previous.commit || "Unknown"}</code>
             <code>File SHA-256 · {s.previous.sha256}</code>
             {s.previous.aliases.map((a) => (
               <code key={a}>Linked from {a}</code>

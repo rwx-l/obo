@@ -41,14 +41,13 @@ export type Config = {
   project: string;
   worktrees: string[];
   source: string;
-  previous_folder?: string;
   connection: Partial<Connection>;
 };
 export type Draft = Partial<Config> & {
   schedule: Schedule;
   defaults: Partial<Pick<Config, "source">>;
   history_hint: string;
-  repository_parent: string;
+  skill_folder: string;
   missing: string[];
 };
 export type Info = {
@@ -108,8 +107,6 @@ export type SourceEvent = {
 };
 type Version = {
   sha256?: string;
-  repository?: string;
-  commit?: string;
   aliases: string[];
   scopes: string[];
 };
@@ -135,7 +132,7 @@ export type Catalog = {
   context?: SessionContext | null;
 };
 export type Summary = Version & {
-  registered: boolean;
+  managed: boolean;
   missing?: boolean;
   external?: boolean;
   kind: string;
@@ -164,10 +161,6 @@ export type Skill = {
   path: string;
   description: string;
   text: string;
-  dirty: boolean;
-  staged: boolean;
-  revision: string;
-  local: string;
 };
 export type Entry = {
   pattern?: string;
@@ -191,6 +184,7 @@ type Proposal = {
   replacement?: string;
 };
 export type Review = Entry & {
+  diagram?: boolean;
   target: ReviewTarget;
   before: string;
   after?: string;
@@ -231,6 +225,8 @@ export type RouteEvidence = {
   partialRoutes: boolean;
 };
 export type WorkflowReport = RouteEvidence & {
+  hasDiagram?: boolean;
+  diagramOnly?: boolean;
   signature: string;
   role: WorkflowRole | null;
   limited: boolean;
@@ -271,6 +267,7 @@ export type Assembly = {
   skipped: { name: string; reason: string }[];
 };
 export type Preview = {
+  diagram?: boolean;
   composition?: Assembly | null;
   assessment?: boolean;
   skillDraft?: boolean;
@@ -293,62 +290,16 @@ export type Placement = {
   conflict: boolean;
 };
 export type Deployment = {
-  review: string | null;
-  library: string | null;
   key: string;
   name: string;
   absolute: string;
   sha256: string;
-  repository: string | null;
-  commit: string | null;
-  change?: string;
   coverage: number;
   versions: number;
   unstable?: boolean;
   cells: Record<string, Placement>;
 };
-export type ProjectLink = {
-  key: string;
-  action: "install" | "remove" | "consolidate";
-  source: string;
-  destination: string;
-  sha256?: string;
-};
-export type SourceIdentity = {
-  label: string;
-  provider: "github" | "gitlab" | "git" | "directory";
-  via?: string | null;
-  url?: string;
-};
-export type LibrarySource = SourceIdentity & {
-  kind: "directory" | "git";
-  id: string;
-  root: string;
-  folder: string;
-  unavailable?: boolean;
-  partial?: boolean;
-  head?: string;
-  branch?: string;
-  upstream?: string;
-};
-export type Library = LibrarySource & { count: number };
-export type Update = {
-  id: string;
-  head: string;
-  target: string;
-  branch: string;
-  upstream: string;
-  ahead: number;
-  behind: number;
-  partial?: boolean;
-  token?: string;
-  reason?: string;
-  files?: { path: string; status: string }[];
-  affected?: { name: string; path: string; projects: string[] }[];
-};
 export type Matrix = {
-  libraries: Library[];
-  links: ProjectLink[];
   projects: { path: string; warnings: string[] }[];
   rows: Deployment[];
 };
@@ -364,6 +315,7 @@ export type ScanRun = {
   error: string | null;
 };
 export type ScanBatch = {
+  previous_limit: number;
   refs: string[];
   runs: ScanRun[];
   candidates: number;
@@ -380,19 +332,8 @@ export type Fix = {
   created: string;
   path: string;
   hash: string;
-  scope?: SkillScope;
-  commit?: string;
-  repository?: string;
-  branch?: string;
-  upstream?: string;
-  pushed?: boolean;
-  push_requested?: boolean;
-  remote_id?: string | null;
-  published?: boolean;
-  commit_url?: string;
   auto_resolved?: string;
   reopened?: boolean;
-  partial?: boolean;
   review?: string;
   external?: boolean;
   outcome: string;
@@ -410,7 +351,6 @@ export type Pattern = {
   reason: string;
   action: string | null;
   previous_action: string | null;
-  registration_source: string | null;
   version: string;
   id: string;
   title: string;
@@ -433,6 +373,7 @@ export type BenchmarkPreview = {
   }[];
 };
 export type BenchmarkResult = {
+  harness?: HarnessSnapshot;
   id: number;
   model: string;
   created: string;
@@ -461,7 +402,7 @@ export type BenchmarkResult = {
     split_recall: number;
     passed: string[];
   };
-  details: { category: string; title: string; cases: string[] }[][];
+  details: { category: string | null; title: string; cases: string[] }[][];
 };
 export type ProjectMetrics = {
   benchmarks: BenchmarkResult[];
@@ -517,7 +458,6 @@ export type DiscoveryAssessment = {
   new_asset: boolean;
   classification: string;
   status: string;
-  observation: string;
   recommendation: string;
   reasoning: string;
   exceptions: string;
@@ -573,6 +513,7 @@ export type Harness = ReviewFile & {
 };
 export type HarnessLibraryData = { items: Harness[]; hints: string[] };
 export type ReviewFile = {
+  hasDiagram?: boolean;
   lines?: number;
   id: string;
   name: string;
@@ -583,56 +524,11 @@ export type ReviewFile = {
   passage?: string;
   context?: string;
 };
-export type SkillScope = "project" | "shared" | "personal";
-export type SkillDestinations = {
-  recommended: SkillScope;
-  reason: string;
-  choices: {
-    scope: SkillScope;
-    library: string;
-    folder: string;
-    path: string;
-    installed: boolean;
-    tracked: boolean;
-    merge: boolean;
-    included: boolean;
-    git: boolean;
-  }[];
-};
-export type GitWorkspaceData = {
-  repositories: (LibrarySource & {
-    project?: boolean;
-    ahead?: number;
-    behind?: number;
-    changes: {
-      id: string;
-      path: string;
-      status: string;
-      commit: string | null;
-      draft?: string;
-    }[];
-  })[];
-  drafts: { id: string; title: string; name: string; fix: Fix | null }[];
-  skills: { id: string; name: string; draft: string | null }[];
-  destinations: string[];
-};
-export type SkillCommit = {
-  working?: boolean;
-  commit: string | null;
-  preferSsh?: boolean;
-  original: string | null;
-  sections: string[];
-  diff: string;
-  token: string;
-  root: string;
-  path: string;
-  branch: string;
-  url: string;
-  sshUrl: string;
-  branchToPush: string;
-};
 export type SkillInstall = { token: string; path: string };
 export type Discovery = {
+  finding: { observation: string; expected_behavior: string | null } | null;
+  assessment_limits: [number, number];
+  diagnosis_limits: [number, number];
   can_draft: boolean;
   draft: {
     skill_draft: string;
@@ -642,7 +538,7 @@ export type Discovery = {
   } | null;
   fixes: Fix[];
   installed_draft: string | null;
-  destinations: SkillDestinations | null;
+  skill_path: string | null;
   files: ReviewFile[];
   instructions: Record<
     string,
@@ -659,14 +555,10 @@ export type Discovery = {
     skills: (UsageEvent & {
       id: string;
       name: string;
-      registered: boolean;
+      managed: boolean;
       absolute?: string;
     })[];
   }[];
-};
-export type ClonePreview = SourceIdentity & {
-  token: string;
-  destination: string;
 };
 export type ScanProgress = {
   total?: number;
@@ -674,11 +566,8 @@ export type ScanProgress = {
   completed: number;
 };
 export type AgentAsset = {
+  discoveryHarness?: boolean;
   role?: WorkflowRole;
-  assessmentChoices?: Record<"classes" | "statuses", string[]>;
-  duplicate?: string;
-  consolidatable?: boolean;
-  linked?: string;
   controls?: { role: string; reason: string; line: number; end: number }[];
   id: string;
   name: string;
@@ -694,7 +583,41 @@ export type AgentAsset = {
   skill?: string;
   harness?: string;
 };
+export type HarnessNode = {
+  id: string;
+  label: string;
+  note?: string;
+  code?: string;
+  assetId?: string;
+  missingAsset?: string;
+  context?: Record<string, unknown>;
+  sampleError?: string;
+  definition?: {
+    line: number;
+    end: number;
+    calls: { name: string; line: number }[];
+    limited: boolean;
+  };
+};
+export type HarnessDiagram = {
+  title?: string;
+  nodes: HarnessNode[];
+  rows: string[][];
+  edges: [string, string][];
+  changed?: boolean;
+};
 export type ConfigurationDetail = RouteEvidence & {
+  responseFormat: {
+    title: string;
+    summary: string;
+    rows: { label: string; description: string; choices: string[] }[];
+  } | null;
+  otherDiagrams: (HarnessDiagram | { error: string })[];
+  diagram: HarnessDiagram | { error: string } | null;
+  harnessBlocks: (
+    | { kind: "text" | "heading" | "code"; text: string }
+    | { kind: "table"; header: string[]; rows: string[][] }
+  )[];
   versions: {
     observed: string;
     source: string;
@@ -702,7 +625,11 @@ export type ConfigurationDetail = RouteEvidence & {
     workflows: string[];
   }[];
   available: { name: string; reference: string }[];
-  variants: (Assembly & { rendered: string })[];
+  guidance: string | null;
+  variants: (Assembly & {
+    rendered: string;
+    guidance?: { id: string; text: string }[];
+  })[];
   sections: { id: string; text: string }[];
   source: string;
   writable: boolean;
@@ -721,7 +648,69 @@ export type SelectionResult = {
   unseen: number;
   groups: string[];
 };
+export type HarnessSettings = Record<string, number>;
+export type HarnessSnapshot = {
+  version: string;
+  settings: HarnessSettings;
+  dependencies: string;
+  prompts: Record<string, string>;
+};
+export type HarnessPreview = {
+  limitations: string[];
+  token: string;
+  adoption: string;
+  requests: number;
+  endpoint: string | null;
+  model: string | null;
+  current: HarnessSnapshot;
+  proposed: HarnessSnapshot;
+  cases: BenchmarkPreview["cases"];
+  examples: Record<string, [string[][], string | null]>;
+  question: string;
+  history: unknown[];
+  prompts: Record<string, string>;
+  setup: unknown;
+};
+export type HarnessUsage = {
+  requests: number;
+  metered: number;
+  seconds: number;
+  inputs: number;
+  outputs: number;
+};
+type ComparisonSide = HarnessSnapshot &
+  HarnessUsage & {
+    operations: Record<
+      string,
+      HarnessUsage & {
+        scores: Record<string, number | null>;
+        false_positives: number;
+        details: unknown[];
+      }
+    >;
+  };
+export type HarnessComparison = {
+  limitations: string[];
+  provider: string;
+  created: string;
+  suite: string;
+  model: string;
+  current: ComparisonSide;
+  proposed: ComparisonSide;
+  regressions: [string, string][];
+};
+export type HarnessPanel = {
+  current: HarnessSnapshot;
+  limits: Record<string, [string, number, number]>;
+  defaults: HarnessSettings;
+  versions: (HarnessSnapshot & { created: string })[];
+  history: HarnessComparison[];
+};
 type Results = {
+  discovery_harness: HarnessPanel;
+  preview_harness: HarnessPreview;
+  compare_harness: HarnessComparison;
+  adopt_harness: Info;
   selection_experiment: SelectionResult;
   agent_configuration: { items: AgentAsset[]; warnings: string[] };
   configuration_detail: ConfigurationDetail;
@@ -756,11 +745,6 @@ type Results = {
   generate_skill_draft: void;
   preview_skill_install: SkillInstall;
   install_skill_draft: void;
-  git_workspace: GitWorkspaceData;
-  preview_git_change: SkillCommit;
-  preview_skill_commit: SkillCommit;
-  revise_skill_merge: SkillCommit;
-  commit_skill_draft: string;
   attach_file: string | null;
   detach_file: void;
   harness_library: HarnessLibraryData;
@@ -778,26 +762,9 @@ type Results = {
   confirm_discovery: void;
   resolve_discovery: void;
   verify_discovery_fix: void;
-  open_fix_commit: void;
   preview_discovery: Preview;
   analyse_discovery: Diagnosis | DiscoveryAssessment | null;
   deployments: Matrix;
-  library_sources: LibrarySource[];
-  register_library: string | null;
-  open_library: void;
-  register_directories: string[] | null;
-  preview_clone: ClonePreview;
-  preview_clone_at: ClonePreview | null;
-  cancel_clone: void;
-  apply_clone: string;
-  unregister_library: void;
-  check_update: Update;
-  cancel_update: void;
-  apply_update: void;
-  library_text: string;
-  preview_link: ProjectLink & { token: string };
-  apply_link: string | null;
-  cancel_link: void;
   info: Info;
   settings: Draft;
   choose: Draft | null;
@@ -814,7 +781,6 @@ type Results = {
   catalog: Catalog;
   read_source: { text: string; sha256: string };
   assess: void;
-  register_observed: string | null;
   restore_folder: Draft;
   skill: Skill;
   preview: Preview | { saved: string };

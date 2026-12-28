@@ -57,7 +57,7 @@ def check_prompt_labels(window):
     window.run_js('document.querySelector("nav [aria-expanded]").click()')
     wait_for(window, "!!document.querySelector('.tools')", True, "more menu")
     window.run_js("""Array.from(document.querySelectorAll(".tools button")).find(
-        b => b.textContent === "Agent Configuration").click()""")
+        b => b.textContent === "Library").click()""")
     wait_for(window, "!!document.querySelector('.configuration .result')", True, "prompt list")
     window.run_js("""Array.from(document.querySelectorAll(".configuration .result")).find(
         b => b.textContent.includes("Discovery assessment")).click()""")

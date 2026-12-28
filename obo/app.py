@@ -15,28 +15,27 @@ from . import (
     automatic,
     benchmark,
     codex,
+    comparison,
     configuration,
+    contracts,
     deployments,
     discovery,
     discussion,
     drafts,
     folders,
-    git_workspace,
     guidance,
     harnesses,
     inventory,
     libraries,
-    links,
     model,
-    publish,
     review_files,
     skills,
     subscription,
-    updates,
     verification,
     workflow,
 )
-from .common import Problem, digest, require
+from . import discovery_harness as harness
+from .common import Problem, digest, directory, require
 from .history import History
 
 DB = """
@@ -66,23 +65,6 @@ def target(config):
 
 def now():
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def describe_source(entry):
-    root = Path(entry["root"])
-    result = {**entry, "label": root.name, "provider": entry["kind"]}
-    listed = result.pop("skills_sh_repo", None)
-    if entry["kind"] == "git" and not entry.get("unavailable"):
-        try:
-            result.update(updates.status(root))
-            remote = libraries.configured_remote(root, result.get("remote", "origin"))
-            if remote:
-                result.update(vars(remote))
-                if remote.provider == "github" and remote.label == listed:
-                    result["via"] = "skills.sh"
-        except folders.UNAVAILABLE:
-            result["unavailable"] = True
-    return result
 
 
 def state_directory(path):
@@ -119,20 +101,20 @@ class App:
             + verification.SCHEMA
             + automatic.SCHEMA
             + benchmark.SCHEMA
+            + comparison.SCHEMA
             + subscription.SCHEMA
             + harnesses.SCHEMA
             + configuration.SCHEMA
             + review_files.SCHEMA
             + discussion.SCHEMA
             + inventory.SCHEMA
-            + links.SCHEMA
-            + libraries.SCHEMA
         )
-        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(libraries)")}
-        if "kind" not in columns:
-            self.db.execute("ALTER TABLE libraries ADD COLUMN kind TEXT DEFAULT 'git'")
-        if "skills_sh_repo" not in columns:
-            self.db.execute("ALTER TABLE libraries ADD COLUMN skills_sh_repo TEXT")
+        with directory(self.home) as fd:
+            try:
+                os.mkdir("skills", 0o700, dir_fd=fd)
+            except FileExistsError:
+                with directory(self.home / "skills") as child:
+                    require(os.fstat(child).st_uid == os.getuid(), "Unsafe Library directory.")
         self.db.execute("PRAGMA secure_delete=ON")
         self.configuration: configuration.Configuration | None = None
         self.history = History(self.db)
@@ -140,49 +122,33 @@ class App:
         with self.db:
             self._upgrade_discoveries()
         self.profiles = self.setting("projects", {})
-        # Legacy project choices never implicitly register a writable source.
         for profile in [self.config, *self.profiles.values()]:
-            if previous := profile.pop("skills", ""):
-                profile["previous_folder"] = previous
-            for key in ("scope", "personal", "roots", "extra"):
+            if "discovery" in profile:
+                harness.validate(profile["discovery"])
+            for key in ("skills", "previous_folder", "scope", "personal", "roots", "extra"):
                 profile.pop(key, None)
         self.draft: dict[str, Any] = dict(self.config)
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
         )
-        self.publication: tuple[str, publish.Publication] | None = None
         self.install_plan: tuple[str, drafts.Install] | None = None
-        self.link_plan: tuple[str, dict[str, str]] | None = None
-        self.clone_plan: tuple[str, libraries.Clone] | None = None
         self.active_scan: tuple[str, str, int] | None = None
         self.stop_scan = threading.Event()
         self.automatic_total = 0
         self.scan_plan: discovery.Plan | None = None
+        self.harness_plan: tuple[str, str, dict[str, int], str | None] | None = None
         self.benchmark_plan: tuple[str, str] | None = None
         self.discussion_plan: discussion.Plan | None = None
-        self.discovery_plan: tuple[str, str, list[str], str, bool] | None = None
+        self.discovery_plan: (
+            tuple[str, str, list[str], str, bool, list[dict[str, object]] | None] | None
+        ) = None
         self.skill_draft_plan: tuple[str, str, list[str], str] | None = None
-        self.update_plan: tuple[str, dict[str, Any]] | None = None
         self.workflow_plan = None
         self.report = None
         self.sender = sender
         self.cancel = threading.Event()
         self.progress = {"scanned": 0}
         self.recover()
-        # A local commit may have been published while the app was closed.
-        # Recheck pending commits even when resuming outside Discoveries.
-        if (
-            self.config
-            and self.db.execute(
-                """SELECT 1 FROM discovery_fixes WHERE project=? AND source=?
-               AND json_extract(data,'$.commit') IS NOT NULL
-               AND json_extract(data,'$.auto_resolved') IS NULL
-               AND json_extract(data,'$.outcome')='untested' LIMIT 1""",
-                (self.config["project"], self.config["source"]),
-            ).fetchone()
-            and not self.missing_folders(self.config)
-        ):
-            self.discoveries()
 
     def close(self):
         self.db.close()
@@ -229,7 +195,7 @@ class App:
             "schedule": self.draft.get("schedule", automatic.DEFAULTS),
             "defaults": defaults,
             "history_hint": str(folders.codex_home() / "sessions"),
-            "repository_parent": str(folders.repository_parent()),
+            "skill_folder": str(self.home / "skills"),
             "missing": self.missing_folders(self.draft),
         }
 
@@ -318,7 +284,7 @@ class App:
         )
         cfg["schedule"] = automatic.validate(schedule, cfg["connection"])
         for worktree in cfg["worktrees"]:
-            skills.worktree(Path(cfg["project"]), Path(worktree))
+            folders.worktree(Path(cfg["project"]), Path(worktree))
         return self.activate(cfg)
 
     def switch(self, project):
@@ -337,9 +303,6 @@ class App:
                 "INSERT OR REPLACE INTO settings VALUES(?,?)",
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
-        self.link_plan = None
-        self.clone_plan = None
-        self.update_plan = None
         self.config = cfg
         self.profiles = profiles
         self.draft = dict(cfg)
@@ -354,9 +317,7 @@ class App:
                AND json_type(data,'$.dependencies') IS NULL LIMIT 1""",
             (self.config.get("project"), self.config.get("source")),
         ).fetchone():
-            discovery.upgrade_decisions(
-                self.db, self.config, discovery.registry(self.db, self.home)
-            )
+            discovery.upgrade_decisions(self.db, self.config)
         if self.config.get("project") and self.config.get("source"):
             drafts.upgrade(self.db, self.config)
 
@@ -411,6 +372,72 @@ class App:
     def selection_experiment(self, job, flag, data):
         return benchmark.selection_experiment(job, flag, data)
 
+    def discovery_harness(self):
+        require(self.config, "Choose a project first.")
+        return comparison.panel(self.db, self.config, now())
+
+    def harness_scope(self):
+        return digest([self.scan_scope(), comparison.snapshot(self.config), comparison.SUITE])
+
+    def preview_harness(self, version, settings):
+        self.discard()
+        require(
+            version == comparison.snapshot(self.config)["version"], "Refresh the active harness."
+        )
+        values = harness.validate(settings)
+        require(values != harness.effective(self.config), "Change at least one setting.")
+        candidate = {**self.config, "discovery": values}
+        preview = comparison.preview(self.config, candidate)
+        token, adoption = secrets.token_hex(24), secrets.token_hex(24)
+        self.harness_plan = (adoption, self.harness_scope(), values, token)
+        return {**preview, "token": token, "adoption": adoption}
+
+    def compare_harness(self, token):
+        plan, self.harness_plan = self.harness_plan, None
+        require(
+            plan and token and token == plan[3] and plan[1] == self.harness_scope(),
+            "Preview expired. Review the settings again.",
+        )
+        require(self.config["connection"], "Configure a model before comparing settings.")
+        assert plan is not None
+        self.stop_scan.clear()
+        completed = 0
+
+        def progress():
+            nonlocal completed
+            require(not self.stop_scan.is_set(), "Comparison stopped. No scores saved.")
+            self.active_scan = (token, "waiting", completed)
+            completed += 1
+
+        try:
+            result = comparison.run(
+                self.config, {**self.config, "discovery": plan[2]}, self._send, progress, now()
+            )
+            require(not self.stop_scan.is_set(), "Comparison stopped. No scores saved.")
+            comparison.save(self.db, self.config, result)
+            self.harness_plan = (*plan[:3], None)
+            return result
+        finally:
+            self.active_scan = None
+
+    def adopt_harness(self, token):
+        plan, self.harness_plan = self.harness_plan, None
+        require(
+            plan and token == plan[0] and plan[1] == self.harness_scope(),
+            "Preview expired. Review the settings again.",
+        )
+        assert plan is not None
+        cfg = {**self.config, "discovery": harness.validate(plan[2])}
+        if cfg["discovery"] == harness.DEFAULTS:
+            del cfg["discovery"]
+        comparison.observe(self.db, self.config, now())
+        restore_inventory = self.configuration is not None
+        info = self.activate(cfg)
+        if restore_inventory:
+            self.agent_configuration()
+        comparison.observe(self.db, self.config, now())
+        return info
+
     def preview_benchmark(self):
         self.discard()
         require(self.config.get("connection"), "Configure a model in Settings before benchmarking.")
@@ -421,9 +448,9 @@ class App:
             "endpoint": self.config["connection"]["endpoint"],
             "model": self.config["connection"]["model"],
             "cases": benchmark.reference(),
-            "requests": benchmark.REQUESTS,
+            "requests": sum(map(len, benchmark.replay_batches(self.config))),
             "prompt": discovery.SCAN_PROMPT,
-            "context": discovery.current_obo([], []),
+            "context": discovery.current_obo(),
         }
 
     def run_benchmark(self, token):
@@ -473,7 +500,6 @@ class App:
                 True,
                 "automatic",
                 self.scan_scope(),
-                discovery.registry(self.db, self.home),
                 max_parts=status["remaining"],
             )
             self.automatic_total = sum(len(part.refs) for part in plan.parts)
@@ -508,7 +534,8 @@ class App:
             "candidates": candidates,
             "runs": discovery.runs(self.db, self.config),
             "scanned": scanned,
-            "size": discovery.BATCH,
+            "size": discovery.batch_size(self.config),
+            "previous_limit": harness.effective(self.config)["previous_pattern_limit"],
             "items": [
                 {
                     "ref": row["ref"],
@@ -522,9 +549,13 @@ class App:
         }
 
     def scan_scope(self):
-        return digest([target(self.config), self.config["connection"]])
+        return digest(
+            [target(self.config), self.config["connection"], harness.effective(self.config)]
+        )
 
-    def preview_scan(self, refs, include_previous=True, all_pending=False, recheck=False):
+    def preview_scan(
+        self, refs, include_previous=True, all_pending=False, recheck=False, assets=None
+    ):
         self.discard()
         require(
             isinstance(refs, list)
@@ -550,9 +581,10 @@ class App:
             include_previous,
             secrets.token_hex(24),
             self.scan_scope(),
-            discovery.registry(self.db, self.home),
             recheck=recheck,
+            assets=configuration.discovery_assets(self, assets),
         )
+        self.scan_plan.asset_selection = assets
         if selection and set(selection["refs"]) != set(refs):
             preview["selection"] = selection
         return preview
@@ -577,9 +609,13 @@ class App:
                     break
                 self._index()
                 require(self.scan_scope() == plan.scope, "Settings changed. Preview again.")
-                sources = discovery.registry(self.db, self.home)
                 data, context, rows, matches = discovery.prepare_part(
-                    self.db, self.config, self.history, part, {**found, **plan.previous}, sources
+                    self.db,
+                    self.config,
+                    self.history,
+                    part,
+                    found | {k: v for k, v in plan.previous.items() if k not in found},
+                    configuration.discovery_assets(self, plan.asset_selection),
                 )
                 if self.stop_scan.is_set():
                     break
@@ -605,7 +641,6 @@ class App:
                         matches,
                         result,
                         now(),
-                        sources,
                         recheck=part.recheck,
                     )
                     if reason:
@@ -613,7 +648,7 @@ class App:
                             "UPDATE discovery_schedule SET paused=NULL,deferred=? WHERE project=?",
                             (None if deferred in part.refs else deferred, self.config["project"]),
                         )
-                    combined = {**labels, **found}
+                    combined = {**found, **labels}
                     discovery.update_run(
                         self.db,
                         run,
@@ -636,7 +671,7 @@ class App:
             self.active_scan = None
 
     def discoveries(self):
-        cards = discovery.cards(self.db, self.config, discovery.registry(self.db, self.home))
+        cards = discovery.cards(self.db, self.config)
         verification.reconcile(self, cards)
         return cards
 
@@ -676,11 +711,11 @@ class App:
         require(row, "Citation unavailable. Refresh Discoveries.")
         return self._exchange(row)
 
-    def discovery_bucket(self, key, version, report, sources, rows):
+    def discovery_bucket(self, key, version, report, rows):
         if discovery.feedback(self.db, self.config, key)[0]:
             return "dismissed"
         bucket, _, _ = discovery.placement(
-            discovery.decision(self.db, self.config, key), version, report, sources, rows
+            discovery.decision(self.db, self.config, key), version, report, rows
         )
         card = {
             "id": key,
@@ -704,20 +739,32 @@ class App:
         instructions = {}
         for skill_id, source in observed.items():
             try:
-                text = skills.read(source.folder, source.path)["text"]
+                text = skills.skill(source)["text"]
                 instructions[skill_id] = discovery.instruction(text, tokens)
             except inventory.ERRORS:
                 continue
         _, diagnosis = discovery.feedback(self.db, self.config, key)
-        sources = discovery.registry(self.db, self.home)
         report = discovery.assessment(self.db, self.config, key)
-        version = discovery.version(rows, sources, report)
-        bucket = self.discovery_bucket(key, version, report, sources, rows)
+        version = discovery.version(rows, report)
+        bucket = self.discovery_bucket(key, version, report, rows)
         draft = drafts.saved(self.db, self.config, key, report)
-        options = drafts.options(self.db, self.home, self.config, draft)
+        path = drafts.destination(self.home, draft["skill_draft"]) if draft else None
+        # Older assessments can be the only record of an observation.
+        legacy_observation = report.pop("observation", None) if report else None
+        observation = rows[0]["observation"]
+        if not observation and report and report["version"] == version:
+            observation = legacy_observation
         return {
             "id": key,
             "examples": examples,
+            "finding": {
+                "observation": observation,
+                "expected_behavior": rows[0]["expected_behavior"],
+            }
+            if observation
+            else None,
+            "assessment_limits": harness.limits(self.config, True),
+            "diagnosis_limits": harness.limits(self.config, False),
             "instructions": instructions,
             "files": review_files.listing(
                 self.db, self.home, self.config, key, (report or {}).get("classification"), tokens
@@ -733,12 +780,11 @@ class App:
             ),
             "confirmed": bucket == "inbox",
             "fixes": verification.history(self, key),
-            "destinations": options,
-            "installed_draft": next((c["path"] for c in options["choices"] if c["installed"]), None)
-            if options
+            "skill_path": str(path) if path else None,
+            "installed_draft": str(path)
+            if path and drafts.matches(path, draft["skill_draft"])
             else None,
             "diagnosis": diagnosis,
-            "sources": sources,
             "version": version,
         }
 
@@ -753,10 +799,10 @@ class App:
         )
         context = {"examples": examples}
         # A recommendation may summarize excluded conversations.
-        if set(report["citations"]) <= set(refs):
+        if not report.get("asset_context") and set(report["citations"]) <= set(refs):
             context["recommendation"] = report["recommendation"]
         settings = self.config["connection"]
-        data = model.request(settings, context, drafts.PROMPT)
+        data = model.request(settings, context, guidance.compose(guidance.DRAFT, context))
         return data, digest([target(self.config), settings, report, data]), detail["version"]
 
     def preview_skill_draft(self, key, refs):
@@ -795,10 +841,9 @@ class App:
                 },
             )
 
-    def preview_skill_install(self, key, version, text, scope="project", library=""):
-        self.publication = None
+    def preview_skill_install(self, key, version, text):
         self.install_plan = None
-        plan = drafts.preview(self, key, version, text, scope, library)
+        plan = drafts.preview(self, key, version, text)
         token = secrets.token_hex(24)
         self.install_plan = (token, plan)
         return {"token": token, "path": str(plan.destination)}
@@ -808,118 +853,19 @@ class App:
         if not pending or pending[0] != token:
             raise Problem("Installation preview expired. Review the draft again.")
         plan = pending[1]
-        current = drafts.preview(
+        current = drafts.preview(self, plan.key, plan.version, plan.text)
+        require(current == plan, "The destination changed. Review the draft again.")
+        drafts.create(plan)
+        verification.record(
             self,
             plan.key,
             plan.version,
+            plan.destination,
             plan.text,
-            plan.target.scope,
-            plan.target.library,
+            "Saved to Library",
+            draft=digest(plan.text.encode()),
         )
-        require(current == plan, "The destination changed. Review the draft again.")
-        drafts.create(plan)
-        verification.installed(self, plan, "Installed", plan.text)
         self.discard()
-
-    def git_workspace(self):
-        require(self.config, "Choose a project first.")
-        return git_workspace.listing(self)
-
-    def preview_git_change(self, item, library=""):
-        self.publication = None
-        return self._review_publication(git_workspace.preview(self, item, library))
-
-    def preview_skill_commit(self, key, version, text, scope, library, operation="installed"):
-        self.publication = None
-        plan = publish.preview(self, key, version, text, scope, library, operation)
-        return self._review_publication(plan)
-
-    def _review_publication(self, plan):
-        self.discard()
-        token = secrets.token_hex(24)
-        self.publication = (token, plan)
-        prefer_ssh = (plan.pending and plan.pending.prefer_ssh) or self.setting(
-            "push_ssh:" + digest(plan.url), False
-        )
-        return {
-            "token": token,
-            **plan.summary(),
-            "preferSsh": bool(prefer_ssh and publish.ssh_url(plan.url)),
-        }
-
-    def revise_skill_merge(self, token, omitted):
-        pending = self.publication
-        if not pending or pending[0] != token:
-            raise Problem("Git preview expired. Review the skill again.")
-        plan = pending[1].select_sections(omitted)
-        token = secrets.token_hex(24)
-        self.publication = (token, plan)
-        return {"token": token, **plan.summary()}
-
-    def commit_skill_draft(self, token, push, ssh=False):
-        pending, self.publication = self.publication, None
-        if not pending or pending[0] != token:
-            raise Problem("Git preview expired. Review the skill again.")
-        plan = pending[1]
-        current = (
-            git_workspace.preview(self, *plan.workspace)
-            if plan.workspace
-            else publish.preview(
-                self,
-                plan.key,
-                plan.version,
-                plan.text,
-                plan.target.scope,
-                plan.target.library,
-                "push"
-                if plan.pending
-                else "merge"
-                if plan.merge
-                else "add"
-                if plan.install
-                else "installed",
-            )
-        )
-        if plan.merge and plan.merge.omitted:
-            current = current.select_sections(plan.merge.omitted)
-        require(current == plan, "Git destination changed. Review the skill again.")
-        message, commit, pushed = publish.apply(plan, push, ssh)
-        if pushed and publish.ssh_url(plan.url):
-            with self.db:
-                self.db.execute(
-                    "INSERT OR REPLACE INTO settings VALUES(?,?)",
-                    ("push_ssh:" + digest(plan.url), json.dumps(ssh)),
-                )
-        publication = {
-            "action": "Pushed" if pushed else "Committed",
-            "pushed": pushed,
-            "push_requested": push,
-            "push_ssh": ssh,
-            "push_ref": plan.ref,
-            "upstream": plan.ref.removeprefix("refs/heads/") if pushed else None,
-            "commit_url": publish.commit_link(plan.url, commit) if pushed else "",
-            "message": message,
-        }
-        if plan.workspace:
-            git_workspace.remember(self, plan, commit, publication)
-            return message
-        if plan.pending:
-            fix = verification.history(self, plan.key)[0]
-            require(fix["id"] == plan.pending.fix_id, "Refresh Discoveries to check the push.")
-            verification.save(self, plan.key, {**fix, **publication})
-            return message
-        verification.installed(
-            self,
-            plan,
-            content=plan.result,
-            commit=commit,
-            repository=str(plan.root),
-            branch=plan.branch,
-            remote_id=digest(plan.url) if plan.url else None,
-            partial=bool(plan.merge and plan.merge.omitted),
-            **publication,
-        )
-        return message
 
     def agent_configuration(self):
         require(self.config, "Choose a project.")
@@ -928,24 +874,24 @@ class App:
 
     def configuration_detail(self, asset):
         if self.configuration is None:
-            raise Problem("Refresh Agent Configuration.")
+            raise Problem("Refresh the Library.")
         return self.configuration.detail(self, asset)
 
     def preview_configuration(self, asset, sha256, draft):
         if self.configuration is None:
-            raise Problem("Refresh Agent Configuration.")
+            raise Problem("Refresh the Library.")
         return self.configuration.preview(self, asset, sha256, draft)
 
     def save_configuration(self, token, acknowledgment=""):
         if self.configuration is None:
-            raise Problem("Refresh Agent Configuration.")
+            raise Problem("Refresh the Library.")
         self.configuration.save(self, token, acknowledgment)
         self.configuration = None
         self.discard()
 
     def attach_configuration(self, key, version, asset):
         if self.configuration is None:
-            raise Problem("Refresh Agent Configuration.")
+            raise Problem("Refresh the Library.")
         return self.configuration.attach(self, key, version, asset)
 
     def _harness_detail(self, key, version):
@@ -1035,26 +981,22 @@ class App:
             isinstance(action, str) and 0 < len(action.strip()) <= 2000,
             "Enter a next step of up to 2,000 characters.",
         )
-        self._save_decision(key, version, False, None, action.strip(), expected)
+        self._save_decision(key, version, False, action.strip(), expected)
 
     def verify_discovery_fix(self, key, fix_id, outcome, note):
         verification.verify(self, key, fix_id, outcome, note)
 
-    def resolve_discovery(self, key, version, resolved, registration=None):
+    def resolve_discovery(self, key, version, resolved):
         require(type(resolved) is bool, "Choose a resolution.")
         if resolved:
             report = discovery.assessment(self.db, self.config, key)
             rows = discovery.groups(self.db, self.config).get(key)
-            sources = discovery.registry(self.db, self.home)
             require(
-                rows and version == discovery.version(rows, sources, report),
+                rows and version == discovery.version(rows, report),
                 "Evidence changed. Refresh Discoveries.",
             )
-            require(
-                not report and registration and not verification.history(self, key),
-                "A detected fix and successful verification are required.",
-            )
-        self._save_decision(key, version, resolved, registration, None)
+            raise Problem("A detected fix and successful verification are required.")
+        self._save_decision(key, version, False, None)
         if (
             not resolved
             and (fixes := verification.history(self, key))
@@ -1064,18 +1006,15 @@ class App:
         ):
             verification.retest(self, key, fixes[0])
 
-    def _save_decision(
-        self, key, version, resolved, registration, action, expected=None, *, automatic=False
-    ):
-        sources = discovery.registry(self.db, self.home)
+    def _save_decision(self, key, version, resolved, action, expected=None):
         rows = discovery.groups(self.db, self.config).get(key)
         report = discovery.assessment(self.db, self.config, key)
         require(
-            rows and version == discovery.version(rows, sources, report),
+            rows and version == discovery.version(rows, report),
             "Evidence changed. Refresh Discoveries.",
         )
         saved = discovery.decision(self.db, self.config, key)
-        bucket, _, current = discovery.placement(saved, version, report, sources, rows)
+        bucket, _, current = discovery.placement(saved, version, report, rows)
         previous = current or (saved and (saved["action"] or saved["previous_action"]))
         if action:
             card = next(c for c in self.discoveries() if c["id"] == key)
@@ -1088,35 +1027,20 @@ class App:
                 and report["version"] == version,
                 "Evidence changed. Refresh Discoveries.",
             )
-            # Keep the live resolution check even after the user edits its wording.
-            registration = (
-                saved["registration"]
-                if editing and saved
-                else discovery.registration_target(report, sources)
-            )
             previous = None
-        elif registration is not None:
-            require(
-                resolved
-                and isinstance(registration, str)
-                and discovery.registered(sources, registration),
-                "Choose one available registered source.",
-            )
-        basis = discovery.basis(rows[0]["title"], report, sources)
-        if not automatic:
-            self.discard()
+        basis = discovery.basis(rows[0]["title"], report)
+        self.discard()
         with self.db:
             self.db.execute(
                 """INSERT OR REPLACE INTO discovery_decisions
-                   (project,source,pattern,version,resolved,registration,action,basis,decided,previous_action)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                   (project,source,pattern,version,resolved,action,basis,decided,previous_action)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
                 (
                     self.config["project"],
                     self.config["source"],
                     key,
                     version,
                     resolved,
-                    registration,
                     action,
                     basis,
                     datetime.now(UTC).isoformat(),
@@ -1131,21 +1055,21 @@ class App:
             "The next step changed. Reopen the discovery before sharing it.",
         )
 
-    def discussion(self, key, refs, step=None):
+    def discussion(self, key, refs, step=None, assets=None):
         self.discard()
         require(isinstance(refs, list) and 0 < len(refs) <= 8, "Choose one to eight examples.")
         detail = self.discovery(key)
-        context = discussion.evidence(detail, refs)
+        context = discussion.evidence(detail, refs, configuration.discovery_assets(self, assets))
         if step is not None:
             self._check_shared_step(key, step)
-            context["inbox_step"] = step
-        return self.prepare_discussion(key, refs, context, detail["sources"])
+            context[guidance.STEP_FIELD] = step
+        return self.prepare_discussion(key, refs, context, assets)
 
-    def prepare_discussion(self, key, refs, context, sources):
-        state, signature, _ = discussion.prepare(self.db, self.config, key, context, sources)
+    def prepare_discussion(self, key, refs, context, assets):
+        state, signature, _ = discussion.prepare(self.db, self.config, key, context)
         token = secrets.token_hex(24)
         self.discussion_plan = discussion.Plan(
-            token, key, list(refs), signature, state["context"], sources
+            token, key, list(refs), signature, state["context"], assets
         )
         return {**state, "token": token}
 
@@ -1154,7 +1078,7 @@ class App:
         if plan is None or plan.token != token:
             raise Problem("Discussion expired. Reopen it to review the context.")
         require(isinstance(question, str) and len(question) <= 8000, "Invalid message.")
-        return discussion.payload(plan.context, plan.sources, question.strip())
+        return discussion.payload(plan.context, question.strip())
 
     def send_discussion(self, token, question):
         plan, self.discussion_plan = self.discussion_plan, None
@@ -1167,23 +1091,22 @@ class App:
         )
         self.refresh()
         detail = self.discovery(key)
-        sources = detail["sources"]
-        context = discussion.evidence(detail, refs)
-        if "inbox_step" in plan.context:
-            self._check_shared_step(key, plan.context["inbox_step"])
-            context["inbox_step"] = plan.context["inbox_step"]
-        state, current, fingerprint = discussion.prepare(
-            self.db, self.config, key, context, sources
+        context = discussion.evidence(
+            detail, refs, configuration.discovery_assets(self, plan.asset_selection)
         )
+        if guidance.STEP_FIELD in plan.context:
+            self._check_shared_step(key, plan.context[guidance.STEP_FIELD])
+            context[guidance.STEP_FIELD] = plan.context[guidance.STEP_FIELD]
+        state, current, fingerprint = discussion.prepare(self.db, self.config, key, context)
         require(current == signature, "Discussion context changed. Review it before sending.")
         settings = self.config["connection"]
         question = question.strip()
         data = model.request(
-            settings, discussion.payload(state["context"], sources, question), discussion.PROMPT
+            settings, discussion.payload(state["context"], question), state["prompt"]
         )
         result = self._send(settings, data)
         discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
-        return self.prepare_discussion(key, refs, context, sources)
+        return self.prepare_discussion(key, refs, context, plan.asset_selection)
 
     def clear_discussion(self, token):
         plan = self.discussion_plan
@@ -1195,32 +1118,36 @@ class App:
                 "DELETE FROM discussions WHERE project=? AND source=? AND pattern=?",
                 (self.config["project"], self.config["source"], key),
             )
-        return self.discussion(key, refs, plan.context.get("inbox_step"))
+        return self.discussion(
+            key, refs, plan.context.get(guidance.STEP_FIELD), plan.asset_selection
+        )
 
-    def discovery_request(self, key, refs, assess):
+    def discovery_request(self, key, refs, assess, assets=None):
         self.refresh()
         detail = self.discovery(key)
         settings = self.config["connection"]
-        prompt = discovery.ASSESS_PROMPT if assess else discovery.PROMPT
-        context = discovery.context(detail, refs)
+        context = discovery.context(detail, refs, configuration.discovery_assets(self, assets))
+        prompt = guidance.compose(harness.PROMPTS["assessment" if assess else "diagnosis"], context)
         data = model.request(settings, context, prompt)
         return (
             data,
             detail,
-            digest([target(self.config), settings, detail["version"], detail["sources"], data]),
-            context["examples"],
+            digest([target(self.config), settings, detail["version"], data]),
+            context,
         )
 
-    def preview_discovery(self, key, refs, assess=False):
+    def preview_discovery(self, key, refs, assess=False, assets=None):
         self.discard()
-        require(isinstance(refs, list) and 0 < len(refs) <= 8, "Select up to eight examples.")
+        low, high = harness.limits(self.config, assess)
         require(
-            type(assess) is bool and (not assess or len(refs) >= 2),
-            "Choose at least two examples for an assessment.",
+            isinstance(refs, list) and type(assess) is bool and low <= len(refs) <= high,
+            "Choose at least two examples for an assessment."
+            if assess and low == 2 and isinstance(refs, list) and len(refs) < 2
+            else f"Select {low} to {high} examples.",
         )
-        data, _, signature, _ = self.discovery_request(key, refs, assess)
+        data, _, signature, _ = self.discovery_request(key, refs, assess, assets)
         token = secrets.token_hex(24)
-        self.discovery_plan = (token, key, list(refs), signature, assess)
+        self.discovery_plan = (token, key, list(refs), signature, assess, assets)
         return {
             "token": token,
             "assessment": assess,
@@ -1233,8 +1160,8 @@ class App:
         plan, self.discovery_plan = self.discovery_plan, None
         if plan is None or plan[0] != token:
             raise Problem("Preview expired. Review the request again.")
-        _, key, refs, signature, assess = plan
-        data, detail, current, examples = self.discovery_request(key, refs, assess)
+        _, key, refs, signature, assess, assets = plan
+        data, detail, current, context = self.discovery_request(key, refs, assess, assets)
         require(current == signature, "Evidence changed. Review the request again.")
         settings = self.config["connection"]
         response = self._send(settings, data)
@@ -1262,9 +1189,9 @@ class App:
                     report,
                     refs,
                     discovery.groups(self.db, self.config, proposals)[key],
-                    detail["sources"],
                     now(),
-                    examples,
+                    context["examples"],
+                    assets=context.get("current_assets"),
                 )
         result = discovery.validate(response, refs)
         if result is None:
@@ -1279,6 +1206,8 @@ class App:
             "created": now(),
             "version": detail["version"],
         }
+        if context.get("current_assets"):
+            diagnosis["asset_context"] = digest(context["current_assets"])
         with self.db:
             self.db.execute(
                 """INSERT INTO discovery_feedback(project,source,pattern,diagnosis) VALUES(?,?,?,?)
@@ -1317,148 +1246,8 @@ class App:
         )
         return inventory.catalog(self.db, self.config, selected, turn, self.home, external=external)
 
-    def library_folders(self):
-        return [row[0] for row in self.db.execute("SELECT folder FROM libraries ORDER BY folder")]
-
-    def library_sources(self):
-        return [describe_source(info) for info, _ in libraries.listing(self.db, self.home)]
-
-    def library_uri(self, key, location):
-        record = self.db.execute("SELECT * FROM libraries WHERE id=?", (key,)).fetchone()
-        require(record, "Unknown library.")
-        _, folder = libraries.validate(record, self.home)
-        if location == "folder":
-            return folder.as_uri()
-        source = describe_source(dict(record))
-        require(
-            location == "repository" and source["provider"] in ("github", "gitlab"),
-            "No supported repository page for this source.",
-        )
-        return f"https://{source['provider']}.com/{source['label']}"
-
-    def preview_clone(self, url, pick=None):
-        repository = libraries.repository_input(url)
-        folder = pick() if pick else folders.repository_parent()
-        if not folder:
-            return None
-        self.clone_plan = None
-        plan = libraries.plan_clone(repository, Path(folder), self.home, create_parent=pick is None)
-        token = secrets.token_hex(24)
-        self.clone_plan = (token, plan)
-        return {"token": token, "destination": str(plan.destination), **vars(repository)}
-
-    def cancel_clone(self):
-        self.clone_plan = None
-
-    def apply_clone(self, token):
-        pending, self.clone_plan = self.clone_plan, None
-        if pending is None or pending[0] != token:
-            raise Problem("Repository preview expired. Choose a destination again.")
-        plan = pending[1]
-        libraries.clone(plan)
-        try:
-            listed = plan.repository.label if plan.repository.via is not None else None
-            return self.register_library(plan.destination, listed)
-        except Problem as exc:
-            raise Problem(f"Cloned to {plan.destination}. Registration failed. {exc}") from exc
-
-    def register_library(self, path, skills_sh_repo=None):
-        key = libraries.register(self.db, self.home, path, skills_sh_repo)
-        self.cancel_link()
-        self.cancel_update()
-        return key
-
-    def register_directories(self, paths):
-        keys = libraries.register_directories(self.db, self.home, paths)
-        self.cancel_link()
-        self.cancel_update()
-        return keys
-
-    def register_observed(self, key, focus, external, pick):
-        item = self.source_item(key, focus, external)
-        require(item["kind"] == "Skill" and not item["registered"], "Choose an unregistered skill.")
-        selected = pick()
-        if not selected:
-            return None
-        skill = libraries.register_observed(self.db, self.home, Path(selected), item["absolute"])
-        self.cancel_link()
-        self.cancel_update()
-        return skill
-
-    def unregister_library(self, key):
-        libraries.unregister(self.db, key)
-        self.discard()
-        self.cancel_link()
-        self.cancel_update()
-
-    def library_text(self, key, sha256):
-        _, registered = libraries.index(self.db, self.home)
-        path = next((p for p in registered if digest(p) == key), None)
-        if path is None:
-            raise Problem("This skill is no longer in a registered library.")
-        text = inventory.read_text(Path(path))
-        require(digest(text.encode()) == sha256, "The skill changed. Refresh deployments.")
-        return text
-
-    def check_update(self, key):
-        self.cancel_update()
-        plan = updates.preview(self.db, self.home, self.profiles, key, refresh=True)
-        if "reason" in plan:
-            return plan
-        token = secrets.token_hex(24)
-        self.update_plan = (token, plan)
-        return {**plan, "token": token}
-
-    def cancel_update(self):
-        self.update_plan = None
-
-    def apply_update(self, token):
-        pending, self.update_plan = self.update_plan, None
-        if pending is None or pending[0] != token:
-            raise Problem("Update preview expired. Check again.")
-        self.cancel_link()
-        self.discard()
-        updates.apply(self.db, self.home, self.profiles, pending[1])
-
     def deployments(self):
-        require(self.config, "Choose a project first.")
-        result = deployments.matrix(self.db, self.profiles, self.home)
-        result["links"] = links.options(self.db, self.config, result["rows"])
-        result["libraries"] = [describe_source(item) for item in result["libraries"]]
-        return result
-
-    def _link_action(self, key, action, sha256):
-        if action == "consolidate":
-            return links.consolidation(self.db, self.config, self.home, key, sha256)
-        result = deployments.matrix(self.db, {self.config["project"]: self.config}, self.home)
-        choices = links.options(self.db, self.config, result["rows"])
-        return links.prepare(self.config, self.home, choices, key, action, sha256)
-
-    def preview_link(self, key, action, sha256):
-        self.link_plan = None
-        choice = self._link_action(key, action, sha256)
-        token = secrets.token_hex(24)
-        self.link_plan = (token, choice)
-        return {**choice, "token": token}
-
-    def cancel_link(self):
-        self.link_plan = None
-
-    def apply_link(self, token):
-        pending, self.link_plan = self.link_plan, None
-        if pending is None or token != pending[0]:
-            raise Problem("Link preview expired. Check deployments again.")
-        plan = pending[1]
-        current = self._link_action(plan["key"], plan["action"], plan.get("sha256"))
-        require(current == plan, "The link changed after preview. Refresh deployments.")
-        backup = None
-        if current["action"] == "consolidate":
-            backup = links.consolidate(self.db, self.config, self.home, current)
-            self.configuration = None
-        else:
-            links.apply(self.db, self.config, current)
-        self.discard()
-        return backup
+        return deployments.matrix(self.db, self.profiles, self.home)
 
     def source_item(self, key, focus, external=False):
         catalog = self.catalog([], focus, external)
@@ -1483,7 +1272,7 @@ class App:
             )
 
     def skill(self, key, refs=None):
-        source = libraries.resolve(self.db, self.home, key)
+        source = libraries.resolve(self.home, key)
         skill = skills.skill(source)
         skill["target"] = {
             **target(self.config),
@@ -1520,20 +1309,9 @@ class App:
         else:
             current = self.skill(review["skill"])
         original = review["target"]
-        # Old decisions predate registration. Only allow recovery of a completed
-        # project edit after the same tracked Git source was explicitly registered.
-        if (
-            "library" not in original
-            and original["scope"] == "project"
-            and review["status"] in ("applied", "undoing")
-            and current["target"]["scope"] == "git"
-            and current["target"]["skills"] == original["skills"]
-            and target(original) == target(self.config)
-        ):
-            return current
         require(
             current["target"] == original,
-            "Project or registered source changed. Start a new review.",
+            "Project or local file changed. Start a new review.",
         )
         return current
 
@@ -1598,7 +1376,7 @@ class App:
                 errors.append(
                     "The selected file is unavailable or changed. Check its attachment in Discoveries."
                     if r["target"]["scope"] == "file"
-                    else "The original registered source is unavailable or changed. Check registration and start a new review."
+                    else "The original file is unavailable or changed. Start a new review."
                 )
         if r["status"] in ("applied", "conflict"):
             r["reverse"] = skills.diff(r["after"], r["before"], r["path"])
@@ -1638,12 +1416,12 @@ class App:
         require(check.report["signature"] == signature, "Draft changed. Review the new diff.")
         return check
 
-    def preview_workflow(self, kind, key, signature, include=False, goal=""):
+    def preview_workflow(self, kind, key, signature, include=False, goal="", diagram=False):
         self.workflow_plan = None
         draft = (kind, key, signature)
         check = self.draft_check(*draft)
         settings = self.config["connection"]
-        data = check.request(settings, include, goal)
+        data = check.request(settings, include, goal, diagram)
         token = secrets.token_hex(24)
         self.workflow_plan = token, draft, dict(settings), data
         return {"token": token, "endpoint": settings["endpoint"], "data": data, "allowed": False}
@@ -1680,7 +1458,6 @@ class App:
                 rows
                 and discovery.version(
                     rows,
-                    discovery.registry(self.db, self.home),
                     report,
                 )
                 == origin.get("version"),
@@ -1734,8 +1511,8 @@ class App:
             "classification": category,
             "scope": "One user-selected file."
             if is_file
-            else "Registered skill. Changes affect every project linked to this file.",
-            "edits_allowed": allowed,
+            else "Local Library skill. Project copies stay unchanged.",
+            contracts.EDITS: allowed,
             ("file" if is_file else "skill"): selected["text"],
             "evidence": [
                 {
@@ -1750,32 +1527,52 @@ class App:
         }
         if origin and origin.get("inbox_step") is not None:
             self._check_shared_step(pattern, origin["inbox_step"])
-            context["inbox_step"] = origin["inbox_step"]
+            context[guidance.STEP_FIELD] = origin["inbox_step"]
+        start, end = 0, len(selected["text"])
         if is_file and origin is not None and origin.get("lines") is not None:
             r["lines"] = origin["lines"]
-            context["file"] = review_files.selection(selected["text"], r["lines"])
-            context["selected_lines"] = r["lines"]
+            start, end = review_files.selection_span(selected["text"], r["lines"])
+            context["file"] = selected["text"][start:end]
+            context[contracts.LINES] = r["lines"]
+        if category == "Harness improvement" and origin is not None:
+            include = origin.get("diagram", False)
+            require(type(include) is bool, "Choose whether to include the diagram.")
+            parts = review_files.review_parts(selected["text"], start, end)
+            if len(parts) > 1:
+                r["diagram"] = include
+                if not include:
+                    require(
+                        any(part.strip() for part in parts[::2]),
+                        "The selection contains only a diagram. Include it or change the range.",
+                    )
+                    context["file"] = review_files.without_diagrams(parts)
         if is_file and allowed:
             path = Path(selected["target"]["folder"]) / selected["path"]
             if scope := workflow.role(workflow.document(self.config, path)):
-                context["workflow_scope"] = scope
+                context[contracts.SCOPE] = scope
             view = configuration.route_view(self, path, category, r.get("lines"))
             if view and view.paths:
-                context["possible_routes"] = view.context()
+                context[guidance.ROUTES_FIELD] = view.context()
                 r["route_evidence"] = digest([view.context(), view.evidence])
         settings = self.config["connection"]
         prompt = guidance.compose(guidance.FILE if is_file else guidance.SKILL, context)
         data = model.request(settings, context, prompt)
         token = secrets.token_hex(24)
         self.previewed = (token, r, settings, data, allowed)
-        return {"token": token, "endpoint": settings["endpoint"], "data": data, "allowed": allowed}
+        return {
+            "token": token,
+            "endpoint": settings["endpoint"],
+            "data": data,
+            "allowed": allowed,
+            **({"diagram": r["diagram"]} if "diagram" in r else {}),
+        }
 
     def discard(self):
         self.workflow_plan = None
-        self.publication = None
         self.install_plan = None
         self.previewed = None
         self.benchmark_plan = None
+        self.harness_plan = None
         self.scan_plan = None
         self.discussion_plan = None
         self.discovery_plan = None
@@ -1843,6 +1640,12 @@ class App:
         r["after"] = skills.substitute(
             r["before"], p["old"], replacement, skill=r["target"]["scope"] != "file"
         )
+        if r.get("diagram") is False:
+            require(
+                review_files.review_parts(r["before"])[1::2]
+                == review_files.review_parts(r["after"])[1::2],
+                "The proposed edit changes an excluded diagram. Review the file again.",
+            )
         r["diff"] = skills.diff(r["before"], r["after"], r["path"])
         r.update(status="proposed", acceptance=None)
         p["replacement"] = replacement
@@ -1914,10 +1717,10 @@ class App:
                     self.db, self.home, self.config, r["skill"], r["pattern"], r["classification"]
                 )
             else:
-                source = libraries.resolve(self.db, self.home, r["skill"])
+                source = libraries.resolve(self.home, r["skill"])
             require(
                 source.identity == current["target"]["identity"] and source.path == r["path"],
-                "Registered source changed.",
+                "Local file changed.",
             )
             skills.write(source, original, desired, r["mode"])
         finally:
@@ -1993,6 +1796,9 @@ class App:
                 "DELETE FROM configuration_versions WHERE project=?", (self.config["project"],)
             )
             self.db.execute(
+                "DELETE FROM diagram_baselines WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
                 "DELETE FROM configuration_edits WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM review_files WHERE project=?", (self.config["project"],))
@@ -2017,6 +1823,12 @@ class App:
             )
             self.db.execute("DELETE FROM discussions WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM discovery_runs WHERE project=?", (self.config["project"],))
+            self.db.execute(
+                "DELETE FROM harness_versions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM harness_comparisons WHERE project=?", (self.config["project"],)
+            )
             self.db.execute("DELETE FROM benchmarks WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM codex_usage WHERE project=?", (self.config["project"],))
             self.db.execute(

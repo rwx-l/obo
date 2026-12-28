@@ -66,7 +66,8 @@
   overflow-wrap: anywhere;
 }
 .configBody {
-  padding: 21px 26px;
+  --body-padding: 21px;
+  padding: var(--body-padding) 26px;
   overflow-wrap: anywhere;
 }
 .configBody h2 {
@@ -290,7 +291,7 @@
 .guidanceSource .jsonValue {
   color: #12644f;
 }
-.assessmentFormat table {
+:is(.responseFormat, .harnessText) table {
   width: 100%;
   table-layout: fixed;
   margin: 18px 0;
@@ -298,31 +299,52 @@
   text-align: left;
   line-height: var(--reading-line-height);
 }
-.assessmentFormat caption {
+.responseFormat caption {
   text-align: left;
 }
-.assessmentFormat caption p {
+.responseFormat caption p {
   margin: 3px 0 9px;
 }
-.assessmentFormat :is(th, td) {
+:is(.responseFormat, .harnessText) :is(th, td) {
   text-align: left;
   vertical-align: top;
   padding: 7px 10px;
   border-bottom: 1px solid var(--line);
 }
-.assessmentFormat :is(th, strong) {
+:is(.responseFormat, .harnessText) :is(th, strong) {
   font-weight: 600;
 }
-.assessmentFormat thead {
+:is(.responseFormat, .harnessText) thead {
   background: var(--soft);
 }
-.assessmentFormat th:first-child {
+.harnessText th {
+  position: sticky;
+  top: calc(-1 * var(--body-padding));
+  background: var(--soft);
+}
+@media (max-width: 900px) {
+  .harnessText table :is(th, td) {
+    padding-inline: 5px;
+  }
+}
+.harnessText tbody tr:nth-child(even) {
+  background: #f8fafd;
+}
+.harnessText tbody tr:hover {
+  background: #edf3ff;
+}
+.harnessText span[title] {
+  text-decoration: underline dotted var(--dim);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.responseFormat th:first-child {
   width: 12em;
 }
-.assessmentFormat tbody th {
+.responseFormat tbody th {
   color: #244db4;
 }
-.assessmentFormat td ul {
+.responseFormat td ul {
   margin: 4px 0 0;
   padding-left: 1.3em;
   color: #12644f;

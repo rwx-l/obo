@@ -182,36 +182,6 @@ def test_chat_caps_followup_context_and_remains_readable_when_offline(local):
     assert f.app.db.execute("SELECT count(*) FROM discussions").fetchone()[0] == 0
 
 
-def test_registry_check_handles_a_source_first_named_in_chat(local, tmp_path):
-    f = local
-    old = f.app.discussion(f.pattern, f.examples)
-    f.app.send_discussion(old["token"], "Is there a fix?")
-    kit = tmp_path / "agent-kit"
-    kit.mkdir()
-    (kit / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([kit])
-    chat = f.app.discussion(f.pattern, f.examples)
-    assert len(chat["messages"]) == 1
-    assert not chat["context"]["previous"] and "assessment" not in chat["context"]
-    assert "agent-kit" not in json.dumps(chat["context"])
-    question = "Do I need to install agent-kit in Obo?"
-    preview = f.app.preview_discussion(chat["token"], question)
-    assert preview["question_registered_sources"] == [{"name": "agent-kit", "available": True}]
-    assert str(tmp_path) not in json.dumps(preview)
-    assert not f.app.preview_discussion(chat["token"], "agent-kit-other?").get(
-        "question_registered_sources"
-    )
-    assert len(f.calls) == 1
-    chat = f.app.send_discussion(chat["token"], question)
-    assert json.loads(f.calls[-1]["messages"][1]["content"]) == preview
-    follow = f.app.preview_discussion(chat["token"], "So it is already registered?")
-    assert follow["question_registered_sources"] == preview["question_registered_sources"]
-    kit.rename(tmp_path / "moved")
-    with pytest.raises(Problem, match="context changed"):
-        f.app.send_discussion(chat["token"], "So it is already registered?")
-    assert len(f.calls) == 2
-
-
 def test_inbox_step_is_opt_in_and_prior_messages_stay_with_their_context(local):
     f = local
     key = f.pattern

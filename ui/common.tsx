@@ -1,29 +1,14 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  ArrowUpRight,
-  ChevronRight,
-  FolderOpen,
-  GitBranchPlus,
-  X,
-} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, FolderOpen, X } from "lucide-react";
 import {
   call,
   type Turn,
-  type ClonePreview,
   type Config,
   type Draft,
   type CodexStatus,
   type Info,
-  type LibrarySource,
 } from "./api";
 import { ScheduleSettings } from "./automatic";
-import { SourceDetails, SourceName } from "./source";
 
 export function Dialog({
   title,
@@ -101,130 +86,11 @@ export function Citation({
         <Speaker turn={turn} />
         <button className="link" onClick={() => open(turn.ref)}>
           Line {turn.line}
-          <ArrowUpRight />
         </button>
       </div>
       <p className="plain">{turn.text}</p>
       {children}
     </article>
-  );
-}
-
-export function AddRepository({
-  parent,
-  close,
-  registered,
-}: {
-  parent: string;
-  close: () => void;
-  registered: () => Promise<void>;
-}) {
-  const [url, setUrl] = useState("");
-  const [plan, preview] = useState<ClonePreview | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, warn] = useState("");
-  async function cancel() {
-    if (plan) await call("cancel_clone");
-    close();
-  }
-  async function next(changeLocation = false) {
-    setBusy(true);
-    warn("");
-    try {
-      if (!plan || changeLocation) {
-        const result = await call(
-          changeLocation ? "preview_clone_at" : "preview_clone",
-          url.trim(),
-        );
-        if (result) preview(result);
-        return;
-      }
-      await call("apply_clone", plan.token);
-      await registered();
-      close();
-    } catch (e) {
-      preview(null);
-      warn(e instanceof Error ? e.message : "Could not add the repository.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Dialog title="Add skill repository" close={busy ? undefined : cancel}>
-      <div className="scroll pad">
-        <label className="field">
-          Repository URL
-          <input
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://github.com/team/skills.git"
-            value={url}
-            readOnly={busy || !!plan}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              warn("");
-            }}
-          />
-        </label>
-        {plan && (
-          <>
-            <SourceName source={plan} />
-            <code>{plan.url}</code>
-          </>
-        )}
-        <div className="row">
-          <b>{plan ? "New checkout" : "Default parent folder"}</b>
-          <button
-            className="link"
-            disabled={busy || !url.trim()}
-            onClick={() => next(true)}
-          >
-            <FolderOpen /> Change location
-          </button>
-        </div>
-        <code>{plan?.destination ?? parent}</code>
-        <p>
-          {plan
-            ? "Obo will clone the full repository and register its tracked skills for all projects. Choose individual skills to link in Deployments."
-            : "Paste a GitHub, GitLab, skills.sh or other HTTPS or SSH Git URL without credentials. Preview the repository and location before cloning."}
-        </p>
-        {error && (
-          <p className="notice" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-      <footer>
-        <button disabled={busy} onClick={cancel}>
-          Cancel
-        </button>
-        <div className="actions">
-          {plan && (
-            <button
-              disabled={busy}
-              onClick={async () => {
-                await call("cancel_clone");
-                preview(null);
-              }}
-            >
-              Back
-            </button>
-          )}
-          <button
-            className="primary"
-            disabled={busy || !url.trim()}
-            onClick={() => next()}
-          >
-            {plan
-              ? busy
-                ? "Cloning…"
-                : "Clone and register"
-              : "Preview checkout"}
-          </button>
-        </div>
-      </footer>
-    </Dialog>
   );
 }
 
@@ -242,16 +108,12 @@ export function Settings({
   close,
   activate,
   deleted,
-  libraryAdded,
-  registrationSource,
 }: {
-  registrationSource?: string;
   info: Info;
   draft: Draft;
   close: () => void;
   activate: (i: Info) => void;
   deleted: () => void;
-  libraryAdded: () => void;
 }) {
   const [cfg, set] = useState(draft);
   const [schedule, scheduleDiscovery] = useState(draft.schedule);
@@ -279,35 +141,6 @@ export function Settings({
     };
   }, [mode, attempt]);
   const [erase, confirm] = useState("");
-  const [libraries, setLibraries] = useState<LibrarySource[]>([]);
-  const matches = libraries.filter((s) => s.label === registrationSource);
-  const registeredTarget = matches.length === 1 && !matches[0].unavailable;
-  const [registering, setRegistering] = useState(false);
-  const [panel, setPanel] = useState<"settings" | "clone" | "libraries">(
-    registrationSource !== undefined ? "libraries" : "settings",
-  );
-  const [added, setAdded] = useState<string>();
-  const addedRow = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    call("library_sources").then(setLibraries);
-  }, []);
-  useLayoutEffect(() => {
-    addedRow.current?.scrollIntoView({ block: "nearest" });
-  }, [added, panel]);
-  async function registered() {
-    const sources = await call("library_sources");
-    setAdded(sources.find((s) => !libraries.some((l) => l.id === s.id))?.id);
-    setLibraries(sources);
-    libraryAdded();
-  }
-  async function register() {
-    setRegistering(true);
-    try {
-      if (await call("register_directories")) await registered();
-    } finally {
-      setRegistering(false);
-    }
-  }
   const first = !info.config.project;
   async function pick(k: string) {
     const next = await call("choose", k);
@@ -324,15 +157,6 @@ export function Settings({
     resetConsent();
   }
   const blocked = cfg.missing.some((k) => ["project", "source"].includes(k));
-  if (panel === "clone") {
-    return (
-      <AddRepository
-        parent={cfg.repository_parent}
-        registered={registered}
-        close={() => setPanel("libraries")}
-      />
-    );
-  }
   return (
     <Dialog
       title={first ? "Set up Obo" : "Project settings"}
@@ -421,63 +245,11 @@ export function Settings({
             </div>
           );
         })}
-        <h3>Registered skill sources</h3>
-        {registrationSource &&
-          (registeredTarget ? (
-            <p role="status">
-              <strong>{registrationSource}</strong> is registered.
-            </p>
-          ) : (
-            <p>
-              Add the repository or folder for{" "}
-              <strong>{registrationSource}</strong>.
-            </p>
-          ))}
-        <section className="skillDirectories">
-          <div className="row">
-            <div>
-              <b>All projects</b>
-              <small>
-                Add a repository URL or select local folders. Obo detects Git
-                checkouts automatically. Applied edits reach every project
-                linked to that skill.
-              </small>
-              <small>Choose which skills to link in Deployments.</small>
-            </div>
-            <div className="repositoryActions">
-              <button
-                autoFocus={panel === "libraries"}
-                disabled={registering}
-                onClick={() => {
-                  setAdded(undefined);
-                  setPanel("clone");
-                }}
-              >
-                <GitBranchPlus />
-                Add repository
-              </button>
-              <button disabled={registering} onClick={register}>
-                <FolderOpen /> Add local folder
-              </button>
-            </div>
-          </div>
-          {cfg.previous_folder &&
-            !libraries.some((s) => s.folder === cfg.previous_folder) && (
-              <div className="notice">
-                To continue reviewing skills from your previous folder, register
-                its checkout.
-                <code>{cfg.previous_folder}</code>
-              </div>
-            )}
-          {libraries.map((source) => (
-            <div
-              key={source.id}
-              ref={added === source.id ? addedRow : undefined}
-            >
-              <SourceDetails source={source} />
-            </div>
-          ))}
-        </section>
+        <h3>Local Library</h3>
+        <p>
+          Obo keeps skills here across projects. Project copies are separate.
+        </p>
+        <code>{cfg.skill_folder}</code>
         <div className="row">
           <label htmlFor="connection">Model connection</label>
           <select

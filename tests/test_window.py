@@ -13,16 +13,13 @@ from .support import (
     NEW,
     OLD,
     PACKAGE_ASSESSMENT,
+    PACKAGE_OBSERVATION,
     SKILL_ASSESSMENT,
     Fixture,
-    LibraryFixture,
     conversation,
     diagnosis,
-    git,
-    local_ssh,
     package_pattern,
     project,
-    upstream_change,
 )
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -65,16 +62,10 @@ def test_window(tmp_path, monkeypatch):
         ),
     )
     fixture.file.write_text("\n".join(lines) + "\n")
-    choices = iter([alternate, worktree, fixture.skills, external.parent])
-    extras = [tmp_path / "team", tmp_path / "tools"]
-    for folder in extras:
-        folder.mkdir()
-        (folder / "SKILL.md").write_bytes(fixture.path.read_bytes())
+    choices = iter([alternate, worktree])
 
-    batches = iter([[fixture.project], extras])
-
-    def pick(*, multiple=False):
-        return list(map(str, next(batches))) if multiple else str(next(choices))
+    def pick():
+        return str(next(choices))
 
     bridge = Bridge(fixture.app, pick)
     errors = []
@@ -83,7 +74,7 @@ def test_window(tmp_path, monkeypatch):
         # Keep the inventory deterministic even if the test host has custom skills.
         monkeypatch.setenv("HOME", str(tmp_path / "account"))
         monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-        monkeypatch.chdir(fixture.path.parent)
+        monkeypatch.chdir(fixture.project)
         page = browser.new_page(viewport={"width": 1240, "height": 800})
         page.set_default_timeout(4000)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -114,11 +105,9 @@ def test_window(tmp_path, monkeypatch):
             page.get_by_text(str(alternate), exact=True).wait_for()
             page.locator(".path").nth(1).get_by_text("Use default").click()
             page.get_by_text(str(fixture.source), exact=True).wait_for()
-            click("Add local folder")
-            page.locator(".skillDirectories summary").filter(has_text="project").click()
+            page.get_by_role("heading", name="Local Library").wait_for()
             page.get_by_text(str(fixture.skills), exact=True).wait_for()
-            page.get_by_role("heading", name="Registered skill sources").wait_for()
-            page.get_by_role("button", name="Add repository", exact=True).wait_for()
+            assert not page.get_by_role("button", name="Add repository").count()
             assert not page.get_by_text("Read-only discovery").count()
             assert not page.locator('[data-picker="extra"]').count()
             worktrees = (
@@ -184,7 +173,7 @@ def test_window(tmp_path, monkeypatch):
             page.locator("aside .result").filter(has_text="release/SKILL.md").click()
             page.get_by_text("Source and version").click()
             page.get_by_text("Linked from", exact=False).first.wait_for()
-            page.get_by_text("Standing rule for all linked projects").click()
+            page.get_by_text("Review a standing rule in the Library", exact=False).click()
             screenshot("skill")
             click("Preview request")
             click("Back")
@@ -212,30 +201,8 @@ def test_window(tmp_path, monkeypatch):
             click("Skill context")
             click("external · File read")
             page.get_by_text("Transcript paths are never opened directly.", exact=False).wait_for()
-            click("Register with Obo")
-            page.get_by_role("dialog").get_by_text(str(external), exact=True).wait_for()
-            screenshot("register-observed")
-            click("Choose folder and register")
-            page.get_by_role("alert").filter(has_text="does not contain").wait_for()
-            click("Choose folder and register")
-            page.get_by_text("Review available", exact=True).wait_for()
-            assert str(external.parent) in fixture.app.library_folders()
+            assert not page.get_by_role("button", name="Register with Obo").count()
             assert len(fixture.calls) == 1
-            click("Settings")
-            click("Add local folder")
-            for folder in extras:
-                page.locator(".skillDirectories summary").filter(has_text=folder.name).click()
-                page.locator(".skillDirectories").get_by_text(str(folder), exact=True).wait_for()
-            click("Close")
-            click("More")
-            click("Agent Configuration")
-            click("Skills")
-            page.locator(".configuration .result").filter(has_text="team/SKILL.md").click()
-            click("Open in Skills")
-            page.get_by_label("Filter sources").select_option("Registered")
-            page.locator("aside .result").filter(has_text=str(extras[0])).click()
-            page.get_by_text("Local directory", exact=True).wait_for()
-            assert page.get_by_role("button", name="Preview request").count()
             assert not errors
         except Exception as exc:
             screenshot("failure")
@@ -267,7 +234,6 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
     other = fixture.skills / "audit/SKILL.md"
     other.parent.mkdir()
     other.write_text(fixture.path.read_text().replace("name: release", "name: audit"))
-    fixture.git("add", str(other))
     cli = tmp_path / "codex"
     cli.write_text("#!/bin/sh\necho 'Logged in using ChatGPT' >&2\n")
     cli.chmod(0o700)
@@ -302,7 +268,7 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             selector.select_option("off")
             click("Close")
             click("More")
-            click("Agent Configuration")
+            click("Library")
             click("Skills")
             page.locator(".configuration .result").filter(has_text="audit/SKILL.md").click()
             click("Open in Skills")
@@ -312,7 +278,7 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             click("Show all turns")
             page.locator(".caption", has_text="Recent turns").wait_for()
             click("More")
-            click("Agent Configuration")
+            click("Library")
             click("Skills")
             page.locator(".configuration .result").filter(has_text="release/SKILL.md").click()
             click("Open in Skills")
@@ -364,286 +330,6 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
         fixture.app.close()
 
 
-def deployment_projects(tmp_path, monkeypatch):
-    from .support import CONNECTION
-
-    monkeypatch.setenv("HOME", str(tmp_path / "account"))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    user = Path.home() / ".agents/skills"
-    user.mkdir(parents=True)
-    f = Fixture(tmp_path)
-    for name in ("kitted-adr", "kitted-commits", "kitted-python", "kitted-tickets"):
-        path = f.skills / name / "SKILL.md"
-        path.parent.mkdir()
-        path.write_text(f.path.read_text().replace("name: release", "name: " + name))
-        if name in ("kitted-adr", "kitted-commits"):
-            (user / name).symlink_to(path.parent)
-    f.git("add", ".")
-    f.setup()
-    for name in ("petai", "obo", "api"):
-        project = tmp_path / name
-        links = project / ".agents/skills"
-        links.mkdir(parents=True)
-        (links / "release").symlink_to(f.path.parent)
-        (links / "tickets").symlink_to(f.skills / "kitted-tickets")
-        if name != "api":
-            (links / "python").symlink_to(f.skills / "kitted-python")
-        f.app.choose("project", project)
-        f.app.choose("source", f.source)
-        f.app.configure(CONNECTION)
-    f.app.switch(str(f.project))
-    return f
-
-
-@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_deployments_and_review_navigation(tmp_path, monkeypatch):
-    with playwright.sync_playwright() as pw:
-        # Resolve the browser from the runner's cache before isolating Obo's home.
-        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        f = deployment_projects(tmp_path, monkeypatch)
-        bridge = Bridge(f.app, lambda: None)
-        try:
-            page = browser.new_page(viewport={"width": 1240, "height": 800})
-            page.set_default_timeout(5000)
-            page.expose_function("invoke", bridge.invoke)
-            page.set_content(document())
-            page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                           dispatchEvent(new Event("pywebviewready"))}""")
-
-            def click(name):
-                page.get_by_role("button", name=name, exact=True).first.click()
-
-            click("More")
-            click("Conversations")
-            page.locator(".turn").first.wait_for()
-            click("Select")
-            click("More")
-            click("Deployments")
-            table = page.get_by_role("table", name="Skill installations")
-            table.get_by_text("release", exact=True).click()
-            page.get_by_text("This file is installed in 3 of 4 saved projects.").wait_for()
-            assert not table.get_by_text("Personal", exact=True).count()
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "deployments.png")
-            page.get_by_label("Filter deployments").fill("release")
-            assert table.locator("tbody tr").count() == 1
-            page.get_by_label("Deployment group").select_option("No installation")
-            click("Clear filters")
-            click("Open in Skills")
-            page.get_by_text("Selected evidence · 1").wait_for()
-            click("Check project impact")
-            page.locator(".deploymentDetail h2", has_text="release").wait_for()
-            page.set_viewport_size({"width": 940, "height": 660})
-            assert page.locator("nav").evaluate("el => el.scrollWidth <= el.clientWidth")
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "narrow.png")
-            f.path.write_text(f.path.read_text() + "\nNew local rule.")
-            click("Open in Skills")
-            page.get_by_role("alert").get_by_text("The skill changed.", exact=False).wait_for()
-            click("Dismiss")
-            click("Refresh")
-            page.get_by_text("Modified", exact=False).first.wait_for()
-            page.get_by_label("Active project").select_option(str(tmp_path / "api"))
-            table.get_by_text("kitted-python", exact=True).click()
-            click("Link to project…")
-            modal = page.get_by_role("dialog")
-            destination = tmp_path / "api/.agents/skills/kitted-python"
-            assert str(destination) in modal.inner_text()
-            click("Cancel")
-            assert not destination.is_symlink()
-            click("Link to project…")
-            click("Create link")
-            page.get_by_role("button", name="Remove project link…").wait_for()
-            assert destination.resolve() == f.skills / "kitted-python"
-            click("Remove project link…")
-            click("Remove link")
-            page.get_by_role("button", name="Link to project…").wait_for()
-            assert not destination.is_symlink() and (f.skills / "kitted-python").is_dir()
-            page.get_by_label("Active project").select_option(str(f.project))
-            table.get_by_text("release", exact=True).click()
-            click("Find related turns")
-            page.locator(".caption", has_text="Related turns").wait_for()
-            assert not f.calls
-        finally:
-            browser.close()
-            f.app.close()
-
-
-@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_add_repository_in_settings_preserves_unsaved_directories(tmp_path, monkeypatch):
-    with playwright.sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        monkeypatch.setenv("HOME", str(tmp_path / "account"))
-        monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-        default = Path.home() / ".local/share/obo/repos"
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-        f = LibraryFixture(tmp_path)
-        local_ssh(monkeypatch, f.project)
-        Path.home().mkdir(exist_ok=True)
-        git(
-            tmp_path,
-            "config",
-            "--global",
-            "url.git@example.invalid:team/.insteadOf",
-            "https://github.com/example/",
-        )
-        url = "https://skills.sh/example/toolkit/release"
-        parent = tmp_path / "repos"
-        parent.mkdir()
-        checkout = parent / "toolkit"
-        worktree = tmp_path / "additional"
-        git(f.project, "worktree", "add", "--detach", "-q", str(worktree))
-        folders = iter([worktree, parent, parent])
-        bridge = Bridge(f.app, lambda: str(next(folders)))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(4000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                           dispatchEvent(new Event("pywebviewready"))}""")
-
-        def click(name):
-            page.get_by_role("button", name=name, exact=True).first.click()
-
-        try:
-            click("Settings")
-            worktrees = page.get_by_text("Additional Git worktrees")
-            worktrees.click()
-            click("Add worktree")
-            saved_folder = page.get_by_text(str(worktree), exact=True)
-            saved_folder.wait_for()
-            click("Add repository")
-            page.get_by_text(str(default), exact=True).wait_for()
-            page.get_by_label("Repository URL").fill("file:///untrusted")
-            click("Preview checkout")
-            page.get_by_role("alert").filter(has_text="HTTPS or SSH").wait_for()
-            page.get_by_label("Repository URL").fill(url)
-            click("Preview checkout")
-            page.get_by_text(str(default / "toolkit"), exact=True).wait_for()
-            page.get_by_text("https://github.com/example/toolkit.git", exact=True).wait_for()
-            click("Change location")
-            page.get_by_text(str(checkout), exact=True).wait_for()
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "repository-preview.png")
-            click("Cancel")
-            assert not checkout.exists() and not default.exists()
-            click("Add repository")
-            page.get_by_label("Repository URL").fill(url)
-            click("Change location")
-            click("Clone and register")
-            registered = page.locator(".skillDirectories summary").filter(
-                has_text="example/toolkit"
-            )
-            playwright.expect(registered).to_be_in_viewport(ratio=1)
-            registered.get_by_text("via skills.sh").wait_for()
-            registered.get_by_role("img", name="GitHub").wait_for()
-            path = page.get_by_text(str(checkout / "skills"), exact=True)
-            assert not path.is_visible()
-            registered.click()
-            path.wait_for()
-            page.get_by_text("https://github.com/example/toolkit.git", exact=True).wait_for()
-            worktrees.click()
-            saved_folder.wait_for()
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "repository-added.png")
-            click("Close")
-            click("Settings")
-            registered.wait_for()
-            worktrees.click()
-            assert not saved_folder.count()
-            click("Close")
-            click("More")
-            click("Deployments")
-            click("Skill sources")
-            page.get_by_role("dialog").get_by_text("via skills.sh").wait_for()
-        finally:
-            browser.close()
-            f.app.close()
-
-
-@pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
-def test_register_link_and_fast_forward_library(tmp_path, monkeypatch):
-    with playwright.sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        monkeypatch.setenv("HOME", str(tmp_path / "account"))
-        monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-        f = LibraryFixture(tmp_path)
-        root = project(f, "consumer")
-        bridge = Bridge(f.app, lambda *, multiple: [str(f.repo)])
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(5000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                           dispatchEvent(new Event("pywebviewready"))}""")
-
-        def click(name):
-            page.get_by_role("button", name=name, exact=True).first.click()
-
-        def screenshot(name):
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / (name + ".png"))
-
-        try:
-            click("Settings")
-            click("Add local folder")
-            dialog = page.get_by_role("dialog")
-            dialog.locator("summary").filter(has_text="agent-kit").click()
-            dialog.get_by_text(str(f.repo / "skills"), exact=True).wait_for()
-            screenshot("registered-settings")
-            click("Close")
-            click("Settings")
-            dialog.locator("summary").filter(has_text="agent-kit").click()
-            dialog.get_by_text(str(f.repo / "skills"), exact=True).wait_for()
-            click("Close")
-            click("More")
-            click("Deployments")
-            click("Skill sources")
-            assert not dialog.get_by_text("Register checkout", exact=True).count()
-            dialog.get_by_text("1 skill", exact=True).wait_for()
-            assert dialog.evaluate("""el => {
-                const rect = el.getBoundingClientRect()
-                return el.contains(document.elementFromPoint(rect.x + 50, rect.y + 50))
-            }""")
-            screenshot("libraries")
-            click("Show skills")
-            assert page.get_by_role("table").locator("tbody tr").count() == 1
-            click("Read instructions")
-            page.locator(".libraryPreview").get_by_text(
-                "Generate the release SBOM.", exact=False
-            ).wait_for()
-            screenshot("library-skill")
-            click("Link to project…")
-            click("Create link")
-            page.get_by_role("button", name="Remove project link…").wait_for()
-            destination = root / ".agents/skills/release/SKILL.md"
-            assert destination.resolve() == f.source_file
-            old = destination.read_text()
-            upstream_change(f)
-            click("Skill sources")
-            click("Check for updates")
-            dialog.get_by_text(str(root), exact=True).wait_for()
-            dialog.get_by_text("skills/release/SKILL.md", exact=True).wait_for()
-            screenshot("update")
-            click("Back")
-            assert destination.read_text() == old
-            click("Check for updates")
-            click("Fast-forward checkout")
-            dialog.get_by_text("Updated agent-kit", exact=False).wait_for()
-            assert destination.read_text() == f.path.read_text() != old
-            click("Unregister…")
-            click("Unregister")
-            dialog.get_by_text("Registration removed", exact=False).wait_for()
-            click("Close")
-            assert destination.is_file() and not f.calls
-        except Exception:
-            screenshot("library-error")
-            raise
-        finally:
-            browser.close()
-            f.app.close()
-
-
 @pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
 def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
     f = Fixture(tmp_path)
@@ -685,7 +371,7 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             click("More")
             nav.get_by_role("button", name="Improvement history").wait_for()
             assert not nav.get_by_role("button", name="Skills", exact=True).count()
-            nav.get_by_role("button", name="Agent Configuration").wait_for()
+            nav.get_by_role("button", name="Library", exact=True).wait_for()
             page.keyboard.press("Escape")
             page.get_by_role("button", name="Review 1 pending exchange").wait_for()
             conversation(f, "second", skill=f.path)
@@ -695,7 +381,7 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             click("Review 2 pending exchanges")
             click("Preview discovery")
             dialog = page.get_by_role("dialog", name="Review model request")
-            assert dialog.inner_text().count("pip install pytest") == 2
+            assert dialog.inner_text().count('"reply": "pip install pytest"') == 2
             click("Back")
             assert not f.calls
             click("Preview discovery")
@@ -737,6 +423,9 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             history.get_by_role("button", name="Close").click()
             page.get_by_text("2 conversations", exact=True).first.wait_for()
             report = page.get_by_role("region", name="Discovery assessment")
+            finding = page.get_by_role("region", name="Scan finding")
+            playwright.expect(finding).to_contain_text(PACKAGE_OBSERVATION)
+            playwright.expect(report).not_to_contain_text(PACKAGE_OBSERVATION)
             report.get_by_role("heading", name="Next action").wait_for()
             text_fields = {k: v for k, v in SKILL_ASSESSMENT.items() if isinstance(v, str)}
             playwright.expect(report.get_by_text(text_fields["next_step"])).to_be_visible()
@@ -768,7 +457,7 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             playwright.expect(
                 step.get_by_text("Use uv in the main installation job.")
             ).to_be_in_viewport()
-            step.get_by_text(text_fields["observation"]).wait_for()
+            step.get_by_text(PACKAGE_OBSERVATION).wait_for()
             step.get_by_role("heading", name="Problem").wait_for()
             click("Edit next step")
             editor = step.get_by_role("textbox", name="Next action")
@@ -882,26 +571,15 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             assert page.locator(".reviewTurn").count() == 6
             assert len(f.calls) == 2
 
-            # The original path is still in the log after unregistering a checkout.
-            f.app.unregister_library(f.app.library_sources()[0]["id"])
             click("Close")
             # The previous diagnosis never restricts the evidence for a new request.
             page.get_by_text("Supporting evidence", exact=True).click()
             assert page.locator(".inboxEvidence .example").count() == 2
             assert not page.get_by_role("region", name="Current Obo setup").count()
-            page.get_by_text("Earlier advice may be outdated.", exact=False).wait_for()
-            assert not page.get_by_text(
-                "Clarify the project installer in setup instructions"
-            ).is_visible()
-            page.get_by_text("Earlier diagnosis", exact=True).click()
+            assert not page.get_by_text("Earlier advice may be outdated.", exact=False).count()
             page.get_by_text("Clarify the project installer in setup instructions").wait_for()
             page.get_by_text("Related skills", exact=True).click()
-            page.get_by_role("button", name="Register with Obo").click()
-            page.get_by_role("dialog").get_by_text(str(f.path), exact=True).wait_for()
-            click("Choose folder and register")
-            page.get_by_text("Counterexamples", exact=True).wait_for()
-            page.get_by_text("Review available", exact=True).wait_for()
-            assert f.app.library_folders() == [str(f.skills)] and len(f.calls) == 2
+            assert len(f.calls) == 2
             browser.close()
     finally:
         f.app.close()
@@ -1125,9 +803,6 @@ def test_discuss_fix_keeps_context_and_draft_after_failure(tmp_path):
 def test_discovery_review_and_verification(tmp_path, resolved):
     f = Fixture(tmp_path)
     f.file.unlink()
-    link = f.project / ".agents/skills/release"
-    link.parent.mkdir(parents=True)
-    link.symlink_to(f.path.parent)
     for name in ("first", "second"):
         log = conversation(f, name, "Use CycloneDX for the SBOM.", skill=f.path)
         log.write_text(
@@ -1180,10 +855,6 @@ def test_discovery_review_and_verification(tmp_path, resolved):
             ).wait_for()
             click("Review skill")
             page.get_by_text("Counterexamples", exact=True).wait_for()
-            page.get_by_text("Project impact").wait_for()
-            page.get_by_role("region", name="Project impact").get_by_text(
-                str(f.project), exact=True
-            ).wait_for()
             page.get_by_label("Review a standing rule", exact=False).check()
             consent = page.get_by_role("checkbox", name="Include my saved next step", exact=False)
             assert not consent.is_checked()
@@ -1477,11 +1148,6 @@ def test_navigate_skill_diff(tmp_path):
     f = Fixture(tmp_path)
     try:
         f.setup()
-        original = f.path.read_text()
-        f.path.write_text(
-            original.replace("Build the Obo", "Create the Obo").replace("spdx-json", "cyclonedx")
-            + "\nLast line [test]"
-        )
         bridge = Bridge(f.app, lambda: None)
         with playwright.sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
@@ -1492,13 +1158,20 @@ def test_navigate_skill_diff(tmp_path):
             page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
                             dispatchEvent(new Event("pywebviewready"))}""")
             page.get_by_role("button", name="More", exact=True).click()
-            page.get_by_role("button", name="Agent Configuration", exact=True).click()
+            page.get_by_role("button", name="Library", exact=True).click()
             page.get_by_role("button", name="Skills", exact=True).click()
             page.locator(".configuration .result").filter(has_text="release/SKILL.md").click()
-            page.get_by_role("button", name="Open in Skills", exact=True).click()
-            page.get_by_text("Local changes from HEAD", exact=True).click()
+            page.get_by_role("button", name="Edit", exact=True).click()
+            source = page.get_by_label("Configuration source")
+            source.fill(
+                source.input_value()
+                .replace("Generate the release", "Create the Obo release")
+                .replace("spdx-json", "cyclonedx")
+                + "\nLast line [test]"
+            )
+            page.get_by_role("button", name="Preview diff", exact=True).click()
             diff = page.get_by_role("region", name="File comparison")
-            assert diff.locator(".diffMap button").count() == 3
+            playwright.expect(diff.locator(".diffMap button")).to_have_count(3)
             assert "spdx-json" in diff.locator(".diffRemove em").all_inner_texts()
             diff.get_by_role("button", name="Next change").click()
             assert "cyclonedx" in diff.locator(".activeChange").inner_text()
@@ -1524,6 +1197,38 @@ def test_navigate_skill_diff(tmp_path):
         f.app.close()
 
 
+def test_about_pages_explain_the_active_project_locally(workspace):
+    bridge = Bridge(workspace.app, lambda *args: None)
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        page = browser.new_page(viewport={"width": 940, "height": 660})
+        page.set_default_timeout(3000)
+        page.expose_function("invoke", bridge.invoke)
+        page.set_content(document())
+        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                        dispatchEvent(new Event("pywebviewready"))}""")
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("More")
+        click("About")
+        main = page.get_by_role("main")
+        main.get_by_role("heading", name="History indexer", exact=True).wait_for()
+        main.get_by_text(str(workspace.source), exact=True).wait_for()
+        for topic, phrase in [
+            ("Scheduler", "Manual"),
+            ("Discovery harness", "Diagnosis"),
+            ("Agent engineering", "System prompt"),
+        ]:
+            click(topic)
+            main.get_by_role("heading", name=topic, exact=True).wait_for()
+            playwright.expect(main).to_contain_text(phrase)
+            assert main.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert not workspace.calls
+        browser.close()
+
+
 def test_find_in_page(workspace):
     f = workspace
     path = f.project / "AGENTS.md"
@@ -1542,7 +1247,7 @@ def test_find_in_page(workspace):
             page.get_by_role("button", name=name, exact=True).click()
 
         click("More")
-        click("Agent Configuration")
+        click("Library")
         click("Instructions")
         page.locator(".configuration .result").filter(has_text="AGENTS.md").click()
         content = page.get_by_label("Asset contents")

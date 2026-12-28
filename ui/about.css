@@ -1,0 +1,82 @@
+.split.about {
+  grid-template-columns: clamp(230px, 22vw, 300px) minmax(0, 1fr);
+}
+.about aside {
+  padding: 22px 12px;
+  gap: 4px;
+}
+.about aside h2 {
+  margin: 0 10px 14px;
+}
+.about aside button {
+  justify-content: flex-start;
+  background: transparent;
+  border: none;
+  gap: 10px;
+  padding: 11px;
+}
+.about aside button[aria-current] {
+  background: #e5ecff;
+  color: var(--blue);
+}
+.about article {
+  width: min(100%, 860px);
+  margin: 0 auto;
+  padding: 30px clamp(26px, 4vw, 56px) 48px;
+  flex: none;
+}
+.about article h2 {
+  font-size: 25px;
+}
+.about article h2 + p {
+  font-size: 16px;
+  color: #42536b;
+}
+.about article h3 {
+  margin: 24px 0 6px;
+}
+.aboutFlow,
+.aboutProject {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 16px 18px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.aboutFlow {
+  list-style: none;
+  font: var(--control-font);
+  color: var(--blue);
+}
+.aboutFlow li {
+  display: contents;
+}
+.aboutFlow svg {
+  color: #8192b2;
+}
+.aboutProject > div {
+  flex: 1 1 300px;
+}
+.aboutProject strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.about dl {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  margin: 10px 0 18px;
+  line-height: var(--reading-line-height);
+}
+.about dt,
+.about dd {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.about dt {
+  font-weight: 600;
+}

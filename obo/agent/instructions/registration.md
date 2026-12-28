@@ -1,1 +1,0 @@
-Obo already requires registration before it can review, edit or link existing skills. New drafts can be installed in the project, a registered library or personal skills after approval. Register a local folder or Git checkout in place, or clone and register a remote repository. Registration applies across projects. Linking skills to a project is separate.

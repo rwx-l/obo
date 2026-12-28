@@ -3,6 +3,7 @@ import { MessagesSquare, Send, Trash2 } from "lucide-react";
 import { exampleItems, PrivacyOptions, remaining } from "./previewEvidence";
 import { call, type Discovery, type Discussion, type Info } from "./api";
 import { Dialog, Fold, ShareStep } from "./common";
+import { CurrentAssets, type AssetChoice } from "./currentAssets";
 
 type Props = {
   title: string;
@@ -70,11 +71,13 @@ function Context({
             <Fold title="Instructions">
               <pre>{chat.prompt}</pre>
             </Fold>
-            <DraftPreview
-              key={chat.token + draft}
-              token={chat.token}
-              draft={draft}
-            />
+            {chat.token && (
+              <DraftPreview
+                key={chat.token + draft}
+                token={chat.token}
+                draft={draft}
+              />
+            )}
           </>
         ) : (
           <>
@@ -183,6 +186,7 @@ export function FixDiscussion({
   const [loading, load] = useState(true);
   const [items] = useState(() => exampleItems(examples));
   const [excluded, exclude] = useState<string[]>([]);
+  const [assets, selectAssets] = useState<AssetChoice[]>([]);
   const selection = remaining(items, excluded);
   const [localStep] = useState(step);
   const [sharing, share] = useState(false);
@@ -203,7 +207,7 @@ export function FixDiscussion({
 
   useEffect(() => {
     let active = true;
-    call("discussion", pattern, selection, requestedStep)
+    call("discussion", pattern, selection, requestedStep, assets)
       .then((result) => {
         if (active) show(result);
       })
@@ -219,7 +223,7 @@ export function FixDiscussion({
     return () => {
       active = false;
     };
-  }, [pattern, excluded, requestedStep]);
+  }, [pattern, excluded, requestedStep, assets]);
 
   useEffect(() => {
     if (log.current) {
@@ -228,7 +232,13 @@ export function FixDiscussion({
         last.scrollIntoView({ block: "start" });
       else log.current.scrollTop = log.current.scrollHeight;
     }
-    if (chat && !busy && !clearing) input.current?.focus();
+    if (
+      chat &&
+      !busy &&
+      !clearing &&
+      !document.activeElement?.closest(".currentAssets")
+    )
+      input.current?.focus();
   }, [chat, busy, clearing]);
 
   function toggleStep(include: boolean) {
@@ -253,7 +263,13 @@ export function FixDiscussion({
       // A send consumes the context token even on failure. Never resubmit automatically.
       try {
         show(
-          await call("discussion", pattern, selection, chat.context.inbox_step),
+          await call(
+            "discussion",
+            pattern,
+            selection,
+            chat.context.inbox_step,
+            assets,
+          ),
         );
       } catch {
         show({ ...chat, token: "" });
@@ -301,16 +317,27 @@ export function FixDiscussion({
             draft={draft}
             endpoint={connection?.endpoint}
             privacy={
-              <PrivacyOptions
-                items={items}
-                excluded={excluded}
-                busy={busy || clearing}
-                change={(next) => {
-                  load(true);
-                  warn("");
-                  exclude(next);
-                }}
-              />
+              <>
+                <CurrentAssets
+                  selected={assets}
+                  busy={sending || clearing}
+                  change={(choices) => {
+                    load(true);
+                    warn("");
+                    selectAssets(choices);
+                  }}
+                />
+                <PrivacyOptions
+                  items={items}
+                  excluded={excluded}
+                  busy={busy || clearing}
+                  change={(next) => {
+                    load(true);
+                    warn("");
+                    exclude(next);
+                  }}
+                />
+              </>
             }
           />
           <div className="chatBody">
@@ -359,7 +386,7 @@ export function FixDiscussion({
                   </h3>
                   <p>
                     {chat.context.verification_required
-                      ? "The model can compare your examples with Obo’s navigation and registered sources. It can’t inspect project files."
+                      ? "Compare examples with Obo’s setup. Open Preview request to include current assets."
                       : "Question the recommendation or work out how to test it. Nothing here changes files."}
                   </p>
                   {enabled &&
@@ -413,6 +440,8 @@ export function FixDiscussion({
                   <small>
                     Current Obo setup · {count}{" "}
                     {count === 1 ? "example" : "examples"}
+                    {assets.length > 0 &&
+                      " · " + assets.length + " selected assets"}
                     {chat.context.assessment && " · Assessment"}
                     {chat.context.diagnosis && " · Diagnosis"}
                     {prior > 0 &&

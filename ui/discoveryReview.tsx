@@ -5,69 +5,12 @@ import {
   type Details,
   type Discovery,
   type Info,
-  type Matrix,
   type Summary,
   type Turn,
 } from "./api";
 import { Dialog, Fold, ShareStep } from "./common";
 import { EvidencePreview, turnItems } from "./previewEvidence";
 import { choices, ReviewDetail } from "./review";
-
-function Impact({ id }: { id: string }) {
-  const [matrix, set] = useState<Matrix>();
-  const [failed, fail] = useState(false);
-  useEffect(() => {
-    let active = true;
-    call("deployments")
-      .then((result) => {
-        if (active) set(result);
-      })
-      .catch(() => {
-        if (active) fail(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const row = matrix?.rows.find((row) => row.review === id);
-  const projects =
-    matrix?.projects.filter((p) => row?.cells[p.path]?.installed) ?? [];
-  const incomplete =
-    !row || row.unstable || matrix?.projects.some((p) => p.warnings.length);
-  return (
-    <section className="impactSummary" aria-label="Project impact">
-      <strong>Project impact</strong>
-      {!matrix && !failed ? (
-        <small>Checking saved projects…</small>
-      ) : (
-        <>
-          {projects.map(({ path }) => (
-            <div key={path}>
-              <code>{path}</code>
-              {row?.cells[path].conflict && (
-                <small>Multiple skills share this name here.</small>
-              )}
-            </div>
-          ))}
-          {incomplete ? (
-            <small>
-              Some installations could not be verified. Other projects may be
-              affected.
-            </small>
-          ) : (
-            !projects.length && (
-              <small>No installation found in saved projects.</small>
-            )
-          )}
-          <small>
-            Edits affect every link to this file. Independent copies stay
-            unchanged.
-          </small>
-        </>
-      )}
-    </section>
-  );
-}
 
 export type ReviewStart =
   { target: string; lines?: [number, number] } | { saved: string };
@@ -93,6 +36,7 @@ export function DiscoveryReview({
 }) {
   const [skills, list] = useState<Summary[]>();
   const [share, includeStep] = useState(false);
+  const [diagram, includeDiagram] = useState(false);
   const [target, choose] = useState("target" in start ? start.target : "");
   const [details, show] = useState<Details>();
   const [intent, decide] = useState("");
@@ -128,17 +72,15 @@ export function DiscoveryReview({
         turns.map((t) => t.ref),
       ).then((data) => {
         if (!active) return;
-        const registered = data.skills.filter(
-          (s) => s.registered && !s.missing,
-        );
-        list(registered);
+        const managed = data.skills.filter((s) => s.managed && !s.missing);
+        list(managed);
         const report = detail.assessment;
         if (
           !start.target &&
           report?.target &&
           report.version === detail.version
         ) {
-          const matches = registered.filter(
+          const matches = managed.filter(
             (s) => s.kind === "Skill" && s.name === report.target,
           );
           if (matches.length === 1) choose(matches[0].id);
@@ -165,6 +107,7 @@ export function DiscoveryReview({
         id: detail.id,
         version: detail.version,
         sha256: source.sha256,
+        diagram,
         inbox_step: share && intent !== "exception" ? step : undefined,
         lines,
       },
@@ -195,7 +138,7 @@ export function DiscoveryReview({
           if ("saved" in p) throw Error("Expected a model preview.");
           return p;
         }}
-        file={{ name: source?.name || "registered", lines }}
+        file={{ name: source?.name || "managed", lines }}
         subscription={connection?.provider === "codex"}
         close={() => confirm(false)}
         submit={async (token) => inspect(await call("analyse", token))}
@@ -221,7 +164,7 @@ export function DiscoveryReview({
                 may be affected.
               </small>
             ) : (
-              <Impact key={details.review.status} id={details.review.skill} />
+              <small>Only the local Library file will change.</small>
             )
           }
         />
@@ -242,19 +185,20 @@ export function DiscoveryReview({
             <p>File unavailable. Choose it again in the discovery.</p>
           ) : (
             <p>
-              No registered skills available. Register a skill from an example
-              or add a source in Settings.
+              No skills in the local Library. Add a skill there before
+              reviewing.
             </p>
           )
         ) : (
           <>
             <label>
-              {isFile ? "Attached file" : "Registered skill"}
+              {isFile ? "Attached file" : "Library skill"}
               <select
                 value={source?.id || ""}
-                aria-label={isFile ? "Attached file" : "Registered skill"}
+                aria-label={isFile ? "Attached file" : "Library skill"}
                 onChange={(event) => {
                   choose(event.target.value);
+                  includeDiagram(false);
                   limit(undefined);
                   decide("");
                 }}
@@ -294,6 +238,24 @@ export function DiscoveryReview({
                 )}
                 {"lines" in source && !!source.lines && (
                   <div className="fileRange">
+                    {"hasDiagram" in source &&
+                      source.hasDiagram &&
+                      intent !== "exception" && (
+                        <div className="fileRange">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={diagram}
+                              onChange={(e) => includeDiagram(e.target.checked)}
+                            />
+                            Include Mermaid diagrams in the selected text
+                          </label>
+                          <small>
+                            Use for questions about the flow, branching or step
+                            order. Excluded diagrams stay in the file.
+                          </small>
+                        </div>
+                      )}
                     <label>
                       <input
                         type="checkbox"
@@ -347,7 +309,6 @@ export function DiscoveryReview({
                     </small>
                   </div>
                 )}
-                {!isFile && <Impact key={source.id} id={source.id} />}
               </>
             )}
             <Fold title="Counterexamples">

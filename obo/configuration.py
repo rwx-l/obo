@@ -1,4 +1,4 @@
-"""Local inventory of agent configuration in the active project and registered sources."""
+"""Local inventory of agent configuration in the active project and local Library."""
 
 import json
 import os
@@ -7,6 +7,7 @@ import secrets
 from pathlib import Path
 
 from . import (
+    architecture,
     composition,
     discovery,
     folders,
@@ -15,13 +16,14 @@ from . import (
     harnesses,
     inventory,
     libraries,
-    links,
+    model,
     prompts,
     review_files,
     routes,
     skills,
     workflow,
 )
+from . import discovery_harness as harness
 from .common import Problem, digest, directory, require
 
 SPEC, INSTRUCTION, SKILL, HARNESS, PROMPT = discovery.CLASSES
@@ -81,7 +83,9 @@ RUNNERS = CODE | {
     ".cts",
 }
 LIMIT = 24_000_000
-SCHEMA = """
+SCHEMA = (
+    architecture.SCHEMA
+    + """
 CREATE TABLE IF NOT EXISTS configuration_versions(
  id INTEGER PRIMARY KEY, project TEXT, source TEXT, asset TEXT, observed TEXT,
  sha TEXT, version TEXT, workflows TEXT);
@@ -93,6 +97,7 @@ CREATE TABLE IF NOT EXISTS configuration_edits(
  asset TEXT, classification TEXT, original TEXT,
  PRIMARY KEY(project, source, path, sha));
 """
+)
 
 
 def replacement(item, before, draft):
@@ -215,6 +220,114 @@ def description(kind, path, text):
     ) else PURPOSE[kind]
 
 
+SETTING_LABELS = {
+    "scan_batch": "Exchanges per scan",
+    "scan_output_tokens": "Maximum reply tokens per scan",
+    "review_output_tokens": "Maximum reply tokens per review",
+    "discussion_turns": "Discussion turns kept",
+    "api_timeout_seconds": "Model service timeout in seconds",
+    "codex_timeout_seconds": "Codex timeout in seconds",
+    "scrollback_lines": "Terminal history in lines",
+    "spawn_timeout_ms": "Startup timeout in milliseconds",
+}
+
+
+def response_format(text):
+    """Read the caption and topic blocks, falling back to full text for other layouts."""
+    blocks = re.split(r"\n[ \t]*\n+", text.strip())
+    topics = {}
+    index = 0
+    while index < len(blocks):
+        label = re.fullmatch(r"\*\*([^*\n]+)\*\*", blocks[index])
+        if not label or label[1] in topics or index + 1 >= len(blocks):
+            return None
+        description = blocks[index + 1]
+        if description.startswith(("**", "- ")):
+            return None
+        index += 2
+        choices = []
+        if index < len(blocks) and blocks[index].startswith("- "):
+            if not topics:
+                return None
+            for line in blocks[index].splitlines():
+                if not line.startswith("- ") or not line[2:].strip():
+                    return None
+                choices.append(line[2:])
+            index += 1
+        topics[label[1]] = {
+            "label": label[1],
+            "description": " ".join(description.splitlines()),
+            "choices": choices,
+        }
+    if len(topics) < 2:
+        return None
+    caption, *rows = topics.values()
+    return {"title": caption["label"], "summary": caption["description"], "rows": rows}
+
+
+def harness_blocks(text, *, known=False):
+    """Reading view for diagram documents. Keep the original file for Source and edits."""
+    for language, body in guidance.harness_sections(text):
+        if language == "mermaid" or not body:
+            continue
+        if known and language == "toml" and "[prompts]" in body:
+            try:
+                defaults, prompts = harness.parse(text)
+            except Problem:
+                yield {"kind": "code", "text": body}
+            else:
+                yield {
+                    "kind": "table",
+                    "header": ["Setting", "Default"],
+                    "rows": [
+                        [label, str(defaults[key])] for key, (label, _, _) in harness.LIMITS.items()
+                    ],
+                }
+                yield {
+                    "kind": "table",
+                    "header": ["Operation", "System prompt"],
+                    "rows": [
+                        [job.title(), guidance.LABELS[ref][0]] for job, ref in prompts.items()
+                    ],
+                }
+            continue
+        if known and language == "toml":
+            settings = []
+            for line in body.strip().splitlines():
+                key, _, value = line.partition("=")
+                label = SETTING_LABELS.get(key.strip())
+                if label is None or not value.strip().isdecimal():
+                    break
+                settings.append([label, value.strip()])
+            else:
+                yield {"kind": "table", "header": ["Setting", "Value"], "rows": settings}
+                continue
+        if language is not None:
+            yield {"kind": "code", "text": body.rstrip("\r\n")}
+            continue
+        for block in re.split(r"\r?\n[ \t]*\r?\n", body.strip()):
+            if not block:
+                continue
+            lines = block.splitlines()
+            if len(lines) >= 2 and all(
+                line.startswith("|") and line.rstrip().endswith("|") for line in lines
+            ):
+                header, rule, *rows = [
+                    [cell.strip() for cell in line.rstrip()[1:-1].split("|")] for line in lines
+                ]
+                if (
+                    len(rule) == len(header)
+                    and all(re.fullmatch(r":?-{3,}:?", cell) for cell in rule)
+                    and all(len(row) == len(header) for row in rows)
+                ):
+                    yield {"kind": "table", "header": header, "rows": rows}
+                    continue
+            if heading := re.fullmatch(r"#{1,6} +(.+)", block):
+                yield {"kind": "heading", "text": heading[1]}
+            else:
+                yield {"kind": "text", "text": block}
+
+
 def route_view(app, path, kind, bounds, draft=None):
     if kind not in (PROMPT, HARNESS) or workflow.document(app.config, path):
         return None
@@ -265,13 +378,80 @@ def route_view(app, path, kind, bounds, draft=None):
 
 
 def checked_edit(app, path, kind, before, after, bounds):
+    if workflow.document(app.config, path) == harness.DOCUMENT:
+        harness.parse(after)
     return workflow.check(
-        app, path, before, after, bounds, route_view(app, path, kind, bounds, after)
+        app,
+        path,
+        before,
+        after,
+        bounds,
+        route_view(app, path, kind, bounds, after),
+        harness=kind == HARNESS,
     )
 
 
+def discovery_assets(app, selection):
+    """Resolve opt-in evidence locally. Never accept file paths or source text from the UI."""
+    if selection is None or selection == []:
+        return None
+    error = "Choose distinct current assets in the Library."
+    require(isinstance(selection, list), error)
+    inventory = Configuration(app, track=False)
+    remaining = model.LIMIT
+    seen = set()
+    items = []
+    for choice in selection:
+        require(
+            isinstance(choice, dict)
+            and set(choice) <= {"id", "sha256", "lines", "nameOnly"}
+            and isinstance(choice.get("id"), str)
+            and choice["id"] not in seen
+            and type(choice.get("nameOnly", False)) is bool
+            and not (choice.get("nameOnly") and "lines" in choice),
+            error,
+        )
+        key = choice["id"]
+        seen.add(key)
+        item = inventory.items.get(key, {})
+        require(
+            item and item["sha256"] == choice.get("sha256"),
+            "Selected asset changed or is unavailable. Refresh the asset list and preview again.",
+        )
+        evidence = {
+            "kind": item["classification"].removesuffix(" improvement"),
+            "name": item["name"],
+            "origin": item["origin"],
+        }
+        items.append(evidence)
+        if choice.get("nameOnly"):
+            continue
+        # An embedded prompt shares a file with unrelated code. Only its declaration belongs here.
+        text, _ = inventory.read_item(app, key)
+        if key in inventory.parts:
+            text = inventory.parts[key].source
+        start, end = 0, len(text)
+        if "lines" in choice:
+            start, end = review_files.selection_span(text, choice["lines"])
+            evidence["lines"] = choice["lines"]
+        if item["classification"] == HARNESS:
+            parts = review_files.review_parts(text, start, end)
+            if len(parts) > 1:
+                evidence["diagrams_omitted"] = True
+            evidence["text"] = review_files.without_diagrams(parts)
+        else:
+            evidence["text"] = text[start:end]
+        remaining -= len(evidence["text"].encode())
+        require(remaining >= 0, "Assets exceed 64 KiB. Choose fewer assets or select lines.")
+    return {
+        "inventory_size": len(inventory.items),
+        "inventory_limited": bool(inventory.warnings),
+        "items": items,
+    }
+
+
 class Configuration:
-    def __init__(self, app):
+    def __init__(self, app, *, track=True):
         self.scope = dict(app.config)
         self.plan = None
         self.context = (app.config["project"], app.config["source"])
@@ -290,24 +470,19 @@ class Configuration:
         self.roots = [Path(p) for p in (app.config["project"], *app.config["worktrees"])]
         self.excluded = (app.home, Path(app.config["source"]))
         self.scan(app)
-        self.track_versions(app.db)
+        if track:
+            self.track_versions(app.db)
 
     def track_versions(self, db):
         # Track identity and impact only. A shared rule can change even if the
         # parent template and its default (condition-off) rendering stay identical.
-        contextual = {}
-        for folder in self.bundles:
-            registration = self.prompt_keys.get((folder / composition.REGISTRATION, ""))
-            if registration:
-                for job in self.items[registration]["workflows"]:
-                    contextual[job] = registration
         with db:
             for key, item in self.items.items():
-                if item["classification"] not in (INSTRUCTION, SPEC, PROMPT):
+                if item["classification"] not in (INSTRUCTION, SPEC, PROMPT) and not item.get(
+                    "discoveryHarness"
+                ):
                     continue
                 pending = item["includes"].copy()
-                if key in contextual:
-                    pending.append(contextual[key])
                 dependencies = {}
                 while pending:
                     child = pending.pop()
@@ -375,13 +550,6 @@ class Configuration:
             document = workflow.document(self.scope, path)
         if role := workflow.role(document):
             extra["role"] = role
-        # Keep customized assessment formats visible as expanded project text.
-        if (
-            document == "specs/assessment.md"
-            and definition
-            and definition.text == guidance.text(document)
-        ):
-            extra["assessmentChoices"] = guidance.CHOICES
         self.identities[key] = identity
         self.items[key] = {
             "id": key,
@@ -401,12 +569,19 @@ class Configuration:
 
     def scan(self, app):
         files = {}
+        self.modules = {}
         identities = {}
         bundles = self.bundles = {}
         edited = []
         edited_paths = {path for path, _ in self.edits}
         budget = LIMIT
         for root in self.roots:
+            folder = root / "obo/agent"
+            implementations = {
+                folder.parent / module: folder / name
+                for name, modules in guidance.HARNESSES.items()
+                for module in modules
+            }
             for path in walk(root, self.excluded, self.warnings):
                 kind = classify(path.relative_to(root))
                 candidate = (
@@ -425,8 +600,9 @@ class Configuration:
                 except folders.UNAVAILABLE:
                     self.warnings.add("Skipped unreadable, unsafe or oversized project files.")
                     continue
+                if path in implementations and len(text) <= harness_detection.MAX_CHARS:
+                    self.modules.setdefault(implementations[path], {})[path.name] = text
                 if kind:
-                    folder = root / "obo/agent"
                     name = (
                         path.relative_to(folder).as_posix() if path.is_relative_to(folder) else ""
                     )
@@ -479,25 +655,31 @@ class Configuration:
             self.items[key]["includes"] = [keys[ref] for ref in part.includes]
             self.items[key]["workflows"] = [keys[ref] for ref in part.workflows]
 
+        by_path = {Path(i["absolute"]): k for k, i in self.items.items() if not i["symbol"]}
+        for folder in self.bundles:
+            owner = by_path.get(folder / harness.DOCUMENT)
+            if owner:
+                item = self.items[owner]
+                item["discoveryHarness"] = True
+                for name in harness.DEPENDENCIES:
+                    child = by_path.get(folder / name)
+                    if child:
+                        item["includes"].append(child)
+                        self.items[child]["workflows"].append(owner)
+
         # Removing the last agent call or renaming a prompt can stop detection.
         # Keep the freshly scanned file reachable for undo while its bytes match.
         for path, identity, text, edit in edited:
             if edit["asset"] not in self.items and edit["classification"] in (PROMPT, HARNESS):
                 self.add(path, edit["classification"], text, identity, "Manual edit")
 
-        _, registered = libraries.index(app.db, app.home)
-        for absolute, source in registered.items():
+        for absolute, source in libraries.index(app.home).items():
             path = Path(absolute)
-            if any(path.is_relative_to(folder) for folder in self.excluded):
-                continue
             try:
                 identity = libraries.directory_identity(path.parent)
-                self.add(
-                    path, SKILL, read(path, identity), identity, "Registered", skill=source.key
-                )
+                self.add(path, SKILL, read(path, identity), identity, "Library", skill=source.key)
             except folders.UNAVAILABLE:
-                self.warnings.add("Some registered skills could not be read.")
-        self.compare_skills(app, registered)
+                self.warnings.add("Some local skills could not be read.")
         for row in app.db.execute("SELECT id FROM harnesses"):
             try:
                 source = harnesses.resolve(app, row["id"])
@@ -551,6 +733,15 @@ class Configuration:
                 self.warnings.add("Some installed Obo guidance is unavailable.")
         if guidance.ROOT not in bundles and installed not in bundles.values():
             bundles[guidance.ROOT] = installed
+            for name, modules in guidance.HARNESSES.items():
+                sources_by_module = self.modules[guidance.ROOT / name] = {}
+                for module in modules:
+                    try:
+                        code = inventory.read_text(guidance.ROOT.parent / module)
+                        if len(code) <= harness_detection.MAX_CHARS:
+                            sources_by_module[module] = code
+                    except folders.UNAVAILABLE:
+                        self.warnings.add("Some installed harness code is unavailable.")
         definitions = {}
         for folder, sources in bundles.items():
             for name, text in sources.items():
@@ -590,62 +781,7 @@ class Configuration:
                         if name in guidance.KEEP_NEWLINE:
                             definitions[ref].sections.append((ref, "\n"))
             prompts.link_workflows(definitions, sorted(roots))
-            # Registration is evidence in the JSON context, never a system instruction.
-            registration = (folder / composition.REGISTRATION, "")
-            if registration in definitions:
-                for name in composition.DISCOVERY:
-                    job = (folder / name, "")
-                    if job in definitions and job not in definitions[registration].workflows:
-                        definitions[registration].workflows.append(job)
         return definitions
-
-    def compare_skills(self, app, registered):
-        managed = {
-            str(Path(c["source"]) / "SKILL.md"): c["destination"]
-            for c in links.options(app.db, app.config, [])
-        }
-        groups = {}
-        for item in self.items.values():
-            if item["classification"] != SKILL or item["origin"] == "Obo built-in":
-                continue
-            if item["absolute"] in managed:
-                item["linked"] = managed[item["absolute"]]
-            groups.setdefault((item["name"], item["sha256"]), []).append(item)
-
-        # Only read companion files when two SKILL.md files already match.
-        for (name, sha), candidates in groups.items():
-            if len(candidates) < 2:
-                continue
-            trees = {}
-            for item in candidates:
-                try:
-                    _, tree = links.fingerprint(Path(item["absolute"]).parent, sha)
-                    trees.setdefault(tree, []).append(item)
-                except folders.UNAVAILABLE:
-                    continue
-            for tree, copies in trees.items():
-                if len(copies) < 2:
-                    continue
-                for item in copies:
-                    item["duplicate"] = tree
-                destination = self.roots[0] / ".agents/skills" / name
-                if not any(
-                    i["absolute"] == str(destination / "SKILL.md") and not i.get("skill")
-                    for i in copies
-                ):
-                    continue
-                for item in copies:
-                    if item.get("skill"):
-                        try:
-                            target = links.check_copy(
-                                app.config,
-                                app.home,
-                                registered,
-                                Path(item["absolute"]).parent,
-                            )
-                        except folders.UNAVAILABLE:
-                            continue
-                        item["consolidatable"] = target == destination
 
     def listing(self):
         return {
@@ -662,13 +798,13 @@ class Configuration:
         }
 
     def read_item(self, app, key):
-        require(self.scope == app.config and key in self.items, "Refresh Agent Configuration.")
+        require(self.scope == app.config and key in self.items, "Refresh the Library.")
         item = self.items[key]
         path = Path(item["absolute"])
         if item.get("harness"):
             harnesses.resolve(app, item["harness"])
         if item.get("skill"):
-            libraries.resolve(app.db, app.home, item["skill"])
+            libraries.resolve(app.home, item["skill"])
         if item.get("attachment"):
             review_files.resolve(
                 app.db,
@@ -683,9 +819,7 @@ class Configuration:
         else:
             with directory(path.parent) as fd:
                 text, mode = skills.contents(fd, path.name, identity=self.identities[key])
-        require(
-            digest(text.encode()) == item["sha256"], "Source changed. Refresh Agent Configuration."
-        )
+        require(digest(text.encode()) == item["sha256"], "Source changed. Refresh the Library.")
         return text, mode
 
     def current(self, app, key):
@@ -723,16 +857,14 @@ class Configuration:
         item = self.items[key]
         require(mode is not None, "Installed Obo files are read-only.")
         require(mode & 0o200, "This file is read-only.")
-        require(item["sha256"] == sha, "Source changed. Refresh Agent Configuration.")
+        require(item["sha256"] == sha, "Source changed. Refresh the Library.")
         if item["classification"] == SKILL:
-            require(item.get("skill"), "Register the skill source before editing.")
+            require(item.get("skill"), "Only local Library skills can be edited.")
         else:
             review_files.validate(Path(item["absolute"]), app.home, app.config)
         undo = draft is None
         if undo:
-            require(
-                self.undoable(item, mode), "No matching edit to undo. Refresh Agent Configuration."
-            )
+            require(self.undoable(item, mode), "No matching edit to undo. Refresh the Library.")
             row = app.db.execute(
                 """SELECT original FROM configuration_edits
                    WHERE project=? AND source=? AND path=? AND sha=?""",
@@ -774,7 +906,7 @@ class Configuration:
             raise Problem("Preview the changes again before saving.")
         _, key, mode, after, undo, report = plan
         before, current_mode = self.current(app, key)
-        require(mode == current_mode, "File permissions changed. Refresh Agent Configuration.")
+        require(mode == current_mode, "File permissions changed. Refresh the Library.")
         item = self.items[key]
         path = Path(item["absolute"])
         if report is not None:
@@ -817,6 +949,7 @@ class Configuration:
         part = self.parts.get(key)
         variants = []
         available = []
+        reading = None
         path = Path(item["absolute"])
         if part and part.text and not item["symbol"] and path.parent.name == "system-prompts":
             folder = path.parents[1]
@@ -828,25 +961,49 @@ class Configuration:
                     ref.startswith(("specs/", "instructions/"))
                     and ref in self.bundles[folder]
                     and ref not in restricted
-                    and ref != composition.REGISTRATION
                 ):
                     available.append({"name": label[0], "reference": "{{" + ref + "}}"})
             for variant in variants:
+                if "{{response}}" in part.source:
+                    sections = {}
+                    guidance.render(
+                        self.bundles[folder],
+                        sections=sections,
+                        active=variant["active"],
+                        reading=True,
+                    )
+                    variant["guidance"] = composition.blocks(sections[name])
+                    for section in variant["guidance"]:
+                        section["id"] = self.prompt_keys[folder / section["id"], ""]
                 for section in variant["sections"]:
                     section["id"] = self.prompt_keys[folder / section["id"], ""]
+        elif part and part.text and item.get("role") and "{{input:" in part.source:
+            folder = path.parents[1]
+            texts, _ = guidance.render(self.bundles[folder], reading=True)
+            reading = texts[path.relative_to(folder).as_posix()]
         body = None
         if item.get("skill"):
             try:
                 body = skills.split(text)[1]
             except Problem:
-                # Keep malformed registered skills visible for inspection.
+                # Keep malformed local skills visible for inspection.
                 pass
         view = (
             None
             if item["origin"] == "Obo built-in"
             else route_view(app, Path(item["absolute"]), item["classification"], item["lines"])
         )
+        flows = architecture.diagrams(self, app, item, text)
+        diagram = flows[0] if flows else None
         return {
+            "diagram": diagram,
+            "responseFormat": response_format(reading or part.text)
+            if item["classification"] == SPEC and item.get("role") and part and part.text
+            else None,
+            "otherDiagrams": flows[1:],
+            "harnessBlocks": list(harness_blocks(text, known=bool(item.get("role"))))
+            if diagram
+            else [],
             "routes": view.paths if view else None,
             "partialRoutes": bool(view and view.limited),
             "source": part.source if part else text,
@@ -854,6 +1011,7 @@ class Configuration:
             "skillBody": body,
             "undo": self.undoable(item, mode),
             "rendered": part.text if part else None,
+            "guidance": reading,
             "sections": self.prompt_sections(key, part),
             "variants": variants,
             "available": available,

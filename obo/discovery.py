@@ -11,7 +11,8 @@ from operator import itemgetter
 from pathlib import Path
 from statistics import median
 
-from . import guidance, libraries, model, signals, skills
+from . import contracts, guidance, model, skills
+from . import discovery_harness as harness
 from .common import MeteredReply, Problem, digest, require
 from .guidance import CLASSES, STATUSES
 
@@ -24,11 +25,12 @@ CREATE TABLE IF NOT EXISTS discovery_feedback(
 CREATE TABLE IF NOT EXISTS discovery_assessments(
  project TEXT, source TEXT, pattern TEXT, data TEXT, PRIMARY KEY(project,source,pattern));
 CREATE TABLE IF NOT EXISTS discovery_decisions(
- project TEXT, source TEXT, pattern TEXT, version TEXT, resolved INTEGER, registration TEXT, action TEXT,
+ project TEXT, source TEXT, pattern TEXT, version TEXT, resolved INTEGER, action TEXT,
  basis TEXT, decided TEXT, recurrence TEXT, previous_action TEXT,
  PRIMARY KEY(project,source,pattern));
 CREATE TABLE IF NOT EXISTS discovery_scans(
  project TEXT, source TEXT, question TEXT, answer TEXT, ref TEXT, pattern TEXT, title TEXT,
+ classification TEXT, observation TEXT, expected_behavior TEXT,
  PRIMARY KEY(project,source,ref,question,answer,pattern));
 CREATE TABLE IF NOT EXISTS discovery_runs(
  id INTEGER PRIMARY KEY, project TEXT, source TEXT, started TEXT, provider TEXT, size INTEGER,
@@ -37,45 +39,24 @@ CREATE TABLE IF NOT EXISTS discovery_runs(
 UPDATE discovery_runs SET state='interrupted' WHERE state='running';
 """
 
-BATCH = guidance.REQUESTS["scan_batch"]
+BATCH = harness.DEFAULTS["scan_batch"]
+
+
+def batch_size(config):
+    return config["discovery"]["scan_batch"] if "discovery" in config else BATCH
+
+
 LEGACY_CLASSES = ("User preference", "Product requirement", "Agent execution", "Other")
-ASSESS_PROMPT = guidance.text("system-prompts/discovery-assessment.md")
-SCAN_PROMPT = guidance.text("system-prompts/discovery-scan.md")
-PROMPT = guidance.text("system-prompts/discovery-diagnosis.md")
-REGISTRATION = guidance.text("instructions/registration.md")
+ASSESS_PROMPT = guidance.text(harness.PROMPTS["assessment"])
+SCAN_PROMPT = guidance.text(harness.PROMPTS["scan"])
+PROMPT = guidance.text(harness.PROMPTS["diagnosis"])
 # This file ships alongside the UI built from the same navigation definition.
 _navigation = Path(__file__).with_name("assets") / "navigation.json"
 NAVIGATION = json.loads(_navigation.read_text()) if _navigation.is_file() else None
 
 
-def registry(db, state):
-    # Keep paths, remotes and identities local. A registered checkout can go missing.
-    return [
-        {"name": Path(info["root"]).name, "available": not info.get("unavailable", False)}
-        for info, _ in libraries.listing(db, state)
-    ]
-
-
-def mentioned(sources, texts):
-    # Only disclose names already present in the approved text, never a full inventory.
-    words = {word.rstrip(".") for text in texts for word in re.findall(r"[\w.-]+", text)}
-    return [s for s in sources if len(s["name"]) <= 100 and s["name"] in words][:16]
-
-
-def current_obo(sources, examples):
-    texts = (
-        item[key]
-        for item in examples
-        for key in ("request", "reply", "feedback", "follow_up")
-        if key in item
-    )
-    return {
-        "navigation": NAVIGATION,
-        "registration": REGISTRATION,
-        "registered_count": len(sources),
-        "unavailable_count": sum(not s["available"] for s in sources),
-        "mentioned_registered_sources": mentioned(sources, texts),
-    }
+def current_obo():
+    return {guidance.MENU: NAVIGATION}
 
 
 def exchanges(db, config):
@@ -90,7 +71,8 @@ def exchanges(db, config):
              SELECT *, lag(ref) OVER (PARTITION BY path ORDER BY line) AS question
              FROM messages WHERE role='user'
            )
-           SELECT u.*, s.pattern, s.title, s.classification FROM users u
+           SELECT u.*, s.pattern, s.title, s.classification, s.observation, s.expected_behavior
+           FROM users u
            LEFT JOIN discovery_scans s ON s.project=? AND s.source=? AND s.ref=u.ref
                AND s.question=u.question AND s.answer=u.answer
            WHERE previous='assistant' AND u.question IS NOT NULL
@@ -135,7 +117,7 @@ def pending(db, config, offset, recheck=False):
                 recurring.add(key)
         if row["pattern"] != ("" if recheck else None):
             continue
-        if offset <= len(refs) < offset + BATCH:
+        if offset <= len(refs) < offset + batch_size(config):
             items.append(row)
         refs.append(row["ref"])
     return items, refs, len(scanned), len(first) - len(recurring)
@@ -202,7 +184,7 @@ def scan_metrics(db, config, today, backlog):
         "outputs": outputs,
         "peak_seconds": max(daily.values(), default=0),
         "per_minute": 60 * exchanges / seconds if seconds else None,
-        "pending_requests": ceil(backlog / BATCH),
+        "pending_requests": ceil(backlog / batch_size(config)),
     }
 
 
@@ -266,6 +248,7 @@ class Plan:
     scope: str
     parts: list[Part]
     previous: dict[str, tuple[str, str | None]]
+    asset_selection: list[dict[str, object]] | None = None
 
 
 def selected_rows(db, config, refs, recheck=False):
@@ -275,8 +258,9 @@ def selected_rows(db, config, refs, recheck=False):
     for row in exchanges(db, config):
         if row["pattern"] == ("" if recheck else None) and row["ref"] in wanted:
             available[row["ref"]] = row
-        elif row["pattern"]:
-            prior[row["pattern"]] = (row["title"], row["classification"])
+        # An older unclassified example must not erase a later classification.
+        elif (key := row["pattern"]) and (key not in prior or prior[key][1] is None):
+            prior[key] = (row["title"], row["classification"])
     require(len(available) == len(refs), "Evidence changed. Select exchanges again.")
     # Keep broad and rejected findings from earlier versions out of matching hints.
     for report in db.execute(
@@ -308,30 +292,32 @@ def read_exchanges(config, history, rows):
             "id": f"E{i}",
             "request": read(row["question"]),
             "reply": read(row["answer"]),
-            "follow_up": read(row["ref"]),
+            contracts.FOLLOW_UP: read(row["ref"]),
         }
         for i, row in enumerate(rows, 1)
     ]
 
 
-def request(config, examples, previous, sources):
+def request(config, examples, previous, assets=None):
     # New pattern titles can grow the context during a run. Keep every approved
     # exchange and trim only the oldest optional titles if the request grows.
-    keys = list(previous)[:64]
+    keys = list(previous)[: harness.effective(config)["previous_pattern_limit"]]
     while True:
         matches = {f"P{i}": key for i, key in enumerate(keys, 1)}
         context = {
             "previous": {label: previous[key][0] for label, key in matches.items()},
-            "previous_classifications": {label: previous[key][1] for label, key in matches.items()},
+            contracts.HISTORY: {label: previous[key][1] for label, key in matches.items()},
             "exchanges": examples,
-            "current_obo": current_obo(sources, examples),
+            guidance.SETUP: current_obo(),
         }
+        if assets:
+            context["current_assets"] = assets
         try:
             data = model.request(
                 config["connection"],
                 context,
-                SCAN_PROMPT,
-                output_tokens=guidance.REQUESTS["scan_output_tokens"],
+                guidance.compose(harness.PROMPTS["scan"], context),
+                output_tokens=harness.effective(config)["scan_output_tokens"],
             )
             return data, context, matches
         except model.InputTooLarge:
@@ -348,24 +334,28 @@ def preview(
     include_previous,
     token,
     scope,
-    sources,
     max_parts=None,
     *,
     recheck=False,
+    assets=None,
 ):
     available, prior = selected_rows(db, config, refs, recheck)
-    previous = {k: prior[k] for k in list(prior)[:64]} if include_previous else {}
+    previous = (
+        {k: prior[k] for k in list(prior)[: harness.effective(config)["previous_pattern_limit"]]}
+        if include_previous
+        else {}
+    )
     parts = []
     approved = {}
     requests = []
     offset = 0
     while offset < len(refs) and (max_parts is None or len(parts) < max_parts):
-        subset = refs[offset : offset + BATCH]
+        subset = refs[offset : offset + batch_size(config)]
         rows = [available[ref] for ref in subset]
         examples = read_exchanges(config, history, rows)
         while True:
             try:
-                data, _, matches = request(config, examples, previous, sources)
+                data, _, matches = request(config, examples, previous, assets)
                 break
             except model.InputTooLarge:
                 if len(examples) == 1:
@@ -375,7 +365,7 @@ def preview(
         parts.append(
             Part(
                 subset[:size],
-                digest([full_version(rows[:size], sources), NAVIGATION, examples]),
+                digest([full_version(rows[:size]), NAVIGATION, examples, assets]),
                 recheck,
             )
         )
@@ -392,42 +382,24 @@ def preview(
     }
 
 
-def prepare_part(db, config, history, part, previous, sources):
+def prepare_part(db, config, history, part, previous, assets=None):
     available, current = selected_rows(db, config, part.refs, part.recheck)
     rows = {f"E{i}": available[ref] for i, ref in enumerate(part.refs, 1)}
     examples = read_exchanges(config, history, rows.values())
     require(
-        digest([full_version(rows.values(), sources), NAVIGATION, examples]) == part.signature,
+        digest([full_version(rows.values()), NAVIGATION, examples, assets]) == part.signature,
         "Evidence changed. Review the request again.",
     )
     allowed = {key: title for key, title in previous.items() if current.get(key) == title}
-    data, context, matches = request(config, examples, allowed, sources)
+    data, context, matches = request(config, examples, allowed, assets)
     return data, context, rows, matches
 
 
 def check_assessment(value):
-    fields = {
-        "classification",
-        "target",
-        "status",
-        "new_asset",
-        "observation",
-        "recommendation",
-        "reasoning",
-        "exceptions",
-        "next_step",
-    }
+    fields = contracts.ASSESSMENT.keys()
     require(
         isinstance(value, dict)
-        and set(value) - {"registration_check"} == fields
-        and (
-            "registration_check" not in value
-            or value["registration_check"] == "policy"
-            or (
-                isinstance(value["registration_check"], str)
-                and re.fullmatch(r"source:[\w.-]{1,100}", value["registration_check"])
-            )
-        )
+        and set(value) == fields
         and all(
             isinstance(v, str) and v.strip()
             for k, v in value.items()
@@ -464,7 +436,7 @@ def draft_name(text):
 
 
 def distinct_requests(examples):
-    texts = (e.get("follow_up") or e.get("feedback", "") for e in examples)
+    texts = (e.get(contracts.FOLLOW_UP) or e.get("feedback", "") for e in examples)
     return len({" ".join(text.casefold().split()) for text in texts if text.strip()}) >= 2
 
 
@@ -487,8 +459,7 @@ def assessment(db, config, key):
 def navigation_scope(text):
     """Track the parts of Obo's navigation mentioned in a finding or its evidence."""
     text = text.casefold()
-    # A destination ends the command, so "open more files" and "open Git config"
-    # don't create a dependency on the More menu.
+    # "Open more files" does not refer to the More menu.
     end = r"(?=\s*(?:$|[.,:;!?→>])|\s+(?:and|then|to)\b)"
     home = bool(
         re.search(
@@ -514,63 +485,29 @@ def navigation_scope(text):
     return "both" if re.search(r"\bnavigation\b", text) else None
 
 
-def dependencies(title, report, sources, examples=(), observed=()):
+def dependencies(title, report, examples=(), *, observation=None):
     """Keep a local list of facts that can change the result of this check."""
     report = report or {}
-    text = title + " " + report.get("observation", "")
+    text = title + " " + (observation or report.get("observation", ""))
     navigation_text = "\n".join(
         [
             text,
             report.get("recommendation", ""),
             report.get("next_step", ""),
-            *(e[k] for e in examples for k in ("request", "feedback", "follow_up") if k in e),
+            *(
+                e[k]
+                for e in examples
+                for k in ("request", "feedback", contracts.FOLLOW_UP)
+                if k in e
+            ),
         ]
     )
     nav = navigation_scope(navigation_text)
-    check = report.get("registration_check", "")
-    names = set(observed)
-    if check.startswith("source:"):
-        names.add(check.removeprefix("source:"))
-    else:
-        texts = [text]
-        for example in examples:
-            texts.extend(example.get(k, "") for k in ("request", "reply", "feedback", "follow_up"))
-        names.update(s["name"] for s in mentioned(sources, texts))
-    return {"sources": sorted(names), "policy": check == "policy", "navigation": nav}
+    return {"navigation": nav}
 
 
-def observed_sources(db, config, key, refs):
-    # Match logged reads against registered folders without opening transcript paths.
-    folders = [
-        (Path(row["folder"]), Path(row["root"]).name)
-        for row in db.execute("SELECT folder,root FROM libraries")
-    ]
-    if not folders:
-        return
-    for reply in db.execute(
-        """SELECT a.path,a.line,q.line AS start FROM discovery_scans s
-           JOIN turns a ON a.ref=s.answer JOIN turns q ON q.ref=s.question
-           WHERE s.project=? AND s.source=? AND s.pattern=?
-           AND s.ref IN (SELECT value FROM json_each(?))""",
-        (config["project"], config["source"], key, json.dumps(refs)),
-    ):
-        for event in signals.trace(db, reply)["events"]:
-            if event["line"] <= reply["start"] or event["event"] not in (
-                "File read",
-                "Skill block",
-            ):
-                continue
-            path = Path(event["path"])
-            if path.name == "SKILL.md":
-                for folder, name in folders:
-                    if path.is_relative_to(folder):
-                        yield name
-
-
-def implementation(scope, sources):
+def implementation(scope):
     facts = {}
-    if scope["policy"]:
-        facts["policy"] = REGISTRATION
     for field in ("home", "more"):
         if scope["navigation"] in (field, "both"):
             facts[field] = (NAVIGATION or {}).get(field)
@@ -578,8 +515,6 @@ def implementation(scope, sources):
         for tab in ("terminal", "metrics"):
             if tab in NAVIGATION:
                 facts[tab] = NAVIGATION[tab]
-    for name in scope["sources"]:
-        facts["source:" + name] = sorted(s["available"] for s in sources if s["name"] == name)
     return facts
 
 
@@ -590,29 +525,23 @@ def decision(db, config, key):
     ).fetchone()
 
 
-def basis(title, report, sources):
-    scope = (report or {}).get("dependencies") or dependencies(title, report, sources)
-    return json.dumps({"scope": scope, "facts": implementation(scope, sources)})
+def basis(title, report):
+    scope = (report or {}).get("dependencies") or dependencies(title, report)
+    return json.dumps({"scope": scope, "facts": implementation(scope)})
 
 
-def upgrade_decisions(db, config, sources):
-    # Earlier versions kept only a hash of the entire registry. Preserve decisions
-    # and start watching their specific dependencies from the upgrade onwards.
+def upgrade_decisions(db, config):
+    # Keep older decisions and track their individual dependencies from this upgrade.
     if config:
         for key, rows in groups(db, config).items():
             report = assessment(db, config, key)
             if not report or "dependencies" in report:
                 continue
-            report["dependencies"] = dependencies(
-                rows[0]["title"],
-                report,
-                sources,
-                observed=observed_sources(db, config, key, report["citations"]),
-            )
+            report["dependencies"] = dependencies(rows[0]["title"], report)
             if legacy_nav := report.pop("navigation_check", None):
                 report["dependencies"]["navigation"] = legacy_nav
-            current = version(rows, sources, report)
-            legacy = full_version(rows, sources)
+            current = version(rows, report)
+            legacy = full_version(rows)
             scope = (config["project"], config["source"], key)
             db.execute(
                 """UPDATE discovery_feedback SET diagnosis=json_set(diagnosis,'$.version',?)
@@ -636,7 +565,7 @@ def upgrade_decisions(db, config, sources):
             """UPDATE discovery_decisions SET basis=?, decided=?
                WHERE project=? AND source=? AND pattern=?""",
             (
-                basis(row["title"] or "", report, sources),
+                basis(row["title"] or "", report),
                 datetime.now(UTC).isoformat(),
                 row["project"],
                 row["source"],
@@ -653,7 +582,7 @@ def cited_target(name, examples):
     for example in examples:
         if any(
             literal.search(example.get(k, ""))
-            for k in ("request", "reply", "feedback", "follow_up")
+            for k in ("request", "reply", "feedback", contracts.FOLLOW_UP)
         ):
             return name
         if any(skill.get("name") == name for skill in example.get("observed_skills", [])):
@@ -662,33 +591,47 @@ def cited_target(name, examples):
 
 
 def save_assessment(
-    db, config, key, value, refs, rows, sources, created, examples, *, matched=False
+    db, config, key, value, refs, rows, created, examples, *, matched=False, assets=None
 ):
     # A different exchange in the same batch cannot supply a source for this pattern.
     value = value.copy()
-    value["target"] = cited_target(value["target"], examples)
+    name = value["target"]
+    value["target"] = cited_target(name, examples)
+    if assets:
+        value["asset_context"] = digest(assets)
+        # A name-only listing does not establish responsibility. An explicitly shared
+        # definition can support a target even when the conversation omitted its name.
+        candidates = [
+            item
+            for item in assets["items"]
+            if item["name"] == name and item["kind"] + " improvement" == value["classification"]
+        ]
+        if len(candidates) == 1 and candidates[0].get("text", "").strip():
+            value["target"] = name
     if proposes_skill(value):
         require(distinct_requests(examples), "Select two distinct requests for a new skill.")
-    check = value.get("registration_check", "")
-    if check == "policy" and not any(
-        re.search(r"\bobo\b", e[k], re.IGNORECASE)
-        for e in examples
-        for k in ("request", "feedback", "follow_up", "reply")
-        if k in e
+    observation = rows[0]["observation"]
+    # Preserve a legacy observation before reassessment replaces its only copy.
+    if (
+        not observation
+        and (previous := assessment(db, config, key))
+        and previous.get("observation")
+        and previous["version"] == version(rows, previous)
     ):
-        value.pop("registration_check")
-    if check.startswith("source:"):
-        name = check.removeprefix("source:")
-        texts = (e[k] for e in examples for k in ("request", "feedback", "follow_up") if k in e)
-        if not mentioned([{"name": name}], texts):
-            value.pop("registration_check")
-    value["dependencies"] = dependencies(
-        rows[0]["title"], value, sources, examples, observed_sources(db, config, key, refs)
-    )
+        observation = previous["observation"]
+        db.executemany(
+            """UPDATE discovery_scans SET observation=?
+               WHERE project=? AND source=? AND pattern=? AND ref=? AND observation IS NULL""",
+            [
+                (observation, config["project"], config["source"], key, ref)
+                for ref in previous["citations"]
+            ],
+        )
+    value["dependencies"] = dependencies(rows[0]["title"], value, examples, observation=observation)
     result = {
         **value,
         "citations": refs,
-        "version": version(rows, sources, value),
+        "version": version(rows, value),
         "created": created,
         "model": config["connection"]["model"],
         "matched": matched,
@@ -744,13 +687,13 @@ def fresh_correction(stamp, decided, quote, text, title):
         return False
 
 
-def parse_scan(db, config, context, rows, matches, result, sources):
+def parse_scan(db, config, context, rows, matches, result):
     error = "Invalid discovery patterns or citations. Review the request and try again."
     require(isinstance(result, dict) and set(result) == {"patterns"}, error)
     patterns = result["patterns"]
     require(isinstance(patterns, list) and len(patterns) <= 32, error)
     labels = defaultdict(dict)
-    follow_ups = {e["id"]: e["follow_up"] for e in context["exchanges"]}
+    follow_ups = {e["id"]: e[contracts.FOLLOW_UP] for e in context["exchanges"]}
     references = {
         i
         for i, text in follow_ups.items()
@@ -769,27 +712,27 @@ def parse_scan(db, config, context, rows, matches, result, sources):
             and len(set(ids)) == len(ids),
             error,
         )
-        fields = set(pattern) - {"assessment"}
+        fields = set(pattern) - {"observation", "expected_behavior"}
         report = pattern.get("assessment")
         if isinstance(report, dict) and report.get("classification") in LEGACY_CLASSES:
             # Ignore a broad label without losing valid findings in the same batch.
             continue
-        if (
-            "title" in pattern
-            and len(ids) == 1
-            and isinstance(report, dict)
-            and set(report) == {"classification"}
-        ):
-            require(report["classification"] in CLASSES, error)
-        else:
+        if "assessment" in pattern:
             report = check_assessment(report)
+            fields.remove("assessment")
+            category = report["classification"]
+        else:
+            category = None
+        observation = pattern.get("observation")
+        expected = pattern.get("expected_behavior")
+        require(all(isinstance(s, str) and s.strip() for s in (observation, expected)), error)
         if fields - {"recurrence"} == {"match", "citations"}:
             match = pattern["match"]
             require(isinstance(match, str) and match in matches, error)
             key, title = matches[match], context["previous"][match]
             require(
-                context["previous_classifications"][match] in (None, report["classification"]),
-                error,
+                context[contracts.HISTORY][match] in (None, category),
+                "Invalid discovery assessment. Preserve the earlier category.",
             )
             proof = pattern.get("recurrence", {})
             require(
@@ -803,14 +746,6 @@ def parse_scan(db, config, context, rows, matches, result, sources):
             saved = decision(db, config, key) if db is not None else None
             protected = saved and (saved["resolved"] or saved["action"])
             decided = saved["decided"] if saved and protected else None
-            if not saved and db is not None:
-                prior = assessment(db, config, key)
-                check = (prior or {}).get("registration_check", "")
-                if (check == "policy" and prior["status"] == "Potentially resolved") or (
-                    check.startswith("source:")
-                    and registered(sources, check.removeprefix("source:"))
-                ):
-                    decided = prior["created"]
             ids = [i for i in ids if i not in references]
             if decided or "recurrence" in pattern:
                 ids = [
@@ -829,21 +764,23 @@ def parse_scan(db, config, context, rows, matches, result, sources):
             if not ids:
                 continue
         else:
-            require(fields == {"title", "citations"}, error)
+            require(fields == {"title", "citations"} and (not report or len(ids) >= 2), error)
             title = pattern["title"]
             require(
-                isinstance(title, str) and title.isprintable() and 0 < len(title.strip()) <= 120,
+                isinstance(title, str) and title.isprintable() and 0 < len(title.strip()) <= 240,
                 error,
             )
             title = title.strip()
             ids = [i for i in ids if i not in references]
             if not ids:
                 continue
-            key = digest([report["classification"], title, sorted(rows[i]["ref"] for i in ids)])
+            key = digest([category, title, sorted(rows[i]["ref"] for i in ids)])
         require(key not in seen, error)
-        seen[key] = (title, report["classification"])
-        # Never attribute a mixed assessment to just the surviving citations.
-        if ids == pattern["citations"] and "status" in report:
+        seen[key] = (title, category)
+        # Never attribute a mixed summary to just the surviving citations.
+        if ids != pattern["citations"]:
+            observation = expected = None
+        elif report:
             reports[key] = (
                 report,
                 [rows[i]["ref"] for i in ids],
@@ -851,15 +788,13 @@ def parse_scan(db, config, context, rows, matches, result, sources):
                 [e for e in context["exchanges"] if e["id"] in ids],
             )
         for i in ids:
-            labels[i][key] = title
+            labels[i][key] = (title, category, observation, expected)
 
     return labels, seen, reports, recurrences
 
 
-def save_scan(db, config, context, rows, matches, result, created, sources, *, recheck=False):
-    labels, seen, reports, recurrences = parse_scan(
-        db, config, context, rows, matches, result, sources
-    )
+def save_scan(db, config, context, rows, matches, result, created, *, recheck=False):
+    labels, seen, reports, recurrences = parse_scan(db, config, context, rows, matches, result)
     if recheck:
         # Replace only the approved negatives, atomically with their new results.
         db.executemany(
@@ -872,7 +807,8 @@ def save_scan(db, config, context, rows, matches, result, created, sources, *, r
         )
     # Save negative results too, so a later retry skips every completed exchange.
     db.executemany(
-        "INSERT INTO discovery_scans VALUES(?,?,?,?,?,?,?,?)",
+        """INSERT INTO discovery_scans(project,source,question,answer,ref,pattern,title,
+               classification,observation,expected_behavior) VALUES(?,?,?,?,?,?,?,?,?,?)""",
         [
             (
                 config["project"],
@@ -881,11 +817,10 @@ def save_scan(db, config, context, rows, matches, result, created, sources, *, r
                 row["answer"],
                 row["ref"],
                 key,
-                title,
-                seen[key][1] if key else None,
+                *finding,
             )
             for label, row in rows.items()
-            for key, title in (labels[label] or {"": ""}).items()
+            for key, finding in (labels[label] or {"": ("", None, None, None)}).items()
         ],
     )
     if reports:
@@ -909,10 +844,10 @@ def save_scan(db, config, context, rows, matches, result, created, sources, *, r
                     report,
                     refs,
                     recurring[key],
-                    sources,
                     created,
                     examples,
                     matched=matched,
+                    assets=context.get("current_assets"),
                 )
     for key, stamp in recurrences.items():
         db.execute(
@@ -933,24 +868,25 @@ def feedback(db, config, key):
     return bool(row[0]), json.loads(row[1]) if row[1] else None
 
 
-def registered(sources, name):
-    matches = [s for s in sources if s["name"] == name]
-    return len(matches) == 1 and matches[0]["available"]
-
-
-def placement(saved, current, report, sources, rows):
+def placement(saved, current, report, rows):
+    if (
+        not report
+        and not saved
+        and any(row["classification"] is None and row["observation"] for row in rows)
+    ):
+        return "verify", "The asset category is undetermined. Assess the supporting examples.", None
     # Keep rejected legacy findings out of the queue without overriding user decisions.
     if not saved and report and report.get("rating") not in (None, "Valid"):
         return "earlier", "Earlier evidence did not support this finding as proposed.", None
     # A changed local fact may invalidate a resolution, but cannot establish scope.
     if saved or report:
-        result = _check_resolution(saved, current, report, sources, rows)
+        result = _check_resolution(saved, current, report, rows)
         if result[0] == "resolved" or (report and report.get("classification") in CLASSES):
             return result
     return "earlier", "Reassess these examples to check for a specific improvement.", None
 
 
-def _check_resolution(saved, current, report, sources, rows):
+def _check_resolution(saved, current, report, rows):
     if saved:
         if saved["recurrence"]:
             return (
@@ -958,64 +894,22 @@ def _check_resolution(saved, current, report, sources, rows):
                 f"A follow-up on {saved['recurrence'][:10]} may report the problem again. Check the new evidence.",
                 None,
             )
-        name = saved["registration"]
-        if name:
-            if registered(sources, name):
-                return "resolved", f"{name} is registered and available in Obo.", None
-            if saved["resolved"] or any(s["name"] == name for s in sources):
-                return "verify", f"Check the registration for {name} in Settings.", None
         baseline = json.loads(saved["basis"])
-        facts = implementation(baseline["scope"], sources)
+        facts = implementation(baseline["scope"])
         for field in ("home", "terminal", "metrics", "more"):
             if facts.get(field) != baseline["facts"].get(field):
                 return "verify", "Obo’s navigation changed. Check the current interface.", None
-        for field, original in baseline["facts"].items():
-            if facts[field] != original:
-                if field == "policy":
-                    return "verify", "Obo’s registration rules changed.", None
-                return (
-                    "verify",
-                    f"Check the registration for {field.removeprefix('source:')} in Settings.",
-                    None,
-                )
+        if any(k == "policy" or k.startswith("source:") for k in baseline["facts"]):
+            return "verify", "The previous source check is obsolete. Reassess this finding.", None
         if saved["resolved"]:
             return "resolved", "You confirmed this was resolved.", None
-        if name and saved["action"]:
-            return "inbox", f"Obo has no registered source named {name}.", saved["action"]
         if saved["action"] and report and report.get("new_asset"):
             kind = report["classification"].removesuffix(" improvement").lower()
             return "inbox", f"You confirmed the need for this {kind}.", saved["action"]
         if saved["action"]:
             return "inbox", "You confirmed the problem still exists.", saved["action"]
         return "verify", "Reopened for verification.", None
-    # Registration can satisfy a previously unmet requirement. Recheck only
-    # when the cited exchanges still cover the group or the report is current.
     fresh = report["version"] == current
-    covered = valid_citations(report["citations"], [r["ref"] for r in rows])
-    check = report.get("registration_check", "")
-    if (fresh or covered) and report["status"] != "Unclear":
-        if check == "policy" and report["status"] == "Potentially resolved":
-            return (
-                "resolved",
-                "Obo already requires registration before reviewing, editing or linking existing skills.",
-                None,
-            )
-        if check.startswith("source:"):
-            name = check.removeprefix("source:")
-            if registered(sources, name):
-                if fresh and report["status"] == "Needs review":
-                    return (
-                        "verify",
-                        f"{name} is registered, but the assessment suggests more work.",
-                        None,
-                    )
-                return "resolved", f"{name} is registered and available in Obo.", None
-            if fresh and registration_target(report, sources):
-                return (
-                    "inbox",
-                    f"Obo has no registered source named {name}.",
-                    f"Open Settings and add {name} under Registered skill sources.",
-                )
     if not fresh:
         return "verify", "The assessment needs a fresh check.", None
     if report.get("new_asset"):
@@ -1024,37 +918,27 @@ def _check_resolution(saved, current, report, sources, rows):
     return "verify", "The conversations don’t establish whether this still happens.", None
 
 
-def registration_target(report, sources):
-    """Offer registration only for a cited, currently missing source."""
-    check = (report or {}).get("registration_check", "")
-    if check.startswith("source:") and report["status"] == "Needs review":
-        name = check.removeprefix("source:")
-        if not any(s["name"] == name for s in sources):
-            return name
-    return None
-
-
-def cards(db, config, sources):
+def cards(db, config):
     cards = []
     for key, rows in groups(db, config).items():
         title = rows[0]["title"]
         dismissed, diagnosis = feedback(db, config, key)
         report = assessment(db, config, key)
-        current = version(rows, sources, report)
+        current = version(rows, report)
         saved = decision(db, config, key)
         if dismissed:
             status, bucket, reason, action = "dismissed", "dismissed", "", None
         else:
-            bucket, reason, action = placement(saved, current, report, sources, rows)
+            bucket, reason, action = placement(saved, current, report, rows)
             status = "analysed" if diagnosis else "new"
             if any(r and r["version"] != current for r in (report, diagnosis)):
                 status = "changed"
-        registration = None
-        if bucket == "inbox":
-            registration = saved["registration"] if saved else registration_target(report, sources)
+        # Older ratings used the observation saved inside the assessment.
         rating_fields = [
-            (report or {}).get(k)
-            for k in ("classification", "observation", "recommendation", "citations")
+            (report or {}).get("classification"),
+            (report or {}).get("observation", rows[0]["observation"]),
+            (report or {}).get("recommendation"),
+            (report or {}).get("citations"),
         ]
         if report and report.get("new_asset"):
             # Preserve the fingerprint of earlier manual skill ratings.
@@ -1070,7 +954,6 @@ def cards(db, config, sources):
                 "bucket": bucket,
                 "reason": reason,
                 "action": action,
-                "registration_source": registration,
                 "previous_action": (saved["action"] or saved["previous_action"])
                 if saved and bucket in ("verify", "earlier")
                 else None,
@@ -1090,16 +973,15 @@ def exchange_refs(rows):
     return [[row["question"], row["answer"], row["ref"]] for row in rows]
 
 
-def full_version(rows, sources):
-    # Preview approvals bind the entire registry, as did pre-upgrade reports.
-    return digest([exchange_refs(rows), REGISTRATION, sources])
+def full_version(rows):
+    return digest(exchange_refs(rows))
 
 
-def version(rows, sources, report):
+def version(rows, report):
     if report and "dependencies" not in report:
-        return full_version(rows, sources)
-    scope = report["dependencies"] if report else dependencies(rows[0]["title"], None, sources)
-    return digest([exchange_refs(rows), implementation(scope, sources)])
+        return full_version(rows)
+    scope = report["dependencies"] if report else dependencies(rows[0]["title"], None)
+    return digest([exchange_refs(rows), implementation(scope)])
 
 
 def focus(text, tokens):
@@ -1171,7 +1053,7 @@ def excerpt(text, limit=1600):
     return text[: limit // 2] + "\n[… excerpt shortened …]\n" + text[-limit // 2 :]
 
 
-def context(detail, refs):
+def context(detail, refs, assets=None):
     examples = [
         {
             "id": item["correction"]["ref"],
@@ -1179,9 +1061,9 @@ def context(detail, refs):
             "reply": excerpt(item["reply"]["text"]),
             "feedback": excerpt(item["correction"]["text"]),
             "observed_skills": [
-                {k: skill[k] for k in ("name", "event", "line", "via_alias") if k in skill}
+                {k: skill[k] for k in ("name", "event", "line", contracts.ALIAS) if k in skill}
                 for skill in item["skills"]
-                if skill["registered"]
+                if skill["managed"]
             ],
         }
         for item in detail["examples"]
@@ -1189,12 +1071,14 @@ def context(detail, refs):
     ]
     if not examples or len(examples) != len(refs):
         raise Problem("Choose examples from the current discovery.")
-    result = {"examples": examples, "current_obo": current_obo(detail["sources"], examples)}
+    result = {"examples": examples, guidance.SETUP: current_obo()}
+    if assets:
+        result["current_assets"] = assets
     category = (detail["assessment"] or {}).get("classification")
     if category in CLASSES:
         result["classification"] = category
     if (detail["assessment"] or {}).get("new_asset"):
-        result["new_asset"] = True
+        result[contracts.NEW_ASSET] = True
     return result
 
 

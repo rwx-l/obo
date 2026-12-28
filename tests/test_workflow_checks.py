@@ -141,10 +141,10 @@ def test_check_reviewed_change_and_revision(workspace):
 def test_obo_roles_and_shared_dependencies(workspace):
     f = workspace
     shutil.copytree(guidance.ROOT, f.project / "obo/agent")
-    registration = asset(f.app, "How Obo manages skills")
-    assert registration["classification"] == "Instruction improvement"
-    assert "scanning" in registration["role"]["when"]
-    assert "current_obo" not in registration["purpose"]
+    setup = asset(f.app, "Limits of setup evidence")
+    assert setup["classification"] == "Instruction improvement"
+    assert "discovery" in setup["role"]["when"]
+    assert "current_obo" not in setup["purpose"]
     item = asset(f.app, "Discovery assessment")
     source = f.app.configuration_detail(item["id"])["source"]
     draft = source.replace("{{specs/assessment.md}}", "{{invalid}}")

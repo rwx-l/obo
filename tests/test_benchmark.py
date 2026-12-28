@@ -22,7 +22,7 @@ def local(tmp_path):
 def perfect(_, data):
     context = json.loads(data["messages"][1]["content"])
     assert data["messages"][0]["content"] == discovery.SCAN_PROMPT
-    assert context["current_obo"]["registered_count"] == 0
+    assert context["current_obo"].keys() == {"navigation"}
     patterns = []
     for category in discovery.CLASSES:
         ids = [
@@ -34,13 +34,16 @@ def perfect(_, data):
             )
         ]
         if ids:
-            prior = {v: k for k, v in context["previous_classifications"].items()}
+            prior = {v: k for k, v in context["previous"].items()}
             name = {"match": prior[category]} if category in prior else {"title": category}
+            if "match" in name or len(ids) >= 2:
+                name["assessment"] = {**PACKAGE_ASSESSMENT, "classification": category}
             patterns.append(
                 {
                     **name,
+                    "observation": "The reply omitted the requested procedure.",
+                    "expected_behavior": "Follow the specified procedure.",
                     "citations": ids,
-                    "assessment": {**PACKAGE_ASSESSMENT, "classification": category},
                 }
             )
     return MeteredReply({"patterns": patterns}, 200, 100)
@@ -127,6 +130,9 @@ def test_same_category_wrong_citations_and_duplicates_count_as_errors():
     empty = benchmark.score([[], [], [], []])
     assert empty["recall"] == empty["f1"] == 0
     assert empty["precision"] is None and empty["repeatability"] is None
+    # A negative example has no expected category. An unclassified finding
+    # on that example is still a false positive.
+    assert benchmark.score([[(None, [5])], [], [], []])["citations"] == 0
 
 
 def test_assessment_omits_self_rating_and_preserves_legacy_ratings(local):

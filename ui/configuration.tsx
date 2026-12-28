@@ -7,6 +7,7 @@ import {
   MessagesSquare,
   Workflow,
   ArrowUpRight,
+  ArrowLeft,
   Plus,
   Pencil,
   Undo2,
@@ -19,7 +20,6 @@ import {
   type Discovery,
   type Pattern,
   type Info,
-  type ProjectLink,
 } from "./api";
 import { Dialog } from "./common";
 import {
@@ -30,6 +30,8 @@ import {
 } from "./review";
 import { Diff } from "./diff";
 import { HarnessLibrary } from "./harnesses";
+import { DiscoveryHarness } from "./discoveryHarness";
+import { HarnessFlow } from "./harnessFlow";
 import { DiscoveryReview } from "./discoveryReview";
 import "./configuration.css";
 
@@ -42,13 +44,13 @@ const categories = [
 ] as const;
 
 type Props = {
+  update: (info: Info) => void;
   initial?: Pattern;
   info: Info;
   revision: number;
   open: (ref: string) => void;
   selected: string[];
   skill: (id: string, sha: string) => void;
-  settings: () => void;
 };
 
 export function AgentConfiguration(props: Props) {
@@ -59,8 +61,13 @@ export function AgentConfiguration(props: Props) {
   const [query, search] = useState("");
   const [target, setTarget] = useState(props.initial?.target);
   const [asset, choose] = useState("");
+  const [trail, setTrail] = useState<{ id: string; node?: string }[]>([]);
+  const [node, selectNode] = useState<string>();
+  function resetFlow() {
+    setTrail([]);
+    selectNode(undefined);
+  }
   const [change, saved] = useState<{ path: string; undo: boolean }>();
-  const [backup, remember] = useState<{ id: string; path: string }>();
   const [failure, warn] = useState("");
   const [reload, refresh] = useState(0);
   const [managing, manage] = useState(false);
@@ -129,11 +136,14 @@ export function AgentConfiguration(props: Props) {
     filter(item.classification);
     choose(item.id);
   }
+  const last = trail.at(-1);
+  const parent = items.find((i) => i.id === last?.id);
   async function register() {
     wait(true);
     try {
       const id = await call("register_harness");
       if (id) {
+        resetFlow();
         setTarget(null);
         search("");
         choose(id);
@@ -147,13 +157,14 @@ export function AgentConfiguration(props: Props) {
     <div className="split configuration">
       <aside>
         <div className="configFilters">
-          <h2>Agent Configuration</h2>
+          <h2>Library</h2>
           <input
             type="search"
             placeholder="Search all categories"
-            aria-label="Search agent configuration"
+            aria-label="Search Library"
             value={query}
             onChange={(e) => {
+              resetFlow();
               setTarget(null);
               search(e.target.value);
             }}
@@ -164,6 +175,7 @@ export function AgentConfiguration(props: Props) {
               aria-label={label}
               aria-pressed={!term && id === category}
               onClick={() => {
+                resetFlow();
                 setTarget(null);
                 filter(id);
                 choose("");
@@ -213,7 +225,10 @@ export function AgentConfiguration(props: Props) {
               key={item.id}
               aria-pressed={item === current}
               title={item.absolute}
-              onClick={() => choose(item.id)}
+              onClick={() => {
+                resetFlow();
+                choose(item.id);
+              }}
             >
               <b>
                 {item.role?.title ??
@@ -231,12 +246,6 @@ export function AgentConfiguration(props: Props) {
                   " · " +
                     categories.find((c) => c[0] === item.classification)?.[1]}
               </small>
-              {item.duplicate && (
-                <small className="controlLabel">Identical copies</small>
-              )}
-              {item.linked && (
-                <small className="controlLabel">Linked to this project</small>
-              )}
               {!!item.controls?.length && (
                 <small className="controlLabel">{item.purpose}</small>
               )}
@@ -255,7 +264,31 @@ export function AgentConfiguration(props: Props) {
           key={current.id}
           item={current}
           items={data.items}
-          go={go}
+          node={node}
+          selectNode={selectNode}
+          back={
+            parent && (
+              <button
+                className="link"
+                onClick={() => {
+                  setTrail(trail.slice(0, -1));
+                  selectNode(last?.node);
+                  go(parent);
+                }}
+              >
+                <ArrowLeft /> Back to {parent.role?.title ?? parent.name}
+              </button>
+            )
+          }
+          go={(next, step) => {
+            if (step || trail.length) {
+              setTrail(
+                [...trail, { id: current.id, node: step ?? node }].slice(-16),
+              );
+              selectNode(undefined);
+            }
+            go(next);
+          }}
           props={props}
           refresh={rescan}
           changed={change?.path === current.absolute ? change : undefined}
@@ -264,8 +297,6 @@ export function AgentConfiguration(props: Props) {
             saved({ path: current.absolute, undo });
             rescan();
           }}
-          backup={backup?.id === current.id ? backup.path : undefined}
-          remember={remember}
         />
       ) : (
         <main className="empty">
@@ -300,29 +331,41 @@ function Asset({
   item,
   items,
   go,
+  back,
+  node,
+  selectNode,
   props,
   refresh,
   changed,
   done,
-  backup,
-  remember,
 }: {
   item: AgentAsset;
   items: AgentAsset[];
-  go: (item: AgentAsset) => void;
+  go: (item: AgentAsset, step?: string) => void;
+  back?: React.ReactNode;
+  node?: string;
+  selectNode: (id: string) => void;
   props: Props;
   refresh: () => void;
   changed?: { undo: boolean };
   done: (undo: boolean) => void;
-  backup?: string;
-  remember: (backup: { id: string; path: string }) => void;
 }) {
   const [detail, show] = useState<ConfigurationDetail>();
   const [failure, warn] = useState("");
-  const [raw, setRaw] = useState(false);
+  const [view, setView] = useState<"default" | "assembled" | "source">(
+    "default",
+  );
+  const raw = view === "source";
+  const setRaw = (show: boolean) => setView(show ? "source" : "default");
   const [index, selectVariant] = useState(0);
   const variant = detail?.variants[index] ?? detail?.variants[0];
-  const sections = variant?.sections ?? detail?.sections ?? [];
+  const expanded =
+    variant?.guidance || detail?.guidance ? "assembled" : "default";
+  const sections =
+    (view === "default" && variant?.guidance) ||
+    variant?.sections ||
+    detail?.sections ||
+    [];
   const spec = item.classification === "Spec improvement" && !!item.role;
   const sourceButton = useRef<HTMLButtonElement>(null);
   const [controlIndex, selectControl] = useState(0);
@@ -356,6 +399,14 @@ function Asset({
     };
   }, [item]);
   const byId = new Map(items.map((i) => [i.id, i]));
+  const diagrams = detail?.diagram
+    ? [detail.diagram, ...detail.otherDiagrams]
+    : [];
+  const [flowIndex, switchFlow] = useState(0);
+  const flow =
+    diagrams.find((d) => "nodes" in d && d.nodes.some((n) => n.id === node)) ??
+    diagrams[flowIndex] ??
+    diagrams[0];
   const parts = new Set(item.includes);
   for (const id of parts)
     for (const child of byId.get(id)!.includes) parts.add(child);
@@ -388,7 +439,7 @@ function Asset({
                   title={entry.absolute}
                   onClick={() => go(entry)}
                 >
-                  {entry.name}
+                  {entry.role?.title ?? entry.name}
                 </button>
               ))}
             </div>
@@ -417,9 +468,7 @@ function Asset({
         discovery.version !== match.version ||
         (!item.skill && file?.sha256 !== item.sha256)
       )
-        throw Error(
-          "The discovery or file changed. Refresh Agent Configuration.",
-        );
+        throw Error("The discovery or file changed. Refresh the Library.");
       launch({ detail: discovery, id });
     } catch (e) {
       warn(e instanceof Error ? e.message : "Unable to open this review.");
@@ -433,9 +482,35 @@ function Asset({
       e.reply,
       e.correction,
     ]) ?? [];
+  const views = (label: string) => (
+    <div className="configView">
+      {expanded === "assembled" && (
+        <button
+          aria-pressed={view === "default"}
+          onClick={() => setView("default")}
+        >
+          Guidance
+        </button>
+      )}
+      <button
+        aria-pressed={view === expanded}
+        onClick={() => setView(expanded)}
+      >
+        {label}
+      </button>
+      <button
+        ref={sourceButton}
+        aria-pressed={raw}
+        onClick={() => setRaw(true)}
+      >
+        Source
+      </button>
+    </div>
+  );
   return (
     <main>
       <div className="scroll configBody">
+        {back}
         <div className="eyebrow">
           {categories.find((c) => c[0] === item.classification)?.[1]} ·{" "}
           {item.origin}
@@ -471,13 +546,64 @@ function Asset({
             </>
           )
         )}
+        {item.discoveryHarness && <DiscoveryHarness update={props.update} />}
+        {flow && (
+          <>
+            {views("Overview")}
+            <div hidden={raw}>
+              {diagrams.length > 1 && (
+                <div
+                  className="configView"
+                  role="group"
+                  aria-label="Discovery operation"
+                >
+                  {diagrams.map((d, i) => (
+                    <button
+                      key={i}
+                      aria-pressed={flow === d}
+                      onClick={() => {
+                        switchFlow(i);
+                        selectNode(
+                          "nodes" in d
+                            ? (
+                                d.nodes.find(
+                                  (n) =>
+                                    n.assetId &&
+                                    byId.get(n.assetId)?.classification ===
+                                      "System prompt improvement",
+                                ) ?? d.nodes[0]
+                              ).id
+                            : "",
+                        );
+                      }}
+                    >
+                      {("title" in d && d.title) || "Flow " + (i + 1)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {"error" in flow ? (
+                <small role="alert">{flow.error}</small>
+              ) : (
+                <HarnessFlow
+                  key={diagrams.indexOf(flow)}
+                  diagram={flow}
+                  items={byId}
+                  selected={node}
+                  choose={selectNode}
+                  open={go}
+                />
+              )}
+            </div>
+          </>
+        )}
         {detail && (
           <WorkflowRoutes
             data={detail}
             jump={(id) => {
               const entry = byId.get(id);
               if (entry) go(entry);
-              else warn("Refresh Agent Configuration to open this prompt.");
+              else warn("Refresh the Library to open this prompt.");
             }}
           />
         )}
@@ -542,28 +668,6 @@ function Asset({
             )}
           </>
         ) : null}
-        {item.linked && (
-          <section className="configCard">
-            <strong>Linked to this project</strong>
-            <code>{item.linked}</code>
-            {backup && (
-              <small>
-                Original folder saved at <code>{backup}</code>
-              </small>
-            )}
-          </section>
-        )}
-        {item.duplicate && (
-          <DuplicateSkills
-            copies={items.filter((i) => i.duplicate === item.duplicate)}
-            current={item}
-            done={(target, path) => {
-              remember({ id: target.id, path });
-              go(target);
-              refresh();
-            }}
-          />
-        )}
         {item.skill ? (
           <button onClick={() => props.skill(item.skill!, item.sha256)}>
             Open in Skills <ArrowUpRight />
@@ -571,9 +675,7 @@ function Asset({
         ) : (
           item.origin !== "Obo built-in" &&
           item.classification === "Skill improvement" && (
-            <button onClick={props.settings}>
-              Register skill source in Settings
-            </button>
+            <small>Read only · Outside the local Library</small>
           )
         )}
         {item.origin === "Obo built-in" && (
@@ -623,22 +725,13 @@ function Asset({
               </div>
             )}
             {detail.rendered !== null ? (
-              <div className="configView">
-                <button aria-pressed={!raw} onClick={() => setRaw(false)}>
-                  {spec
-                    ? "Response format"
-                    : item.classification === "System prompt improvement"
-                      ? "Prompt text"
-                      : "Expanded text"}
-                </button>
-                <button
-                  ref={sourceButton}
-                  aria-pressed={raw}
-                  onClick={() => setRaw(true)}
-                >
-                  Source
-                </button>
-              </div>
+              views(
+                spec
+                  ? "Response format"
+                  : item.classification === "System prompt improvement"
+                    ? "Prompt text"
+                    : "Expanded text",
+              )
             ) : item.symbol ? (
               <small>Dynamic prompt · Showing source only</small>
             ) : null}
@@ -660,10 +753,21 @@ function Asset({
                   </label>
                 )}
                 <AssemblyDetails value={variant} />
+                {variant.guidance && view === "default" && (
+                  <small>
+                    Prompt text includes the field names and response format Obo
+                    adds to these instructions.
+                  </small>
+                )}
               </>
             )}
-            {item.assessmentChoices && !raw ? (
-              <AssessmentFormat choices={item.assessmentChoices} />
+            {detail.diagram && !raw ? (
+              <HarnessText
+                detail={detail}
+                title={item.role?.title ?? item.name}
+              />
+            ) : detail.responseFormat && !raw ? (
+              <ResponseFormat format={detail.responseFormat} />
             ) : !raw && sections.length > 0 ? (
               <div
                 className="guidanceSource"
@@ -717,7 +821,15 @@ function Asset({
                 tabIndex={0}
                 aria-label="Asset contents"
               >
-                <GuidanceText text={raw ? detail.source : detail.rendered} />
+                <GuidanceText
+                  text={
+                    raw
+                      ? detail.source
+                      : view === "default"
+                        ? (detail.guidance ?? detail.rendered)
+                        : detail.rendered
+                  }
+                />
               </div>
             ) : (
               !control && (
@@ -825,6 +937,78 @@ function JsonExample({ block }: { block: string }) {
   );
 }
 
+function HarnessText({
+  detail,
+  title,
+}: {
+  detail: ConfigurationDetail;
+  title: string;
+}) {
+  const flowTitles = [detail.diagram, ...detail.otherDiagrams].map(
+    (d) => d && "title" in d && d.title,
+  );
+  return (
+    <div
+      className="guidanceSource harnessText"
+      aria-label="Harness description"
+    >
+      {detail.harnessBlocks.map((block, i) => {
+        switch (block.kind) {
+          case "heading":
+            return block.text === title ||
+              flowTitles.includes(block.text) ? null : (
+              <h3 key={i}>{block.text}</h3>
+            );
+          case "code":
+            return <pre key={i}>{block.text}</pre>;
+          case "table":
+            return (
+              <table key={i} aria-label={title}>
+                <thead>
+                  <tr>
+                    {block.header.map((cell, j) => (
+                      <th key={j} scope="col">
+                        {cell}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, j) => (
+                    <tr key={j}>
+                      {row.map((cell, k) => (
+                        <td key={k}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          case "text":
+            return (
+              <p key={i}>
+                {block.text
+                  .split(/(`[^`\n]+`|\[[^\[\]\n]+\]\([^)\n]+\))/g)
+                  .map((part, j) => {
+                    if (j % 2 === 0) return part;
+                    if (part.startsWith("`"))
+                      return <code key={j}>{part.slice(1, -1)}</code>;
+                    // Project links are local references, never navigation targets.
+                    const split = part.indexOf("](");
+                    return (
+                      <span key={j} title={part.slice(split + 2, -1)}>
+                        {part.slice(1, split)}
+                      </span>
+                    );
+                  })}
+              </p>
+            );
+        }
+      })}
+    </div>
+  );
+}
+
 function GuidanceText({ text }: { text: string }) {
   const blocks = text.split(/(^\{(?=")[\s\S]*?\}\.?$)/gm);
   return (
@@ -847,7 +1031,7 @@ function GuidanceText({ text }: { text: string }) {
                   className={line.startsWith("- ") ? "sourceBullet" : undefined}
                 >
                   {line
-                    .split(/(\{\{[^{}\n]+\}\}|\bcurrent_obo\b)/g)
+                    .split(/(\{\{[^{}\n]+\}\}|`[^`\n]+`)/g)
                     .map((part, k) =>
                       k % 2 ? <code key={k}>{part}</code> : part,
                     )}
@@ -859,65 +1043,34 @@ function GuidanceText({ text }: { text: string }) {
   );
 }
 
-function AssessmentFormat({
-  choices,
+function ResponseFormat({
+  format,
 }: {
-  choices: NonNullable<AgentAsset["assessmentChoices"]>;
+  format: NonNullable<ConfigurationDetail["responseFormat"]>;
 }) {
-  const rows: [string, string, string[]?][] = [
-    ["classification", "What needs improving?", choices.classes],
-    [
-      "target",
-      "The exact name, filename or symbol of the existing asset. Return null for a new asset or when the evidence doesn’t identify one asset.",
-    ],
-    ["status", "Does the issue still need attention?", choices.statuses],
-    [
-      "new_asset",
-      "Return a boolean.",
-      ["true to create a new asset", "false to change an existing asset"],
-    ],
-    ["observation", "The specific problem shown in the cited conversations."],
-    [
-      "recommendation",
-      "What to change, where to change it and when it applies.",
-    ],
-    ["reasoning", "Why the evidence supports the recommendation."],
-    [
-      "exceptions",
-      "When the advice might not apply or what remains uncertain.",
-    ],
-    [
-      "next_step",
-      "One check you can perform now and the result that would confirm the issue.",
-    ],
-  ];
-
   return (
-    <div className="assessmentFormat" tabIndex={0} aria-label="Asset contents">
+    <div className="responseFormat" tabIndex={0} aria-label="Asset contents">
       <table>
         <caption>
-          <strong>Required fields</strong>
-          <p>
-            Return all nine fields in one JSON object. Use nonempty strings
-            except where a boolean or null is specified.
-          </p>
+          <strong>{format.title}</strong>
+          <p>{format.summary}</p>
         </caption>
         <thead>
           <tr>
-            <th scope="col">Field</th>
-            <th scope="col">What to return</th>
+            <th scope="col">Topic</th>
+            <th scope="col">What to include</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map(([key, meaning, values]) => (
-            <tr key={key}>
-              <th scope="row">{key}</th>
+          {format.rows.map(({ label, description, choices }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
               <td>
-                {meaning}
-                {values && (
+                {description}
+                {choices.length > 0 && (
                   <ul>
-                    {values.map((value) => (
-                      <li key={value}>{value}</li>
+                    {choices.map((choice, index) => (
+                      <li key={index}>{choice}</li>
                     ))}
                   </ul>
                 )}
@@ -940,7 +1093,7 @@ function SectionOrder({
   write: (text: string) => void;
 }) {
   // Keep references intact. Text between references moves as one section.
-  const runs = draft.split(/^(\{\{[^{}\n]+\}\})$/m);
+  const runs = draft.split(/^(\{\{[^{}\n]+\.md\}\})$/m);
   const parts = runs.map((s) => s.trim()).filter(Boolean);
   const options = available.filter((o) => !draft.includes(o.reference));
   function move(from: number, to: number) {
@@ -1109,7 +1262,7 @@ function ConfigurationEditor({
             {!preview && <WorkflowRoutes data={detail} />}
             <small>
               {item.skill ? (
-                "Editing the skill body preserves its metadata. Changes affect all linked projects."
+                "Editing the skill body preserves its metadata. Project copies stay unchanged."
               ) : item.lines ? (
                 <>
                   Editing <code className="inline">{item.symbol}</code> ·{" "}
@@ -1214,111 +1367,5 @@ function ConfigurationEditor({
         </Dialog>
       )}
     </div>
-  );
-}
-
-function DuplicateSkills({
-  copies,
-  current,
-  done,
-}: {
-  copies: AgentAsset[];
-  current: AgentAsset;
-  done: (target: AgentAsset, path: string) => void;
-}) {
-  const [plan, preview] = useState<ProjectLink & { token: string }>();
-  const [busy, wait] = useState(false);
-  const [error, warn] = useState("");
-  const sources = copies.filter((item) => item.consolidatable);
-  async function check(item: AgentAsset) {
-    wait(true);
-    warn("");
-    try {
-      preview(
-        await call("preview_link", item.skill, "consolidate", item.sha256),
-      );
-    } catch (e) {
-      warn(
-        e instanceof Error ? e.message : "Unable to compare the skill folders.",
-      );
-    } finally {
-      wait(false);
-    }
-  }
-  async function confirm() {
-    if (!plan || busy) return;
-    wait(true);
-    try {
-      const path = await call("apply_link", plan.token);
-      if (path)
-        done(
-          sources.find((s) => s.skill === plan.key)!,
-          path,
-        );
-    } catch (e) {
-      warn(e instanceof Error ? e.message : "Unable to link the skill.");
-    } finally {
-      preview(undefined);
-      wait(false);
-    }
-  }
-  function cancel() {
-    preview(undefined);
-    void call("cancel_link");
-  }
-  return (
-    <section className="configCard skillCopies">
-      <strong>Identical copies</strong>
-      {copies
-        .filter((i) => i !== current)
-        .map((i) => (
-          <small key={i.id}>
-            {i.origin} copy <code>{i.absolute}</code>
-          </small>
-        ))}
-      {sources.length ? (
-        <>
-          <p>Keep one registered copy and link this project to it.</p>
-          {sources.map((item) => (
-            <div key={item.id}>
-              {sources.length > 1 && <code>{item.absolute}</code>}
-              <button disabled={busy} onClick={() => check(item)}>
-                Consolidate…
-              </button>
-            </div>
-          ))}
-        </>
-      ) : (
-        <small>
-          Only an untracked project copy in .agents/skills can be linked to an
-          eligible registered source.
-        </small>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {plan && (
-        <Dialog title="Consolidate skill?" close={busy ? undefined : cancel}>
-          <div className="pad">
-            <strong>Keep the registered folder</strong>
-            <code>{plan.source}</code>
-            <strong>Replace the project copy with a symbolic link</strong>
-            <code>{plan.destination}</code>
-            <p>
-              Obo will back up the original folder privately. Future changes to
-              the shared folder, including scripts, will apply here. Edits
-              through the link change the shared files.
-            </p>
-            <p>Keep this machine-specific link out of Git commits.</p>
-            <div className="actions">
-              <button disabled={busy} onClick={cancel}>
-                Cancel
-              </button>
-              <button className="primary" disabled={busy} onClick={confirm}>
-                Replace copy with link
-              </button>
-            </div>
-          </div>
-        </Dialog>
-      )}
-    </section>
   );
 }

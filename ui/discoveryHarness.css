@@ -1,0 +1,53 @@
+.dialog.harnessEditor {
+  width: min(820px, 94vw);
+  overflow-wrap: anywhere;
+}
+.harnessEditor table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0;
+}
+.harnessEditor th,
+.harnessEditor td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.harnessEditor th {
+  font-weight: 500;
+}
+.harnessEditor thead,
+.harnessEditor .operation {
+  background: var(--soft);
+}
+.harnessEditor .operation th {
+  font-weight: 600;
+}
+.harnessEditor th:first-letter {
+  text-transform: uppercase;
+}
+.harnessEditor input[type="number"] {
+  width: 104px;
+}
+.harnessEditor pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.harnessEditor details {
+  margin: 12px 0;
+}
+.harnessEditor summary {
+  color: var(--blue);
+}
+.harnessEditor footer {
+  flex-wrap: wrap;
+}
+.harnessEditor .worse {
+  color: #a13313;
+  font-weight: 600;
+}
+.harnessScores td {
+  font-size: 13px;
+  width: 34%;
+}

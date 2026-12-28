@@ -16,7 +16,6 @@ from .support import (
     Fixture,
     conversation,
     diagnosis,
-    git,
     package_pattern,
 )
 
@@ -151,6 +150,8 @@ def test_scan_includes_paraphrases_without_cues_and_only_groups_model_citations(
         "patterns": [
             {
                 "title": "Install packages with uv",
+                "observation": "The replies include pip.",
+                "expected_behavior": "Use uv for dependencies.",
                 "citations": ids,
                 "assessment": PACKAGE_ASSESSMENT,
             }
@@ -179,7 +180,7 @@ def test_examples_pair_requests_and_replies_with_task_local_skill_evidence(local
     assert by_session["first"]["request"]["text"] == "Install pytest."
     assert by_session["first"]["reply"]["text"] == "pip install pytest"
     assert by_session["first"]["skills"] == [
-        {"name": "release", "id": f.key, "event": "File read", "line": 3, "registered": True}
+        {"name": "release", "id": f.key, "event": "File read", "line": 3, "managed": True}
     ]
     assert by_session["second"]["skills"] == []
     assert not f.calls
@@ -275,7 +276,6 @@ METRICS_ASSESSMENT = {
     "classification": "Skill improvement",
     "target": None,
     "status": "Unclear",
-    "observation": "The user requested decision thresholds, accuracy and repeatability.",
     "recommendation": "Draft a discovery evaluation skill.",
     "reasoning": "The same measures can guide future model comparisons.",
     "exceptions": "A dashboard alone does not establish a reusable workflow.",
@@ -313,6 +313,8 @@ def metrics_pattern(_, data):
         "patterns": [
             {
                 "title": "Draft a skill to evaluate discovery models",
+                "observation": "The user requested decision thresholds, accuracy and repeatability.",
+                "expected_behavior": "Evaluate model quality on repeated trials.",
                 "citations": [e["id"] for e in context["exchanges"]],
                 "assessment": METRICS_ASSESSMENT.copy(),
             }
@@ -324,22 +326,16 @@ def draft_reply(_, data):
     context = json.loads(data["messages"][1]["content"])
     return {
         "skill_draft": METRICS_DRAFT,
-        "skill_destination": "project",
-        "destination_reason": "The workflow uses project tools.",
         "citations": [e["id"] for e in context["examples"]],
     }
 
 
-def generate(f, destination="project", reason="The workflow uses project tools."):
+def generate(f):
     (card,) = f.app.discoveries()
     refs = f.app.discovery(card["id"])["assessment"]["citations"]
     preview = f.app.preview_skill_draft(card["id"], refs)
     previous = f.app.sender
-    f.app.sender = lambda *args: {
-        **draft_reply(*args),
-        "skill_destination": destination,
-        "destination_reason": reason,
-    }
+    f.app.sender = draft_reply
     try:
         f.app.generate_skill_draft(preview["token"])
     finally:
@@ -709,20 +705,10 @@ def test_recheck_and_review_skill_draft_in_window(local, tmp_path, monkeypatch):
         click("Copy draft")
         page.get_by_text("Copied", exact=True).wait_for()
         assert page.evaluate("window.copied") == METRICS_DRAFT
-        path = f.project / ".agents/skills/evaluate-discovery/SKILL.md"
-        click("Review and install")
-        dialog = page.get_by_role("dialog", name="Review draft")
+        path = f.skills / "evaluate-discovery/SKILL.md"
+        click("Review and save")
+        dialog = page.get_by_role("dialog", name="Save skill to Library")
         dialog.get_by_text(str(path), exact=True).wait_for()
-        assert dialog.get_by_role("radio", name="Project").is_checked()
-        card = dialog.locator("label.chosen")
-        card.get_by_text("Recommended", exact=True).wait_for()
-        assert card.get_by_role("radio", name="Project").is_checked()
-        dialog.get_by_role("radio", name="Shared library").check()
-        dialog.get_by_text(str(f.skills / "evaluate-discovery/SKILL.md"), exact=True).wait_for()
-        dialog.get_by_role("radio", name="Personal").check()
-        dialog.get_by_text(
-            str(home / ".agents/skills/evaluate-discovery/SKILL.md"), exact=True
-        ).wait_for()
         dialog.get_by_role("button", name="Cancel").click()
         assert not (home / ".agents").exists() and not (f.skills / "evaluate-discovery").exists()
         assert not path.parent.exists()
@@ -733,37 +719,19 @@ def test_recheck_and_review_skill_draft_in_window(local, tmp_path, monkeypatch):
         assert not draft.is_visible()
         assert not page.get_by_text("Related skills", exact=True).count()
         assert not page.get_by_role("button", name="Review skill").count()
-        click("Review and install")
+        click("Review and save")
         assert draft.input_value() == METRICS_DRAFT and not draft.is_editable()
         dialog.get_by_text(str(path), exact=True).wait_for()
         if directory := os.getenv("OBO_TEST_CAPTURE", ""):
             page.screenshot(path=Path(directory) / "install-draft.png")
-        click("Install skill")
-        dialog.get_by_text("Installed in this project", exact=True).wait_for()
-        click("Review Git changes")
-        dialog.get_by_text("Commit one new file").wait_for()
-        assert not dialog.get_by_role("button", name="Commit and push").count()
-        click("Back")
+        click("Save to Library")
+        page.get_by_text("Follow-up · untested").wait_for()
         assert path.read_bytes() == METRICS_DRAFT.encode() and not f.calls
-        click("Close for now")
-        page.locator(".publishNext").get_by_role("button", name="Review Git changes").click()
-        dialog.get_by_text("Commit one new file").wait_for()
-        dialog.get_by_role("button", name="Close", exact=True).click()
-        click("View installed skill")
-        assert not dialog.get_by_role("button", name="Install skill").count()
-        click("Share in Git library")
-        assert (
-            dialog.locator("label.chosen").get_by_role("radio", name="Shared library").is_checked()
-        )
-        dialog.locator("label", has_text="Project").get_by_text("Recommended").wait_for()
-        dialog.get_by_role("button", name="Review Git changes").click()
-        dialog.get_by_text("Commit one new file").wait_for()
-        assert not (f.skills / "evaluate-discovery").exists()
-        click("Back")
-        dialog.get_by_role("radio", name="Project").check()
-        assert not dialog.get_by_role("button", name="Mark resolved").count()
-        click("Close for now")
-        page.get_by_text("Record a local test", exact=True).click()
+        assert not (f.project / ".agents").exists()
+        click("View saved skill")
+        saved = page.get_by_role("dialog", name="Saved skill")
+        assert not saved.get_by_role("button", name="Save to Library").count()
+        saved.get_by_role("button", name="Done", exact=True).click()
         page.get_by_text("Follow-up · untested").wait_for()
         assert f.app.discoveries()[0]["bucket"] == "followup"
         page.get_by_label("Outcome").select_option("worked")
@@ -782,6 +750,205 @@ def test_recheck_and_review_skill_draft_in_window(local, tmp_path, monkeypatch):
         page.get_by_text("Follow-up · untested").wait_for()
         assert path.read_bytes() == METRICS_DRAFT.encode()
         browser.close()
+
+
+def unclassified(_, data):
+    context = json.loads(data["messages"][1]["content"])
+    assert all(kind is None for kind in context["previous_classifications"].values())
+    finding = {
+        "observation": "The reply contains `pip install pytest`.",
+        "expected_behavior": "Use uv to install project dependencies.",
+        "citations": [e["id"] for e in context["exchanges"]],
+    }
+    if context["previous"]:
+        finding.update(match="P1", recurrence={"E1": "Use uv instead of pip."})
+    else:
+        finding["title"] = "Unexpected package installer"
+    return {"patterns": [finding]}
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_unclassified_findings_survive_restart_and_can_be_assessed(local, split):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    f.app.sender = unclassified
+    refs = f.app.scan_batch()["refs"]
+    if split:
+        f.app.analyse_scan(f.app.preview_scan(refs[:1])["token"])
+        assert f.app.scan_batch()["candidates"] == 1
+        assert not f.app.discoveries()
+        refs = refs[1:]
+    f.app.analyse_scan(f.app.preview_scan(refs)["token"])
+    f.app.close()
+    f.app = App(f.home, f.fake)
+    (card,) = f.app.discoveries()
+    key = card["id"]
+    assert card["bucket"] == "verify" and card["classification"] is None
+    detail = f.app.discovery(key)
+    assert detail["assessment"] is None and not detail["can_draft"]
+    assert detail["finding"] == {
+        "observation": "The reply contains `pip install pytest`.",
+        "expected_behavior": "Use uv to install project dependencies.",
+    }
+    with pytest.raises(Problem):
+        f.app.confirm_discovery(key, card["version"], "Change a skill.")
+    refs = [e["correction"]["ref"] for e in detail["examples"]]
+    preview = f.app.preview_discovery(key, refs, True)
+    context = json.loads(preview["data"]["messages"][1]["content"])
+    assert "classification" not in context and "finding" not in context
+    f.app.sender = lambda *_: {"assessment": PACKAGE_ASSESSMENT, "citations": refs}
+    f.app.analyse_discovery(preview["token"])
+    (classified,) = f.app.discoveries()
+    assert classified["id"] == key
+    assert classified["classification"] == PACKAGE_ASSESSMENT["classification"]
+    assert f.app.discovery(key)["finding"] == detail["finding"]
+
+
+def test_unclassified_finding_shows_evidence_before_review_in_window(local):
+    import os
+
+    from obo.desktop import document
+
+    pw = pytest.importorskip("playwright.sync_api")
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    f.app.sender = unclassified
+    f.app.analyse_scan(f.app.preview_scan(f.app.scan_batch()["refs"])["token"])
+    bridge = Bridge(f.app, lambda: None)
+    with pw.sync_playwright() as engine:
+        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        page = browser.new_page(viewport={"width": 940, "height": 660})
+        page.set_default_timeout(3500)
+        page.expose_function("invoke", bridge.invoke)
+        page.set_content(document())
+        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                        dispatchEvent(new Event("pywebviewready"))}""")
+        page.get_by_role("button", name="Problems encountered", exact=True).click()
+        page.get_by_text("Category undetermined", exact=True).wait_for()
+        finding = page.get_by_role("region", name="Scan finding")
+        pw.expect(finding).to_contain_text("The reply contains `pip install pytest`.")
+        pw.expect(finding).to_contain_text("Use uv to install project dependencies.")
+        pw.expect(page.get_by_role("button", name="Preview assessment")).to_be_enabled()
+        for label in ("Choose skill", "Review skill", "Still an issue"):
+            pw.expect(page.get_by_role("button", name=label)).to_have_count(0)
+        browser.close()
+
+
+def test_later_scan_can_classify_but_cannot_erase_a_category(local):
+    f = local
+    conversation(f, "one")
+    f.setup()
+    f.app.sender = unclassified
+    f.app.analyse_scan(f.app.preview_scan(f.app.scan_batch()["refs"])["token"])
+    conversation(f, "two", "Set uv as the project installer in AGENTS.md.")
+    f.app.refresh()
+    scan(f)
+    (card,) = f.app.discoveries()
+    assert card["classification"] == PACKAGE_ASSESSMENT["classification"]
+    conversation(f, "three")
+    f.app.refresh()
+    preview = f.app.preview_scan(f.app.scan_batch()["refs"])
+    context = json.loads(preview["data"]["messages"][1]["content"])
+    assert context["previous_classifications"] == {"P1": card["classification"]}
+    f.app.sender = lambda *_: {
+        "patterns": [
+            {
+                "match": "P1",
+                "citations": ["E1"],
+                "observation": "Used pip again.",
+                "expected_behavior": "Use uv.",
+            }
+        ]
+    }
+    with pytest.raises(Problem, match="Invalid discovery"):
+        f.app.analyse_scan(preview["token"])
+    assert f.app.discoveries() == [card]
+    assert f.app.scan_batch()["pending"] == 1
+
+
+def test_scan_accepts_a_240_character_title(local):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    preview = f.app.preview_scan(f.app.scan_batch()["refs"])
+    assert "at most 240 characters" in preview["data"]["messages"][0]["content"]
+    result = unclassified(None, preview["data"])
+    result["patterns"][0]["title"] = "x" * 240
+    f.app.sender = lambda *_: result
+    f.app.analyse_scan(preview["token"])
+    (card,) = f.app.discoveries()
+    assert card["title"] == "x" * 240
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"title": "x" * 241},
+        {"classification": "Unknown"},
+        {"classification": "Skill improvement"},
+        {"classification": None},
+        {"recurrence": {}},
+        {"observation": " "},
+        {"observation": None, "assessment": PACKAGE_ASSESSMENT},
+        {"citations": ["E1"], "assessment": PACKAGE_ASSESSMENT},
+        {"expected_behavior": None},
+        {"expected_behavior": []},
+        {"assessment": {**PACKAGE_ASSESSMENT, "observation": "Duplicate observation."}},
+    ],
+)
+def test_invalid_finding_keeps_batch_pending(local, change):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    preview = f.app.preview_scan(f.app.scan_batch()["refs"])
+    result = unclassified(None, preview["data"])
+    result["patterns"][0].update(change)
+    f.app.sender = lambda *_: result
+    with pytest.raises(Problem, match="Invalid discovery"):
+        f.app.analyse_scan(preview["token"])
+    assert f.app.scan_batch()["pending"] == 2
+
+
+@pytest.mark.parametrize("legacy_observation", [None, "The reply mentioned pip."])
+def test_old_scans_upgrade_without_inventing_observations(local, legacy_observation):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    scan(f)
+    with f.app.db:
+        if legacy_observation:
+            f.app.db.execute(
+                "UPDATE discovery_assessments SET data=json_set(data,'$.observation',?)",
+                (legacy_observation,),
+            )
+        f.app.db.execute("UPDATE discovery_scans SET observation=NULL, expected_behavior=NULL")
+        (card,) = f.app.discoveries()
+        for column in ("observation", "expected_behavior"):
+            f.app.db.execute(f"ALTER TABLE discovery_scans DROP COLUMN {column}")
+    f.app.close()
+    f.app = App(f.home, f.fake)
+    assert f.app.discoveries() == [card]
+    detail = f.app.discovery(card["id"])
+    assert "observation" not in detail["assessment"]
+    if legacy_observation:
+        assert detail["finding"] == {"observation": legacy_observation, "expected_behavior": None}
+        refs = detail["assessment"]["citations"]
+        f.app.sender = lambda *_: {"assessment": PACKAGE_ASSESSMENT, "citations": refs}
+        f.app.analyse_discovery(f.app.preview_discovery(card["id"], refs, True)["token"])
+        assert f.app.discovery(card["id"])["finding"] == detail["finding"]
+    else:
+        assert detail["finding"] is None
+    conversation(f, "three")
+    f.app.refresh()
+    scan(f)
+    assert f.app.discoveries()[0]["count"] == 3
 
 
 def test_matching_singletons_over_separate_scans_requires_distinct_sessions(local):
@@ -825,9 +992,9 @@ def test_nested_skill_is_scoped_to_its_task_despite_duplicate_name(local):
     detail = f.app.discovery(card["id"])
     by_session = {e["correction"]["session"]: e["skills"] for e in detail["examples"]}
     (recorded,) = by_session["root"]
-    assert recorded["absolute"] == str(path) and not recorded["registered"]
+    assert recorded["absolute"] == str(path) and not recorded["managed"]
     (source,) = by_session["nested"]
-    assert source["name"] == "release" and source["id"] != f.key and not source["registered"]
+    assert source["name"] == "release" and source["id"] != f.key and not source["managed"]
 
 
 def test_discovery_decisions_and_previews_stay_with_the_history_folder(local, tmp_path):
@@ -859,7 +1026,7 @@ def test_discovery_decisions_and_previews_stay_with_the_history_folder(local, tm
     assert not f.calls
 
 
-def test_unregistered_skill_suggestions_stay_local_until_registration(local, tmp_path):
+def test_external_skill_suggestions_stay_read_only(local, tmp_path):
     f = local
     path = tmp_path / "private-source/SKILL.md"
     path.parent.mkdir()
@@ -871,16 +1038,12 @@ def test_unregistered_skill_suggestions_stay_local_until_registration(local, tmp
     (card,) = f.app.discoveries()
     examples = f.app.discovery(card["id"])["examples"]
     (skill,) = examples[0]["skills"]
-    assert skill["name"] == "private-source" and not skill["registered"]
+    assert skill["name"] == "private-source" and not skill["managed"]
     refs = [e["correction"]["ref"] for e in examples]
     preview = f.app.preview_discovery(card["id"], refs)
     assert "private-source" not in json.dumps(preview)
-    key = f.app.register_observed(
-        skill["id"], examples[0]["reply"]["ref"], False, lambda: path.parent
-    )
-    assert f.app.discovery(card["id"])["examples"][0]["skills"][0]["id"] == key
-    with pytest.raises(Problem, match="Evidence changed"):
-        f.app.analyse_discovery(preview["token"])
+    with pytest.raises(Problem):
+        f.app.skill(skill["id"])
     assert not f.calls
 
 
@@ -1198,7 +1361,6 @@ def test_scan_saves_a_full_assessment_with_citations_in_the_same_request(local):
         "target": None,
         "status": "Needs review",
         "new_asset": False,
-        "observation": "The user asked for uv twice.",
         "recommendation": long_rule,
         "reasoning": "Both examples concern the same project.",
         "exceptions": "The compatibility job has different constraints.",
@@ -1209,7 +1371,13 @@ def test_scan_saves_a_full_assessment_with_citations_in_the_same_request(local):
         f.calls.append(data)
         return {
             "patterns": [
-                {"title": "Package installation", "citations": ["E1", "E2"], "assessment": fields}
+                {
+                    "title": "Package installation",
+                    "observation": "The user asked for uv twice.",
+                    "citations": ["E1", "E2"],
+                    "expected_behavior": "Use uv for dependencies.",
+                    "assessment": fields,
+                }
             ]
         }
 
@@ -1221,6 +1389,8 @@ def test_scan_saves_a_full_assessment_with_citations_in_the_same_request(local):
     assert card["title"] == "Package installation"
     detail = f.app.discovery(card["id"])
     assessment = detail["assessment"]
+    assert detail["finding"]["observation"] == "The user asked for uv twice."
+    assert "observation" not in assessment
     assert {k: assessment[k] for k in fields} == fields
     assert assessment["version"] == detail["version"]
     assert assessment["citations"] == [e["correction"]["ref"] for e in detail["examples"]]
@@ -1329,125 +1499,17 @@ def test_current_navigation_is_previewed_and_rechecked_before_sending(local, mon
     assert not f.calls
 
 
-def test_discovery_checks_registration_without_sharing_unrelated_sources(local, tmp_path):
+@pytest.mark.parametrize("status", ["Needs review", "Unclear", "Potentially resolved"])
+def test_model_status_alone_cannot_resolve_a_discovery(local, status):
     f = local
-    conversation(f, "named", "Register agent-kit.")
-    conversation(f, "other", "Registration first.")
+    conversation(f, "one")
+    conversation(f, "two")
     f.setup()
-    kit = tmp_path / "agent-kit"
-    private = tmp_path / "private-library"
-    for directory in (kit, private):
-        directory.mkdir()
-        (directory / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([kit, private])
-    selection = f.app.scan_batch()["refs"]
-    preview = f.app.preview_scan(selection)
-    assert not f.calls
-    assert "private-library" not in json.dumps(preview)
-    assert str(tmp_path) not in json.dumps(preview)
-    data = preview["data"]
-    facts = json.loads(data["messages"][1]["content"])["current_obo"]
-    assert facts["registered_count"] == 3 and facts["unavailable_count"] == 0
-    assert facts["mentioned_registered_sources"] == [{"name": "agent-kit", "available": True}]
-    assert "already requires registration" in facts["registration"]
-    assert "satisfied requirements" in data["messages"][0]["content"]
-    kit.rename(tmp_path / "moved")
-    with pytest.raises(Problem, match="Evidence changed"):
-        f.app.analyse_scan(preview["token"])
-    assert not f.calls
-    scan(f)
+    scan(f, {**PACKAGE_ASSESSMENT, "status": status})
     (card,) = f.app.discoveries()
-    key = card["id"]
-    detail = f.app.discovery(key)
-    refs = {e["correction"]["session"]: e["correction"]["ref"] for e in detail["examples"]}
-    preview = f.app.preview_discovery(key, [refs["other"]])
-    assert "agent-kit" not in json.dumps(preview)
-    preview = f.app.preview_discovery(key, list(refs.values()), True)
-    facts = json.loads(preview["data"]["messages"][1]["content"])["current_obo"]
-    assert facts["unavailable_count"] == 1
-    assert facts["mentioned_registered_sources"] == [{"name": "agent-kit", "available": False}]
-    (tmp_path / "moved").rename(kit)
-    with pytest.raises(Problem, match="Evidence changed"):
-        f.app.analyse_discovery(preview["token"])
-    assert not f.calls
-    assert f.app.discoveries()[0]["status"] == "changed"
-    updated = f.app.discovery(key)
-    assert updated["assessment"]["version"] != updated["version"]
-    assert updated["assessment"] == detail["assessment"]
-
-
-def scan_requirement(f, status, check=None):
-    def send(_, data):
-        result = package_pattern(data)
-        fields = {**PACKAGE_ASSESSMENT, "status": status}
-        if check:
-            fields["registration_check"] = check
-        result["patterns"][0]["assessment"] = fields
-        return result
-
-    f.app.sender = send
-    f.app.analyse_scan(f.app.preview_scan(f.app.scan_batch()["refs"])["token"])
-    return f.app.discoveries()[0]
-
-
-@pytest.mark.parametrize(
-    ("status", "check", "bucket"),
-    [
-        ("Needs review", None, "verify"),
-        ("Needs review", "source:uncited", "verify"),
-        ("Unclear", None, "verify"),
-        ("Potentially resolved", None, "verify"),
-        ("Potentially resolved", "policy", "resolved"),
-        ("Potentially resolved", "source:project", "verify"),
-        ("Potentially resolved", "source:missing", "verify"),
-    ],
-)
-def test_placement_needs_local_confirmation_for_automatic_archive(local, status, check, bucket):
-    f = local
-    conversation(f, "one", "Obo must require registration before review.")
-    conversation(f, "two", "Require registration in Obo before managing skills.")
-    f.setup()
-    card = scan_requirement(f, status, check)
-    assert card["bucket"] == bucket
-    assert f.app.scan_batch()["pending"] == 0
+    assert card["bucket"] == "verify"
     f.app.refresh(True)
     assert f.app.discoveries() == [card]
-
-
-def test_live_registration_resolves_then_reopens_when_evidence_changes(local, tmp_path):
-    f = local
-    conversation(f, "one", "Register agent-kit with Obo.")
-    conversation(f, "two", "Obo should have agent-kit registered.")
-    f.setup()
-    first = scan_requirement(f, "Needs review", "source:agent-kit")
-    assert first["bucket"] == "inbox"
-    assert "no registered source named agent-kit" in first["reason"]
-    assert "Settings" in first["action"] and "agent-kit" in first["action"]
-    kit = tmp_path / "agent-kit"
-    kit.mkdir()
-    (kit / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([kit])
-    (verified,) = f.app.discoveries()
-    assert verified["bucket"] == "resolved" and "agent-kit" in verified["reason"]
-    with pytest.raises(Problem, match="Evidence changed"):
-        f.app.resolve_discovery(first["id"], first["version"], True)
-    kit.rename(tmp_path / "moved")
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-    (tmp_path / "moved").rename(kit)
-    assert f.app.discoveries() == [verified]
-    second = tmp_path / "nested/agent-kit"
-    second.mkdir(parents=True)
-    (second / "SKILL.md").write_bytes(f.path.read_bytes())
-    (duplicate,) = f.app.register_directories([second])
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-    f.app.unregister_library(duplicate)
-    assert f.app.discoveries() == [verified]
-    assert not f.calls
-    later_follow_up(f, "discussion", "Can you review this discovery?")
-    assert match_with_proof(f) == verified
-    later_follow_up(f, "recurrence", "Obo registered the wrong checkout of agent-kit.")
-    next_card = match_with_proof(f)
-    assert next_card["id"] == first["id"] and next_card["bucket"] == "verify"
 
 
 def later_follow_up(f, name, text):
@@ -1475,7 +1537,7 @@ def match_with_proof(f, *, quote=None):
 
 def legacy_resolution(f, key, version):
     # Seed an existing manual decision from before verified fixes were required.
-    f.app._save_decision(key, version, True, None, None)
+    f.app._save_decision(key, version, True, None)
 
 
 @pytest.mark.parametrize("resolved", [True, False])
@@ -1539,7 +1601,7 @@ def test_mixed_scan_keeps_only_the_new_failure(local):
         ("Open Metrics.", "home"),
         ("Check the More menu.", "more"),
         ("Find it in More.", "more"),
-        ("Choose Agent Configuration.", "more"),
+        ("Choose Library.", "more"),
         ("Move it from the main tabs to the More menu.", "both"),
         ("Confirm the navigation still matches.", "both"),
         ("Summarise metrics in more detail.", None),
@@ -1555,11 +1617,11 @@ def test_navigation_scope_uses_local_evidence(text, scope, monkeypatch):
             "home": "Discoveries",
             "terminal": "Codex",
             "metrics": "Metrics",
-            "more": ["Agent Configuration", "Git"],
+            "more": ["Library", "Git"],
         },
     )
     for key in ("feedback", "follow_up"):
-        facts = discovery.dependencies("Guidance", PACKAGE_ASSESSMENT, [], [{key: text}])
+        facts = discovery.dependencies("Guidance", PACKAGE_ASSESSMENT, [{key: text}])
         assert facts["navigation"] == scope
 
 
@@ -1599,10 +1661,6 @@ def test_only_related_environment_changes_require_another_check(local, tmp_path,
     f.app.analyse_discovery(f.app.preview_discovery(key, refs, True)["token"])
     legacy_resolution(f, key, f.app.discoveries()[0]["version"])
     (before,) = f.app.discoveries()
-    extra = tmp_path / "unrelated"
-    extra.mkdir()
-    (extra / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([extra])
     monkeypatch.setattr(discovery, "NAVIGATION", {"home": "Discoveries", "more": []})
     assert f.app.discoveries() == [before]
     monkeypatch.setattr(
@@ -1671,78 +1729,7 @@ def test_older_decisions_survive_next_step_upgrade(local):
     assert f.app.discoveries()[0]["bucket"] == "verify"
 
 
-def test_legacy_resolution_is_local_reversible_and_scoped_to_current_evidence(local, tmp_path):
-    f = local
-    conversation(f, "one")
-    conversation(f, "two")
-    f.setup()
-    scan(f)
-    with f.app.db:
-        f.app.db.execute("DELETE FROM discovery_assessments")
-    (old,) = f.app.discoveries()
-    assert old["bucket"] == "earlier"
-    args = (old["id"], old["version"])
-    with pytest.raises(Problem, match="available registered source"):
-        f.app.resolve_discovery(*args, True, "missing")
-    f.app.resolve_discovery(*args, True, "project")
-    f.app.close()
-    f.app = App(f.home, f.fake)
-    f.app.refresh(True)
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    extra = tmp_path / "extra"
-    extra.mkdir()
-    (extra / "SKILL.md").write_bytes(f.path.read_bytes())
-    (added,) = f.app.register_directories([extra])
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    f.app.unregister_library(added)
-    f.app.unregister_library(f.app.library_sources()[0]["id"])
-    assert f.app.discoveries()[0]["bucket"] == "earlier"
-    f.app.register_library(f.skills)
-    f.app.resolve_discovery(*args, False)
-    assert f.app.discoveries()[0]["bucket"] == "earlier"
-    legacy_resolution(f, *args)
-    f.app.dismiss_discovery(old["id"], True)
-    assert f.app.discoveries()[0]["bucket"] == "dismissed"
-    f.app.dismiss_discovery(old["id"], False)
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    assert not f.calls
-    later_follow_up(f, "new", "You used pip again. Switch back to uv.")
-    assert match_with_proof(f)["bucket"] == "verify"
-    legacy_resolution(f, old["id"], f.app.discoveries()[0]["version"])
-    f.app.delete("DELETE")
-    assert not f.app.db.execute("SELECT * FROM discovery_decisions").fetchall()
-
-
-def test_source_check_needs_a_cited_user_mention_and_live_registration(local, tmp_path):
-    f = local
-    conversation(f, "one", "Register agent-kit.")
-    conversation(f, "two", "Use Obo to register agent-kit.")
-    f.setup()
-    kit = tmp_path / "agent-kit"
-    kit.mkdir()
-    (kit / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([kit])
-    card = scan_requirement(f, "Potentially resolved", "source:agent-kit")
-    assert card["bucket"] == "resolved"
-    f.app.resolve_discovery(card["id"], card["version"], False)
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-    key = card["id"]
-    refs = [e["correction"]["ref"] for e in f.app.discovery(key)["examples"]]
-    f.app.sender = lambda *_: {
-        "assessment": {
-            **PACKAGE_ASSESSMENT,
-            "status": "Potentially resolved",
-            "registration_check": "source:agent-kit",
-        },
-        "citations": refs,
-    }
-    f.app.analyse_discovery(f.app.preview_discovery(key, refs, True)["token"])
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    kit.rename(tmp_path / "missing")
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-
-
-def test_discovery_highlights_matching_commands_and_current_registered_rules_locally(local):
+def test_discovery_highlights_matching_commands_and_current_local_rules_locally(local):
     f = local
     f.path.write_text(
         f.path.read_text() + "\n" + "Unrelated.\n" * 100 + "Run pip install pytest only in CI.\n"
@@ -1829,59 +1816,6 @@ def test_edit_and_reopen_keep_custom_step_outside_active_queue(local):
     assert not f.calls
 
 
-def test_editing_live_registration_preserves_automatic_check(local, tmp_path):
-    f = local
-    conversation(f, "first", "Register agent-kit in Obo.")
-    conversation(f, "second", "Register agent-kit in Obo.")
-    f.setup()
-    card = scan_requirement(f, "Needs review", "source:agent-kit")
-    assert card["registration_source"] == "agent-kit"
-    f.app.confirm_discovery(card["id"], card["version"], "Add local folder.", card["action"])
-    (edited,) = f.app.discoveries()
-    assert edited["action"] == "Add local folder." and edited["registration_source"] == "agent-kit"
-    folder = tmp_path / "agent-kit"
-    folder.mkdir()
-    (folder / "SKILL.md").write_bytes(f.path.read_bytes())
-    f.app.register_directories([folder])
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-
-
-def test_inbox_register_source_opens_registration_for_the_missing_folder(local, tmp_path):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f = local
-    conversation(f, "one", "Register agent-kit in Obo.")
-    conversation(f, "two", "Register agent-kit in Obo.")
-    f.setup()
-    scan_requirement(f, "Needs review", "source:agent-kit")
-    folder = tmp_path / "agent-kit"
-    folder.mkdir()
-    (folder / "SKILL.md").write_bytes(f.path.read_bytes())
-    bridge = Bridge(f.app, lambda *, multiple: [str(folder)] if multiple else None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(3500)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-        page.get_by_role("button", name="Register source", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Project settings")
-        pw.expect(dialog.get_by_text("agent-kit", exact=True)).to_be_in_viewport()
-        dialog.get_by_role("button", name="Add local folder").click()
-        dialog.get_by_text("agent-kit is registered.", exact=True).wait_for()
-        dialog.locator("summary").filter(has_text="agent-kit").click()
-        dialog.get_by_text(str(folder), exact=True).first.wait_for()
-        dialog.get_by_role("button", name="Close").click()
-        page.get_by_text("Nothing needs your attention").wait_for()
-        assert f.app.discoveries()[0]["bucket"] == "resolved" and not f.calls
-        browser.close()
-
-
 @pytest.fixture
 def new_skill(local):
     f = local
@@ -1893,13 +1827,12 @@ def new_skill(local):
     return (
         f,
         (card["id"], card["version"], METRICS_DRAFT),
-        f.project / ".agents/skills/evaluate-discovery",
+        f.skills / "evaluate-discovery",
     )
 
 
-def test_install_draft_requires_preview_and_only_creates_the_project_skill(new_skill):
+def test_install_draft_requires_preview_and_only_creates_a_library_skill(new_skill):
     f, args, folder = new_skill
-    before = f.app.library_sources()
     index = f.git("ls-files", "--stage")
     bridge = Bridge(f.app, lambda: None)
     assert "error" in bridge.invoke("install_skill_draft", ["forged"])
@@ -1912,9 +1845,9 @@ def test_install_draft_requires_preview_and_only_creates_the_project_skill(new_s
     assert [p.name for p in folder.iterdir()] == ["SKILL.md"]
     assert not folder.is_symlink() and (folder / "SKILL.md").read_bytes() == METRICS_DRAFT.encode()
     assert f.git("ls-files", "--stage") == index
-    assert f.app.library_sources() == before and not f.calls
+    assert not f.calls and not (f.project / ".agents").exists()
     assert f.app.discovery(args[0])["installed_draft"] == plan["path"]
-    assert any(row["absolute"] == plan["path"] for row in f.app.deployments()["rows"])
+    assert any(row["absolute"] == plan["path"] for row in f.app.catalog([])["skills"])
     with pytest.raises(Problem, match="expired"):
         f.app.install_skill_draft(plan["token"])
     with pytest.raises(Problem, match="already occupies"):
@@ -1926,19 +1859,16 @@ def test_install_draft_requires_preview_and_only_creates_the_project_skill(new_s
     assert (folder / "SKILL.md").read_text() == "Local changes"
 
 
-@pytest.mark.parametrize(
-    "change", ["link", "file", "duplicate", "tracked", "parent", "draft", "resolved"]
-)
+@pytest.mark.parametrize("change", ["link", "file", "duplicate", "parent", "draft", "resolved"])
 def test_install_rechecks_destination_and_saved_draft(new_skill, tmp_path, change):
     f, args, folder = new_skill
-    folder.parent.mkdir(parents=True)
     plan = f.app.preview_skill_install(*args)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     if change == "link":
         folder.symlink_to(elsewhere)
     elif change == "parent":
-        folder.parent.rmdir()
+        folder.parent.rename(tmp_path / "original")
         folder.parent.symlink_to(elsewhere)
     elif change == "file":
         folder.write_text("Do not overwrite")
@@ -1946,13 +1876,6 @@ def test_install_rechecks_destination_and_saved_draft(new_skill, tmp_path, chang
         other = folder.parent / "other"
         other.mkdir()
         (other / "SKILL.md").write_text(METRICS_DRAFT)
-    elif change == "tracked":
-        folder.mkdir()
-        file = folder / "SKILL.md"
-        file.write_text("tracked")
-        f.git("add", str(file))
-        file.unlink()
-        folder.rmdir()
     elif change == "draft":
         report = f.app.discovery(args[0])["draft"]
         report["skill_draft"] += "Changed"
@@ -1980,637 +1903,9 @@ def test_interrupted_draft_install_can_be_retried(new_skill, monkeypatch):
         patch.setattr("obo.drafts.os.link", fail)
         with pytest.raises(OSError, match="Interrupted"):
             f.app.install_skill_draft(plan["token"])
-    assert not folder.exists() and not list(folder.parent.iterdir())
+    assert not folder.exists() and list(folder.parent.iterdir()) == [f.path.parent]
     f.app.install_skill_draft(f.app.preview_skill_install(*args)["token"])
     assert (folder / "SKILL.md").read_text() == METRICS_DRAFT
-
-
-def test_draft_recommendations():
-    project = Path("/example/inventory")
-    for draft, expected in [
-        ("Follow the inventory release process.", "project"),
-        ("Compare model performance across benchmarks.", "shared"),
-        ("Use my preferred summary style.", "personal"),
-    ]:
-        assert drafts.recommend(project, {"skill_draft": draft})[0] == expected
-    report = {
-        "skill_draft": METRICS_DRAFT,
-        "citations": ["a", "b"],
-        "skill_destination": "shared",
-        "destination_reason": "Use across teams.",
-    }
-    assert drafts.recommend(project, drafts.validate(report, ["a", "b"])) == (
-        "shared",
-        "Use across teams.",
-    )
-    for invalid in [
-        {**report, "skill_destination": "/tmp"},
-        {**report, "skill_draft": ""},
-        {**report, "citations": ["a"]},
-        {**report, "skill_draft": METRICS_DRAFT.replace("evaluate-discovery", "../invalid")},
-        {**report, "destination_reason": ""},
-    ]:
-        with pytest.raises(Problem):
-            drafts.validate(invalid, ["a", "b"])
-
-
-def test_personal_draft_uses_home_only(new_skill, monkeypatch, tmp_path):
-    f, args, folder = new_skill
-    home = tmp_path / "personal"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    plan = f.app.preview_skill_install(*args, "personal")
-    other = tmp_path / "other"
-    other.mkdir()
-    (home / ".agents").symlink_to(other)
-    with pytest.raises(Problem):
-        f.app.install_skill_draft(plan["token"])
-    assert not list(other.iterdir())
-    (home / ".agents").unlink()
-    f.app.install_skill_draft(f.app.preview_skill_install(*args, "personal")["token"])
-    path = home / ".agents/skills/evaluate-discovery/SKILL.md"
-    assert path.read_text() == METRICS_DRAFT and not folder.exists()
-    assert f.app.discovery(args[0])["installed_draft"] == str(path)
-    with pytest.raises(Problem):
-        f.app.preview_skill_commit(*args, "personal", "")
-
-
-def test_shared_draft_requires_available_registered_library(new_skill, tmp_path):
-    f, args, folder = new_skill
-    other = tmp_path / "team"
-    (other / "release").mkdir(parents=True)
-    (other / "release/SKILL.md").write_bytes(f.path.read_bytes())
-    with pytest.raises(Problem):
-        f.app.preview_skill_install(*args, "shared", str(other))
-    (key,) = f.app.register_directories([other])
-    options = f.app.discovery(args[0])["destinations"]
-    assert len([item for item in options["choices"] if item["scope"] == "shared"]) == 2
-    plan = f.app.preview_skill_install(*args, "shared", key)
-    other.rename(tmp_path / "moved")
-    other.mkdir()
-    with pytest.raises(Problem):
-        f.app.install_skill_draft(plan["token"])
-    assert not list(other.iterdir()) and not folder.exists()
-    other.rmdir()
-    (tmp_path / "moved").rename(other)
-    f.app.install_skill_draft(f.app.preview_skill_install(*args, "shared", key)["token"])
-    assert (other / "evaluate-discovery/SKILL.md").read_text() == METRICS_DRAFT
-    assert not folder.exists()
-
-
-@pytest.mark.parametrize("push", [False, True])
-def test_draft_git_publishes_only_reviewed_file(new_skill, tmp_path, push):
-    f, args, folder = new_skill
-    f.git("config", "user.email", "test@example.invalid")
-    f.git("config", "user.name", "Test")
-    remote = tmp_path / "upstream.git"
-    f.git("init", "-q", "--bare", str(remote))
-    f.git("remote", "add", "origin", str(remote))
-    f.git("push", "-qu", "origin", "HEAD")
-    head = f.git("rev-parse", "HEAD")
-    f.path.write_text("staged change")
-    f.git("add", str(f.path))
-    f.path.write_text("unstaged change")
-    before = f.git("diff", "--cached")
-    working = f.git("diff")
-    library = next(
-        c["library"]
-        for c in f.app.discovery(args[0])["destinations"]["choices"]
-        if c["scope"] == "shared"
-    )
-    target = ("shared", library) if push else ("project", "")
-    plan = f.app.preview_skill_install(*args, *target)
-    f.app.install_skill_draft(plan["token"])
-    review = f.app.preview_skill_commit(*args, *target)
-    assert review["url"] == str(remote)
-    assert f.git("rev-parse", "HEAD") == head
-    assert f.app.commit_skill_draft(review["token"], push) == (
-        "Committed and pushed." if push else "Committed locally."
-    )
-    with pytest.raises(Problem, match="expired"):
-        f.app.commit_skill_draft(review["token"], push)
-    assert f.git("diff", "--cached") == before and f.git("diff") == working
-    assert f.git("diff", "--name-only", "HEAD^", "HEAD").decode().strip() == review["path"]
-    assert f.git("show", "HEAD:" + review["path"]) == METRICS_DRAFT.encode()
-    assert f.git("--git-dir", str(remote), "rev-parse", "refs/heads/" + review["branchToPush"]) == (
-        f.git("rev-parse", "HEAD") if push else head
-    )
-    assert folder.exists() != push
-    (card,) = f.app.discoveries()
-    assert card["bucket"] == ("resolved" if push else "followup")
-    fix = card["fix"]
-    assert bool(fix.get("auto_resolved")) == push
-    assert fix["pushed"] == push and fix["action"] == ("Pushed" if push else "Committed")
-    assert fix["repository"] == str(f.project) and fix["branch"] == review["branch"]
-    assert fix["commit"] == git(f.project, "rev-parse", "HEAD")
-    assert fix["path"] == plan["path"] and fix["created"]
-    assert len(f.app.discovery(args[0])["fixes"]) == 2
-    with pytest.raises(Problem, match="no longer current" if push else "tracked"):
-        f.app.preview_skill_commit(*args, *target)
-
-
-def test_draft_git_rechecks_file_and_branch(new_skill):
-    f, args, folder = new_skill
-    f.app.install_skill_draft(f.app.preview_skill_install(*args)["token"])
-    head = f.git("rev-parse", "HEAD")
-    for change in ("push", "branch", "content"):
-        review = f.app.preview_skill_commit(*args, "project", "")
-        assert not review["url"]
-        if change == "branch":
-            f.git("switch", "-qc", "other")
-        elif change == "content":
-            (folder / "SKILL.md").write_text("Changed")
-        with pytest.raises(Problem):
-            f.app.commit_skill_draft(review["token"], change == "push")
-        assert f.git("rev-parse", "HEAD") == head
-
-
-def test_recommended_draft_without_a_library_in_window(local, tmp_path, monkeypatch):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f = local
-    home = tmp_path / "account"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-    metrics_conversation(f)
-    f.setup()
-    key = f.app.db.execute("SELECT id FROM libraries").fetchone()[0]
-    f.app.unregister_library(key)
-    reason = "Teams can reuse the same review process across projects."
-    scan(f, METRICS_ASSESSMENT)
-    generate(f, "shared", reason)
-    bridge = Bridge(f.app, lambda: None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(4000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-        page.get_by_role("button", name="Problems encountered").click()
-        page.get_by_role("button", name="Review and install").click()
-        dialog = page.get_by_role("dialog", name="Review draft")
-        dialog.get_by_text(reason).wait_for()
-        assert dialog.get_by_role("radio", name="Shared library").is_checked()
-        install = dialog.get_by_role("button", name="Install skill")
-        assert install.is_disabled()
-        dialog.get_by_role("button", name="Register a library").wait_for()
-        dialog.get_by_role("radio", name="Personal").check()
-        install.click()
-        dialog.get_by_text("Installed for your account", exact=True).wait_for()
-        assert not dialog.get_by_role("button", name="Review Git changes").count()
-        assert (home / ".agents/skills/evaluate-discovery/SKILL.md").read_text() == METRICS_DRAFT
-        assert not (f.project / ".agents").exists() and not f.calls
-        dialog.get_by_role("radio", name="Shared library").check()
-        dialog.get_by_role("button", name="Register a library").click()
-        page.get_by_role("heading", name="Registered skill sources").wait_for()
-        browser.close()
-
-
-def test_recommended_destination_wins_over_existing_project_copy(local, tmp_path):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f = local
-    metrics_conversation(f)
-    f.setup()
-    shared = tmp_path / "team"
-    for folder in (f.project / ".agents/skills", shared):
-        path = folder / "evaluate-discovery/SKILL.md"
-        path.parent.mkdir(parents=True)
-        path.write_text(METRICS_DRAFT)
-    (library,) = f.app.register_directories([shared])
-    scan(f, METRICS_ASSESSMENT)
-    generate(f, "shared", "Use this workflow across projects.")
-    bridge = Bridge(f.app, lambda: None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(4000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-        page.get_by_role("button", name="Discovery options").click()
-        page.get_by_role("button", name="Verification queue", exact=True).click()
-        view = page.get_by_role("button", name="View installed skill")
-        view.click()
-        dialog = page.get_by_role("dialog", name="Review draft")
-        selected = dialog.locator("label.chosen")
-        selected.get_by_text("Recommended", exact=True).wait_for()
-        assert selected.get_by_role("radio", name="Shared library").is_checked()
-        assert dialog.get_by_role("combobox", name="Shared skill library").input_value() == library
-        dialog.get_by_text(str(shared / "evaluate-discovery/SKILL.md"), exact=True).wait_for()
-        dialog.get_by_role("radio", name="Project").check()
-        assert selected.get_by_role("radio", name="Project").is_checked()
-        dialog.get_by_role("button", name="Close for now").click()
-        view.click()
-        assert selected.get_by_role("radio", name="Shared library").is_checked()
-        browser.close()
-
-
-@pytest.fixture
-def draft_library(new_skill, tmp_path):
-    f, args, folder = new_skill
-    f.app.install_skill_draft(f.app.preview_skill_install(*args)["token"])
-    root = tmp_path / "team"
-    git(tmp_path, "clone", "-q", str(f.project), str(root))
-    git(root, "config", "user.name", "Test")
-    git(root, "config", "user.email", "test@example.invalid")
-    remote = tmp_path / "team.git"
-    git(tmp_path, "init", "--bare", "-q", str(remote))
-    git(root, "remote", "set-url", "origin", str(remote))
-    git(root, "push", "-qu", "origin", "HEAD")
-    key = f.app.register_library(root)
-    return f, (*args, "shared", key), folder / "SKILL.md", root, remote
-
-
-def test_publish_existing_shared_copy_after_legacy_resolution(draft_library):
-    f, args, project_copy, root, remote = draft_library
-    legacy_resolution(f, *args[:2])
-    shared = root / "skills/evaluate-discovery/SKILL.md"
-    shared.parent.mkdir()
-    shared.write_text(METRICS_DRAFT)
-    (card,) = f.app.discoveries()
-    assert card["bucket"] == "followup"
-    plan = f.app.preview_skill_commit(*args, "installed")
-    assert plan["path"] == str(shared.relative_to(root))
-    assert f.app.commit_skill_draft(plan["token"], True) == "Committed and pushed."
-    assert git(remote, "show", "HEAD:" + plan["path"]) == METRICS_DRAFT.strip()
-    assert project_copy.read_text() == METRICS_DRAFT
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    with pytest.raises(Problem, match="no longer current"):
-        f.app.preview_skill_commit(*args, "installed")
-
-
-def library_skill(root):
-    path = root / "skills/evaluate-discovery/SKILL.md"
-    path.parent.mkdir()
-    path.write_text(
-        "---\nname: evaluate-discovery\ndescription: Existing team trigger.\n---\n\nKeep these team instructions.\n"
-    )
-    git(root, "add", str(path))
-    git(root, "commit", "-qm", "Existing skill")
-    git(root, "push", "-q", "origin", "HEAD")
-    return path
-
-
-@pytest.mark.parametrize("operation", ["add", "merge"])
-def test_share_draft_directly_in_registered_git_library(draft_library, operation):
-    f, args, local, root, remote = draft_library
-    path = root / "skills/evaluate-discovery/SKILL.md"
-    before = library_skill(root).read_text() if operation == "merge" else ""
-    unrelated = root / "skills/release/SKILL.md"
-    unrelated.write_text("staged")
-    git(root, "add", str(unrelated))
-    unrelated.write_text("unstaged")
-    index = git(root, "diff", "--cached")
-    project_head = f.git("rev-parse", "HEAD")
-    review = f.app.preview_skill_commit(*args, operation)
-    assert review["root"] == str(root) and review["url"] == str(remote)
-    assert "+# Evaluate a discovery change" in review["diff"]
-    assert path.exists() == bool(before)
-    if before:
-        assert path.read_text() == before and "+description:" not in review["diff"]
-    assert f.app.commit_skill_draft(review["token"], True) == "Committed and pushed."
-    assert f.git("rev-parse", "HEAD") == project_head and local.read_text() == METRICS_DRAFT
-    assert git(root, "diff", "--cached") == index and unrelated.read_text() == "unstaged"
-    assert git(root, "diff", "--name-only", "HEAD^", "HEAD") == review["path"]
-    assert (
-        git(remote, "show", review["branchToPush"] + ":" + review["path"])
-        == path.read_text().strip()
-    )
-    assert path.read_text().startswith(before) and path.read_text().count("description:") == 1
-    assert path.read_text().count("# Evaluate a discovery change") == 1
-    target = next(
-        c for c in f.app.discovery(args[0])["destinations"]["choices"] if c["library"] == args[-1]
-    )
-    assert target["installed"] and target["tracked"] and not target["merge"]
-    (card,) = f.app.discoveries()
-    assert card["bucket"] == "resolved" and card["fix"]["auto_resolved"]
-    assert card["fix"]["outcome"] == "untested"
-    assert not card["fix"]["commit_url"]
-    f.app.resolve_discovery(card["id"], card["version"], False)
-    assert f.app.discoveries()[0]["bucket"] == "followup"
-    with pytest.raises(Problem):
-        f.app.preview_skill_commit(*args, "merge")
-
-
-@pytest.mark.parametrize(
-    "change", ["worktree", "staged", "branch", "library", "ignored", "occupied"]
-)
-def test_draft_library_commit_rechecks_destination(draft_library, change):
-    f, args, local, root, remote = draft_library
-    path = root / "skills/evaluate-discovery/SKILL.md"
-    if change == "ignored":
-        (root / ".git/info/exclude").write_text("skills/evaluate-discovery/\n")
-        with pytest.raises(Problem, match="ignores"):
-            f.app.preview_skill_commit(*args, "add")
-        return
-    if change == "occupied":
-        review = f.app.preview_skill_commit(*args, "add")
-        path.parent.mkdir()
-        path.write_text("occupied")
-    else:
-        path = library_skill(root)
-        review = f.app.preview_skill_commit(*args, "merge")
-    head = git(root, "rev-parse", "HEAD")
-    if change == "worktree":
-        path.write_text(path.read_text() + "Local edit")
-    elif change == "staged":
-        original = path.read_text()
-        path.write_text(original + "Staged")
-        git(root, "add", str(path))
-        path.write_text(original)
-    elif change == "branch":
-        git(root, "switch", "-qc", "other")
-    elif change == "library":
-        f.app.unregister_library(args[-1])
-    before = path.read_text()
-    with pytest.raises(Problem):
-        f.app.commit_skill_draft(review["token"], True)
-    assert git(root, "rev-parse", "HEAD") == head and path.read_text() == before
-    assert git(remote, "rev-parse", review["branchToPush"]) == head
-    assert local.read_text() == METRICS_DRAFT
-
-
-@pytest.mark.parametrize("ssh,retry", [(False, False), (True, False), (True, True)])
-def test_review_draft_merge_and_push_in_window(draft_library, monkeypatch, ssh, retry):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f, args, local, root, remote = draft_library
-    path = library_skill(root)
-    before = path.read_text()
-    opened = []
-    monkeypatch.setattr("obo.desktop.open_uri", opened.append)
-    url = "https://github.com/team/skills.git"
-    if ssh:
-        from obo import skills
-
-        git(root, "remote", "set-url", "origin", url)
-        original = skills.git
-
-        def local_transport(repo, *args, **options):
-            if options.get("protocols"):
-                rewrite = "url.git@github.com:team/skills.git.insteadOf=" + url
-                if retry and rewrite not in args:
-                    if "push" in args:
-                        raise Problem("Git could not sign in.")
-                    args = ("-c", rewrite, *args)
-                assert rewrite in args and repo == root
-                args = tuple(
-                    f"url.{remote}.insteadOf={url}" if arg == rewrite else arg for arg in args
-                )
-                options["protocols"] = "file"
-            return original(repo, *args, **options)
-
-        monkeypatch.setattr(skills, "git", local_transport)
-    bridge = Bridge(f.app, lambda: None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(4000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-        page.get_by_role("button", name="Discovery options").click()
-        page.get_by_role("button", name="Verification queue", exact=True).click()
-        page.get_by_role("button", name="View installed skill").click()
-        dialog = page.get_by_role("dialog", name="Review draft")
-        dialog.get_by_role("button", name="Share in Git library").click()
-        chooser = dialog.get_by_role("combobox", name="Shared skill library")
-        assert chooser.input_value() == ""
-        chooser.select_option(args[-1])
-        dialog.get_by_role("button", name="Review merge").click()
-        dialog.get_by_text("Merge into the library skill", exact=True).wait_for()
-        if ssh and not retry:
-            dialog.get_by_role("checkbox", name="Use SSH for this push").check()
-            assert "git@github.com:team/skills.git" in dialog.inner_text()
-        else:
-            assert (url if retry else str(remote)) in dialog.inner_text()
-        assert dialog.locator("details pre").text_content() == before
-        assert "Keep these team instructions." in dialog.locator(".diff").inner_text()
-        assert "+# Evaluate a discovery change" in dialog.locator(".diff").inner_text()
-        assert path.read_text() == before
-        if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-            page.screenshot(path=Path(directory) / "draft-merge.png")
-        diff = dialog.get_by_role("region", name="File comparison")
-        assert (
-            diff.get_by_role("button", name="Side by side").get_attribute("aria-pressed") == "true"
-        )
-        diff.get_by_role("button", name="Full file").click()
-        assert "Existing team trigger" in diff.inner_text()
-        diff.get_by_role("button", name="Unified diff").click()
-        assert diff.locator(".inlineDiff").is_visible()
-        diff.get_by_role("button", name="Find in diff").click()
-        field = diff.get_by_role("searchbox")
-        field.fill("Metrics → Performance")
-        assert diff.locator("mark").inner_text() == "Metrics → Performance"
-        field.press("Escape")
-        diff.get_by_role("button", name="Side by side").click()
-        diff.get_by_role("button", name="Expand diff").click()
-        expanded = page.get_by_role("dialog", name="Expanded comparison")
-        expanded.get_by_role("button", name="Exit expanded diff").click()
-        dialog.get_by_text("Choose additions", exact=False).click()
-        part = dialog.get_by_role("checkbox", name="Include addition 2")
-        part.uncheck()
-        pw.expect(diff).not_to_contain_text("State the decision and baseline")
-        dialog.get_by_role("button", name="Undo selection").click()
-        pw.expect(diff).to_contain_text("State the decision and baseline")
-        dialog.get_by_role("button", name="Redo selection").click()
-        pw.expect(diff).not_to_contain_text("State the decision and baseline")
-        if ssh:
-            dialog.get_by_role("button", name="Undo selection").click()
-            pw.expect(diff).to_contain_text("State the decision and baseline")
-        assert path.read_text() == before
-        dialog.get_by_role("button", name="Commit and push").click()
-        if retry:
-            dialog.get_by_role("button", name="Retry push").wait_for()
-            sha = git(root, "rev-parse", "HEAD")
-            assert git(remote, "rev-parse", "HEAD") != sha
-            dialog.get_by_role("button", name="Close for now").click()
-            page.locator(".publishNext").get_by_role("button", name="Retry push").click()
-            dialog.get_by_text("Push existing commit " + sha[:8]).wait_for()
-            assert dialog.get_by_role("checkbox", name="Use SSH for this push").is_checked()
-            assert not dialog.get_by_role("button", name="Commit and push").count()
-            dialog.get_by_role("button", name="Push with SSH").click()
-            dialog.get_by_text("Pushed existing commit.").wait_for()
-            assert git(root, "rev-parse", "HEAD") == git(remote, "rev-parse", "HEAD") == sha
-            from obo.common import digest
-
-            assert f.app.setting("push_ssh:" + digest(url), False) is True
-        else:
-            dialog.get_by_text("Committed and pushed.").wait_for()
-        if ssh:
-            dialog.get_by_text("Resolved automatically", exact=False).wait_for()
-            link = "https://github.com/team/skills/commit/" + git(root, "rev-parse", "HEAD")
-            assert dialog.get_by_role("link").get_attribute("href") == link
-            dialog.get_by_role("link").click()
-            assert git(root, "remote", "get-url", "origin") == url
-            assert f.app.discoveries()[0]["bucket"] == "resolved"
-            dialog.get_by_role("button", name="Close" if retry else "Done", exact=True).click()
-            page.get_by_text("The reviewed change matches", exact=False).first.wait_for()
-            assert not page.get_by_role("button", name="Verification queue", exact=True).count()
-            assert page.get_by_role("link").first.get_attribute("href") == link
-            assert opened == [link]
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "published.png")
-        else:
-            dialog.get_by_text("Only selected additions", exact=False).wait_for()
-            assert f.app.discoveries()[0]["bucket"] == "followup"
-        assert ("State the decision and baseline" in path.read_text()) == ssh
-        assert "Metrics → Performance" in path.read_text()
-        assert (
-            git(remote, "show", "HEAD:skills/evaluate-discovery/SKILL.md")
-            == path.read_text().strip()
-        )
-        assert local.read_text() == METRICS_DRAFT and path.read_text().startswith(before)
-        assert not dialog.get_by_role("button", name="Review merge").count()
-        browser.close()
-
-
-@pytest.mark.parametrize("change", ["branch", "another_commit", "file", "remote", "dismissed"])
-def test_retry_push_rechecks_review_and_checkout(draft_library, change):
-    f, args, _, root, remote = draft_library
-    review = f.app.preview_skill_commit(*args, "add")
-    assert f.app.commit_skill_draft(review["token"], False) == "Committed locally."
-    pending = f.app.preview_skill_commit(*args, "push")
-    assert pending["commit"] == git(root, "rev-parse", "HEAD")
-    tip = git(remote, "rev-parse", "HEAD")
-    if change == "branch":
-        git(root, "switch", "-qc", "other")
-    elif change == "another_commit":
-        git(root, "commit", "--allow-empty", "-qm", "Unrelated change")
-    elif change == "file":
-        (root / review["path"]).write_text("Changed")
-    elif change == "remote":
-        git(root, "remote", "set-url", "origin", str(root.parent / "other.git"))
-    else:
-        f.app.dismiss_discovery(args[0], True)
-    with pytest.raises(Problem):
-        f.app.commit_skill_draft(pending["token"], True)
-    assert git(remote, "rev-parse", "HEAD") == tip
-
-
-def test_failed_push_and_later_publication(draft_library, monkeypatch):
-    import subprocess
-
-    f, args, _, root, remote = draft_library
-    review = f.app.preview_skill_commit(*args, "add")
-    run = subprocess.run
-
-    def refuse_push(command, **options):
-        if "push" in command:
-            return subprocess.CompletedProcess(
-                command,
-                128,
-                b"",
-                b"fatal: could not read Username for 'https://secret@example.org': terminal prompts disabled",
-            )
-        return run(command, **options)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(subprocess, "run", refuse_push)
-        message = f.app.commit_skill_draft(review["token"], True)
-    assert "could not sign in" in message and "secret" not in message
-    (pending,) = f.app.discoveries()
-    assert pending["bucket"] == "followup"
-    assert not pending["fix"]["published"] and not pending["fix"]["commit_url"]
-    assert "secret" not in str(pending)
-    commit = git(root, "rev-parse", "HEAD")
-    f.app.close()
-    git(root, "push", "-q", "origin", "HEAD")
-    f.app = App(f.home, f.fake)
-    assert discovery.decision(f.app.db, f.app.config, pending["id"])["resolved"]
-    (published,) = f.app.discoveries()
-    assert published["bucket"] == "resolved" and published["fix"]["published"]
-    assert published["fix"]["commit"] == commit
-    assert published["fix"]["id"] == pending["fix"]["id"]
-    # An unrelated later commit preserves the verified file. A remote edit invalidates it.
-    other = root.parent / "second-clone"
-    git(root.parent, "clone", "-q", str(remote), str(other))
-    git(other, "commit", "-qm", "Unrelated update", "--allow-empty")
-    git(other, "push", "-q", "origin", "HEAD")
-    git(root, "fetch", "-q", "origin")
-    assert f.app.discoveries()[0]["bucket"] == "resolved"
-    (other / review["path"]).write_text("Changed after publication")
-    git(other, "commit", "-qam", "Change skill")
-    git(other, "push", "-q", "origin", "HEAD")
-    git(root, "fetch", "-q", "origin")
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-
-
-def test_gitlab_confirmation_and_link_for_existing_commit(new_skill, tmp_path, monkeypatch):
-    from obo import publish
-
-    f, args, _ = new_skill
-    path = f.skills / "evaluate-discovery/SKILL.md"
-    path.parent.mkdir()
-    path.write_text(METRICS_DRAFT)
-    git(f.project, "add", str(path))
-    git(f.project, "commit", "-qm", "Add skill")
-    remote = tmp_path / "team.git"
-    git(tmp_path, "init", "-q", "--bare", str(remote))
-    git(f.project, "remote", "add", "origin", str(remote))
-    git(f.project, "push", "-qu", "origin", "HEAD")
-    url = "https://gitlab.com/team/subgroup/skills.git"
-    git(f.project, "remote", "set-url", "origin", url)
-    assert publish.ssh_url(url) == "git@gitlab.com:team/subgroup/skills.git"
-    assert not publish.ssh_url("https://github.com.example.org/team/skills.git")
-    (card,) = f.app.discoveries()
-    assert card["bucket"] == "resolved"
-    fix = card["fix"]
-    assert fix["commit_url"] == "https://gitlab.com/team/subgroup/skills/-/commit/" + git(
-        f.project, "rev-parse", "HEAD"
-    )
-    opened = []
-    monkeypatch.setattr("obo.desktop.open_uri", opened.append)
-    bridge = Bridge(f.app, lambda: None)
-    assert "error" in bridge.invoke("open_fix_commit", [args[0], "https://example.org"])
-    bridge.invoke("open_fix_commit", [args[0], fix["id"]])
-    assert opened == [fix["commit_url"]]
-    git(f.project, "remote", "set-url", "origin", "https://gitlab.com/other/team")
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-
-
-def test_merge_selection_bound_to_review_and_draft(draft_library):
-    f, args, _, root, _ = draft_library
-    path = library_skill(root)
-    original = path.read_bytes()
-    first = f.app.preview_skill_commit(*args, "merge")
-    assert len(first["sections"]) == 4
-    for indices in ([-1], [5], [1, 1], [True], "invalid", [0, 1, 2, 3]):
-        with pytest.raises(Problem):
-            f.app.revise_skill_merge(first["token"], indices)
-    revised = f.app.revise_skill_merge(first["token"], [1])
-    assert revised["token"] != first["token"] and "State the decision" not in revised["diff"]
-    with pytest.raises(Problem, match="expired"):
-        f.app.revise_skill_merge(first["token"], [])
-    assert path.read_bytes() == original
-    path.write_text(path.read_text() + "edited")
-    with pytest.raises(Problem):
-        f.app.commit_skill_draft(revised["token"], False)
-    assert path.read_bytes() == original + b"edited"
-
-
-def test_partial_draft_merge_keeps_fences_and_skips_identical_paragraphs():
-    original = "---\nname: evaluate-discovery\ndescription: Existing.\n---\n\n# Evaluate a discovery change\n"
-    sections = drafts.additions(original, METRICS_DRAFT)
-    assert len(sections) == 3
-    partial = drafts.combine(original, METRICS_DRAFT, [0])
-    assert drafts.additions(partial, METRICS_DRAFT) == sections[:1]
-    sample = original + "\n~~~sh\ncmd1\n\ncmd2\n~~~\n"
-    assert len(drafts.additions(original, sample)) == 1
 
 
 def test_verified_installation_requires_live_evidence_and_a_result(new_skill):
@@ -2626,7 +1921,7 @@ def test_verified_installation_requires_live_evidence_and_a_result(new_skill):
     (card,) = f.app.discoveries()
     assert card["bucket"] == "followup" and card["action"] is None
     fix = card["fix"]
-    assert fix["path"] == plan["path"] and fix["action"] == "Installed"
+    assert fix["path"] == plan["path"] and fix["action"] == "Saved to Library"
     with pytest.raises(Problem, match="observation"):
         f.app.verify_discovery_fix(key, fix["id"], "worked", "  ")
     with pytest.raises(Problem):
@@ -2658,28 +1953,6 @@ def test_verified_installation_requires_live_evidence_and_a_result(new_skill):
     f.app.delete("DELETE")
     assert not f.app.db.execute("SELECT * FROM discovery_fixes").fetchall()
     assert not f.calls
-
-
-def test_existing_git_draft_detected_only_by_reviewed_contents(new_skill):
-    f, args, _ = new_skill
-    file = f.skills / "evaluate-discovery/SKILL.md"
-    file.parent.mkdir()
-    file.write_text(METRICS_DRAFT.replace("baseline", "unrelated"))
-    assert f.app.discoveries()[0]["bucket"] == "verify"
-    file.write_text(METRICS_DRAFT)
-    git(f.project, "add", str(file))
-    git(f.project, "commit", "-qm", "Publish evaluation workflow")
-    (card,) = f.app.discoveries()
-    assert card["bucket"] == "followup"
-    fix = card["fix"]
-    assert fix["commit"] == git(f.project, "rev-parse", "HEAD")
-    assert fix["path"] == str(file) and fix["scope"] == "shared"
-    assert fix["action"] == "Detected in Git" and not fix.get("pushed")
-    assert len(f.app.discovery(args[0])["fixes"]) == 1
-    file.write_text("unrelated")
-    with pytest.raises(Problem, match="changed"):
-        f.app.verify_discovery_fix(args[0], fix["id"], "worked", "Tried it.")
-    assert f.app.discoveries()[0]["bucket"] == "verify"
 
 
 def test_verified_patch_detected_outside_obo_and_rechecked(local):
@@ -2719,112 +1992,3 @@ def test_verified_patch_detected_outside_obo_and_rechecked(local):
     assert f.app.discoveries()[0]["bucket"] == "verify"
     with pytest.raises(Problem, match="changed"):
         f.app.verify_discovery_fix(key, current["fix"]["id"], "worked", "An old test.")
-
-
-def test_git_tab_shares_installed_draft_and_tracks_push(draft_library):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f, args, local, root, remote = draft_library
-    path = library_skill(root)
-    bridge = Bridge(f.app, lambda: None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 1024, "height": 720})
-        page.set_default_timeout(5000)
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-
-        def click(name):
-            page.get_by_role("button", name=name, exact=True).click()
-
-        click("More")
-        click("Git")
-        click("Review changes")
-        dialog = page.get_by_role("dialog", name="Review draft")
-        dialog.get_by_text("Commit one new file").wait_for()
-        dialog.get_by_role("button", name="Close", exact=True).click()
-        page.get_by_role("combobox", name="Git library").select_option(args[-1])
-        click("Review changes or merge")
-        dialog.get_by_text("Merge into the library skill").wait_for()
-        dialog.get_by_role("button", name="Commit skill").click()
-        dialog.get_by_role("button", name="Close for now").click()
-        page.locator(".gitFile").get_by_role("button", name="Review push").click()
-        dialog.get_by_role("button", name="Push commit").click()
-        dialog.get_by_text("Pushed existing commit.").wait_for()
-        assert git(remote, "rev-parse", "HEAD") == git(root, "rev-parse", "HEAD")
-        assert "Keep these team instructions" in path.read_text()
-        assert local.read_text() == METRICS_DRAFT
-        assert f.app.discoveries()[0]["bucket"] == "resolved"
-        browser.close()
-
-
-def test_verification_monitor_observes_push_and_reopens_drift(draft_library):
-    import os
-
-    from obo.desktop import document
-
-    pw = pytest.importorskip("playwright.sync_api")
-    f, args, _, root, remote = draft_library
-    plan = f.app.preview_skill_commit(*args, "add")
-    f.app.commit_skill_draft(plan["token"], False)
-    bridge = Bridge(f.app, lambda: None)
-    with pw.sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-        page = browser.new_page(viewport={"width": 940, "height": 660})
-        page.set_default_timeout(5000)
-        page.clock.install()
-        page.expose_function("invoke", bridge.invoke)
-        page.set_content(document())
-        page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
-                        dispatchEvent(new Event("pywebviewready"))}""")
-
-        def click(name):
-            page.get_by_role("button", name=name, exact=True).click()
-
-        queue = page.get_by_role("button", name="Verification queue", exact=True)
-        page.get_by_role("button", name="Suggested Improvements", exact=True).wait_for()
-        assert not queue.count()
-        assert not page.get_by_role("button", name="Resolved", exact=True).count()
-        click("Metrics")
-        queue_count = page.locator("dt", has=queue).locator("..").locator("dd")
-        pw.expect(queue_count).to_have_text("1")
-        queue.click()
-        page.get_by_text("Automatic verification", exact=True).wait_for()
-        page.get_by_role("button", name="Review push", exact=True).wait_for()
-        page.clock.fast_forward(61000)
-        assert git(root, "rev-parse", "HEAD") != git(remote, "rev-parse", "HEAD")
-        if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-            page.screenshot(path=Path(directory) / "monitor.png")
-        click("Metrics")
-        pw.expect(queue_count).to_have_text("1")
-        git(root, "push", "-q", "origin", "HEAD")
-        page.clock.fast_forward(61000)
-        # Inspect persisted decisions without invoking another reconciliation.
-        for _ in range(50):
-            decision = discovery.decision(f.app.db, f.app.config, args[0])
-            if decision and decision["resolved"]:
-                break
-            page.wait_for_timeout(50)
-        assert decision and decision["resolved"]
-        pw.expect(queue_count).to_have_text("0")
-        resolved = page.get_by_role("button", name="Resolved", exact=True)
-        pw.expect(page.locator("dt", has=resolved).locator("..").locator("dd")).to_have_text("1")
-        resolved.click()
-        page.get_by_role("button", name="Reopen").wait_for()
-        click("Discovery options")
-        queue.click()
-        page.get_by_text("Verification queue clear").wait_for()
-        (root / plan["path"]).write_text("Different content")
-        page.clock.fast_forward(61000)
-        pw.expect(
-            page.get_by_role("button", name="Problems encountered", exact=True)
-        ).to_contain_text("1")
-        click("Problems encountered")
-        page.get_by_text("The recorded fix changed", exact=False).first.wait_for()
-        assert not f.calls
-        browser.close()

@@ -1,11 +1,12 @@
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
-from obo import discovery, discussion, drafts, guidance, model
+from obo import configuration, discovery, discussion, drafts, guidance, model, skills
 from obo.app import App
 from obo.common import Problem
 from obo.desktop import Bridge, document
@@ -94,10 +95,6 @@ def test_manual_edits_protect_installed_prompts_and_skill_metadata(workspace):
     with pytest.raises(Problem, match="read-only"):
         f.app.preview_configuration(item["id"], item["sha256"], "new")
     item = asset(f.app, "release")
-    with pytest.raises(Problem, match="Register"):
-        f.app.preview_configuration(item["id"], item["sha256"], "new")
-    f.app.register_library(f.skills)
-    item = asset(f.app, "release")
     body = f.app.configuration_detail(item["id"])["skillBody"]
     head = f.path.read_text().removesuffix(body)
     assert "name: release" in head
@@ -182,38 +179,52 @@ def test_obo_prompt_text_and_impact(workspace):
     assert assets["Discovery scope"]["classification"] == "Instruction improvement"
     spec = assets["Discovery assessment format"]
     assert spec["classification"] == "Spec improvement"
-    assert spec["assessmentChoices"] == guidance.CHOICES
+    response = f.app.configuration_detail(spec["id"])["responseFormat"]
+    choices = {r["label"]: r["choices"] for r in response["rows"]}
+    assert choices["Category"] == list(guidance.CLASSES)
+    assert choices["Status"] == list(guidance.STATUSES)
     assert set(guidance.CHOICES) == {"classes", "statuses"}
     assert "example" not in spec
     assert assets["Discovery assessment rules"]["classification"] == "Instruction improvement"
+    finding = assets["Discovery finding format"]
+    assert finding["classification"] == "Spec improvement"
+    assert finding["workflows"] == [assets["Discovery scan"]["id"]]
     for name in ("Discovery assessment", "Discovery scan"):
         assert set(assets[name]["includes"]) == {
             assets[key]["id"]
             for key in (
                 "Discovery scope",
+                "Handling discovery evidence",
+                "Limits of setup evidence",
                 "Discovery assessment format",
                 "Discovery assessment rules",
             )
-        }
+        } | ({finding["id"]} if name == "Discovery scan" else set())
     assessment = assets["Discovery assessment"]
     sections = f.app.configuration_detail(assessment["id"])["sections"]
     assert [s["id"] for s in sections] == [
         assets[name]["id"]
         for name in (
             "Discovery scope",
+            "Handling discovery evidence",
+            "Limits of setup evidence",
             "Discovery assessment",
             "Discovery assessment format",
             "Discovery assessment rules",
-            "Current Obo setup",
+            "Checks what’s still needed",
+            "Assesses existing asset suitability",
+            "Assesses whether an asset change is justified",
         )
     ]
-    assert sections[2]["text"].strip() == guidance.text("specs/assessment.md")
+    assert sections[4]["text"].strip() == guidance.text("specs/assessment.md")
     for values in guidance.CHOICES.values():
         bullets = "\n".join(f"- {value}" for value in values)
-        assert f"\n\n{bullets}\n\n" in sections[2]["text"]
+        assert f"\n\n{bullets}\n\n" in sections[4]["text"]
         assert bullets in discovery.SCAN_PROMPT
-    assert sections[-1]["text"].strip() == guidance.text("instructions/current-obo.md")
-    assert set(assets["Current Obo setup"]["workflows"]) == {
+    assert sections[-3]["text"].strip() == guidance.text("instructions/current-obo.md")
+    assert sections[-2]["text"].strip() == guidance.text("instructions/asset-suitability.md")
+    assert sections[-1]["text"].strip() == guidance.text("instructions/asset-change.md")
+    workflows = {
         assets[key]["id"]
         for key in (
             "Discovery assessment",
@@ -222,6 +233,9 @@ def test_obo_prompt_text_and_impact(workspace):
             "Discovery diagnosis",
         )
     }
+    assert set(assets["Checks what’s still needed"]["workflows"]) == workflows
+    assert set(assets["Assesses existing asset suitability"]["workflows"]) == workflows
+    assert set(assets["Assesses whether an asset change is justified"]["workflows"]) == workflows
     card = discover(f, "System prompt improvement")["System prompt improvement"]
     with pytest.raises(Problem, match="matching project"):
         f.app.attach_configuration(card["id"], card["version"], assessment["id"])
@@ -244,22 +258,50 @@ def test_prompt_section_owners_follow_includes_even_when_text_matches(workspace)
     }
     detail = workspace.app.configuration_detail(ids["Discovery assessment"])
     assert [section["id"] for section in detail["sections"]] == [
-        ids["Current Obo setup"],
+        ids["Checks what’s still needed"],
         ids["Discovery assessment"],
         ids["Discovery scope"],
     ]
     assert "".join(s["text"] for s in detail["sections"]) == detail["rendered"]
 
 
-def test_custom_assessment_format_preserves_expanded_text(workspace):
+def test_spec_skill_template_renders_with_the_library_parser():
+    source = guidance.read("skills/obo-write-spec/SKILL.md")
+    _, body, metadata = skills.split(source)
+    assert metadata["name"] == "obo-write-spec"
+    (template,) = [
+        text for lang, _, _, text in guidance.markdown_fences(body) if lang == "markdown"
+    ]
+    response = configuration.response_format(template)
+    assert len(response["rows"]) == 3
+    assert len(response["rows"][0]["choices"]) == 3
+    assert response["rows"][-1]["choices"] == []
+    assert configuration.response_format(template + "\nExtra paragraph.") is None
+
+
+@pytest.mark.parametrize("kind", ["assessment", "finding"])
+def test_custom_spec_uses_project_text_and_preserves_nonstandard_layout(workspace, kind):
     folder = workspace.project / "obo/agent"
     shutil.copytree(guidance.ROOT, folder)
-    path = folder / "specs/assessment.md"
+    path = folder / f"specs/{kind}.md"
+    title = f"Discovery {kind} format"
+    path.write_text(
+        "**Project review**\n\nLocal decisions.\n\n**Phase**\n\nChoose one.\n\n- {{statuses}}\n"
+    )
+    detail = workspace.app.configuration_detail(asset(workspace.app, title)["id"])
+    assert detail["responseFormat"] == {
+        "title": "Project review",
+        "summary": "Local decisions.",
+        "rows": [
+            {"label": "Phase", "description": "Choose one.", "choices": list(guidance.STATUSES)}
+        ],
+    }
+    assert "{{statuses}}" in detail["source"]
     path.write_text("Select a status from {{statuses}}.")
-    spec = asset(workspace.app, "Discovery assessment format")
+    spec = asset(workspace.app, title)
     assert spec["origin"] == "Project"
-    assert "assessmentChoices" not in spec
     detail = workspace.app.configuration_detail(spec["id"])
+    assert detail["responseFormat"] is None
     assert detail["rendered"] == f"Select a status from {', '.join(guidance.STATUSES)}."
 
 
@@ -289,7 +331,6 @@ def test_detection_scoped_read_only_and_fresh(workspace):
     (f.project / "linked").symlink_to(f.source)
     (f.project / "secret-prompt.txt").symlink_to(f.source / "first.jsonl")
     (f.project / "hard-prompt.txt").hardlink_to(f.source / "first.jsonl")
-    f.app.register_library(f.skills)
     rows = f.app.agent_configuration()["items"]
     project = [i for i in rows if i["origin"] != "Obo built-in"]
     assert {i["classification"] for i in project} == set(discovery.CLASSES)
@@ -309,7 +350,7 @@ def test_detection_scoped_read_only_and_fresh(workspace):
     shared.write_text('GUIDANCE = "Changed."\n')
     with pytest.raises(Problem, match="Source changed"):
         f.app.configuration_detail(key)
-    with pytest.raises(Problem, match="Refresh Agent"):
+    with pytest.raises(Problem, match="Refresh the Library"):
         f.app.configuration_detail(str(f.file))
     assert not f.calls
 
@@ -374,7 +415,6 @@ def test_discovery_target_opens_only_an_exact_local_match(workspace, kind, targe
             path = f.skills / name / "SKILL.md"
             path.parent.mkdir()
             path.write_text(f.path.read_text().replace("name: release", "name: deployment"))
-    f.app.register_library(f.skills)
     (f.project / "AGENTS.md").write_text("Prefer uv.")
     (f.project / "policy.py").write_text('INSTALL_PROMPT = "Use uv for installs."\n')
     for name in ["first", "second"]:
@@ -397,7 +437,7 @@ def test_discovery_target_opens_only_an_exact_local_match(workspace, kind, targe
             page.screenshot(path=f"{folder}/target-{target}.png")
         if target in ("release", "deployment"):
             page.get_by_role("button", name="Choose skill", exact=True).click()
-            selected = page.get_by_label("Registered skill", exact=True).locator("option:checked")
+            selected = page.get_by_label("Library skill", exact=True).locator("option:checked")
             pw.expect(selected).to_contain_text(
                 "release" if target == "release" else "Choose a skill"
             )
@@ -464,6 +504,42 @@ def test_plan_new_asset_in_window(workspace, kind):
         browser.close()
 
 
+def test_builtin_asset_reading_views_hide_implementation_keys(workspace):
+    pw = pytest.importorskip("playwright.sync_api")
+    bridge = Bridge(workspace.app, lambda *args: None)
+    assets = [
+        i for i in workspace.app.agent_configuration()["items"] if i["origin"] == "Obo built-in"
+    ]
+    assert len(assets) == len(guidance.FILES)
+    with pw.sync_playwright() as runtime:
+        browser, page = configuration_page(runtime, bridge.invoke)
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("More")
+        click("Library")
+        body = page.locator(".configBody")
+        for item in assets:
+            title = item["role"]["title"]
+            category = item["classification"].removesuffix(" improvement")
+            click("Harnesses" if category == "Harness" else category + "s")
+            page.locator(".configuration aside").get_by_text(title, exact=True).click()
+            body.get_by_role("heading", name=title, exact=True).wait_for()
+            body.locator(".responseFormat, .guidanceSource, .configCode").first.wait_for()
+            assert not re.search(
+                r"\b(?:[a-z]+_\w+|JSON|boolean|null|\w+\.py)\b|\{\{", body.inner_text()
+            ), title
+            if item["classification"] == "System prompt improvement":
+                pw.expect(
+                    body.get_by_role("button", name="Guidance", exact=True)
+                ).to_have_attribute("aria-pressed", "true")
+                click("Prompt text")
+                pw.expect(body.get_by_label("Asset contents")).to_contain_text("JSON")
+        assert not workspace.calls
+        browser.close()
+
+
 def test_project_configuration_typography(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     shutil.copytree(guidance.ROOT, workspace.project / "obo/agent")
@@ -482,9 +558,8 @@ def test_project_configuration_typography(workspace):
             }""")
 
         click("More")
-        click("Agent Configuration")
+        click("Library")
         headings = []
-        examples = []
         for category, title in [
             ("Specs", "Discovery assessment format"),
             ("System prompts", "Discovery assessment"),
@@ -500,20 +575,20 @@ def test_project_configuration_typography(workspace):
             )
             headings.append((typography(".eyebrow"), typography("h2")))
             body = typography(".workflowScope p")
-            if category == "Specs":
+            if category in ("Specs", "Harnesses"):
                 assert typography("td") == body
                 assert typography("th") == typography(".workflowScope strong")
             if category == "System prompts":
-                examples.append(page.get_by_label("Asset contents").locator("pre").inner_text())
+                click("Prompt text")
+                assert typography('[aria-label="Asset contents"] pre') == body
             if category in ("Specs", "System prompts", "Instructions"):
                 assert typography('[aria-label="Asset contents"] p') == body
                 click("Source")
                 assert typography('[aria-label="Asset contents"] code') == body
-                if category == "Specs":
-                    examples.append(page.get_by_label("Asset contents").locator("pre").inner_text())
             else:
+                if category == "Harnesses":
+                    click("Source")
                 assert typography("pre") == body
-        assert examples[0] == examples[1]
         assert all(pair == headings[0] for pair in headings)
         browser.close()
 
@@ -521,7 +596,6 @@ def test_project_configuration_typography(workspace):
 def test_configuration_window(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
-    f.app.register_library(f.skills)
     copy = f.project / ".agents/skills/release"
     shutil.copytree(f.path.parent, copy)
     discover(f, "System prompt improvement")
@@ -548,20 +622,13 @@ def test_configuration_window(workspace):
                 page.screenshot(path=Path(folder) / (name + ".png"))
 
         click("More")
-        click("Agent Configuration")
+        click("Library")
         click("Skills")
         results = page.locator(".configuration aside .result")
-        pw.expect(results).to_have_count(3)
-        click("Consolidate…")
-        capture("duplicates")
-        click("Cancel")
-        assert not copy.is_symlink()
-        click("Consolidate…")
-        click("Replace copy with link")
-        pw.expect(results).to_have_count(2)
-        pw.expect(results.first).to_contain_text("Linked to this project")
-        assert copy.samefile(f.path.parent)
-        capture("consolidated")
+        pw.expect(results).to_have_count(4)
+        pw.expect(results.get_by_text("Write an Obo response spec", exact=True)).to_be_visible()
+        assert not page.get_by_role("button", name="Consolidate…").count()
+        assert not copy.is_symlink() and not copy.samefile(f.path.parent)
         click("System prompts")
         results.filter(has_text="File review").click()
         view = page.get_by_label("Asset contents")
@@ -580,6 +647,10 @@ def test_configuration_window(workspace):
         capture("prompt-short")
         select = page.get_by_label("Preview request context")
         select.select_option(index=3)
+        pw.expect(view).to_contain_text("When information about possible call routes")
+        pw.expect(view).to_contain_text("If a saved next step")
+        pw.expect(view).not_to_contain_text("edits_allowed")
+        click("Prompt text")
         pw.expect(view).to_contain_text("When possible_routes")
         pw.expect(view).to_contain_text("If inbox_step")
         assembly = page.locator(".promptAssembly").filter(has_text="Assembly order")
@@ -590,22 +661,31 @@ def test_configuration_window(workspace):
         pw.expect(assembly).to_contain_text("Skipped Saved next step")
         page.locator(".configuration aside .result").filter(has_text="Discovery assessment").click()
         pw.expect(view).to_contain_text("Only highlight concrete")
+        pw.expect(view).to_contain_text("the supplied Obo setup and its menu layout")
+        pw.expect(view).not_to_contain_text("current_obo")
+        pw.expect(view).not_to_contain_text("new_asset")
+        pw.expect(view.locator("pre")).to_have_count(0)
+        click("Prompt text")
         capture("configuration")
         pw.expect(view.locator("code").filter(has_text="current_obo").first).to_be_visible()
         owners = view.get_by_role("link")
         labels = [
             "Instruction · Discovery scope",
+            "Instruction · Handling discovery evidence",
+            "Instruction · Limits of setup evidence",
             "System prompt · Discovery assessment",
             "Spec · Discovery assessment format",
             "Instruction · Discovery assessment rules",
-            "Instruction · Current Obo setup",
+            "Instruction · Checks what’s still needed",
+            "Instruction · Assesses existing asset suitability",
+            "Instruction · Assesses whether an asset change is justified",
         ]
         pw.expect(owners).to_have_count(len(labels))
         for i, label in enumerate(labels):
             pw.expect(owners.nth(i)).to_have_accessible_name(label)
         boxes = view.locator(".promptSection")
         pw.expect(
-            boxes.nth(2).locator(".sourceBullet").filter(has_text="improvement")
+            boxes.nth(4).locator(".sourceBullet").filter(has_text="improvement")
         ).to_have_text([f"- {value}" for value in guidance.CLASSES])
         colors = owners.evaluate_all("els => els.map(el => getComputedStyle(el).backgroundColor)")
         assert len(set(colors)) == 2 and colors[2:] == colors[:-2]
@@ -644,14 +724,14 @@ def test_configuration_window(workspace):
         }""")
         capture("prompt-sections")
         owners.nth(1).hover()
-        assert highlighted() == [False, True, False, False, False]
+        assert highlighted() == [i == 1 for i in range(len(labels))]
         capture("prompt-highlight")
         page.mouse.move(0, 0)
         assert not any(highlighted())
         view.focus()
         page.keyboard.press("Tab")
         pw.expect(owners.first).to_be_focused()
-        assert highlighted() == [True, False, False, False, False]
+        assert highlighted() == [i == 0 for i in range(len(labels))]
         selected = view.evaluate("""el => {
             const selection = getSelection()
             selection.selectAllChildren(el)
@@ -659,16 +739,28 @@ def test_configuration_window(workspace):
             selection.removeAllRanges()
             return text
         }""")
-        assert "Only highlight concrete" in selected and "Use current_obo" in selected
+        assert "Only highlight concrete" in selected and "`current_obo.navigation`" in selected
         assert all(label.split(" · ")[1] not in selected for label in labels)
-        owners.last.click()
-        pw.expect(page.get_by_role("heading", name="Current Obo setup")).to_be_visible()
-        page.locator(".configLinks").get_by_role(
-            "link", name="Discovery assessment", exact=True
-        ).click()
+        for title, purpose in (
+            ("Checks what’s still needed", "Determines whether a need remains unmet."),
+            (
+                "Assesses existing asset suitability",
+                "Determines whether existing assets can satisfy the need in their current form.",
+            ),
+            (
+                "Assesses whether an asset change is justified",
+                "Determines whether creating or modifying an asset would address the unmet need.",
+            ),
+        ):
+            view.get_by_role("link", name=f"Instruction · {title}").click()
+            pw.expect(page.get_by_role("heading", name=title)).to_be_visible()
+            pw.expect(page.locator(".configBody")).to_contain_text(purpose)
+            page.locator(".configLinks").get_by_role(
+                "link", name="Discovery assessment", exact=True
+            ).click()
         pw.expect(page.get_by_text("Technical details", exact=True)).to_have_count(0)
         pw.expect(page.get_by_text("Related discoveries", exact=False)).to_have_count(0)
-        view.get_by_role("link", name=labels[1]).press("Enter")
+        view.get_by_role("link", name="System prompt · Discovery assessment").press("Enter")
         pw.expect(owners).to_have_count(0)
         pw.expect(view.locator("code").first).to_have_text("{{instructions/discovery-scope.md}}")
         pw.expect(page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
@@ -680,9 +772,19 @@ def test_configuration_window(workspace):
         pw.expect(specs.get_by_role("link")).to_have_text(["Discovery assessment format"])
         instructions = dependencies.get_by_role("group", name="Instructions")
         pw.expect(instructions.get_by_role("link")).to_have_text(
-            ["Discovery scope", "Discovery assessment rules", "Current Obo setup"]
+            [
+                "Discovery scope",
+                "Handling discovery evidence",
+                "Limits of setup evidence",
+                "Discovery assessment rules",
+                "Checks what’s still needed",
+                "Assesses existing asset suitability",
+                "Assesses whether an asset change is justified",
+            ]
         )
-        pw.expect(used_by).to_have_count(0)
+        pw.expect(used_by.get_by_role("group", name="Harnesses").get_by_role("link")).to_have_text(
+            ["Discovery"]
+        )
         pw.expect(body.get_by_text("Other workflows using shared guidance")).to_have_count(0)
         instructions.get_by_role("link", name="Discovery scope").click()
         pw.expect(view).to_contain_text("Exclude")
@@ -706,32 +808,38 @@ def test_configuration_window(workspace):
         pw.expect(tabs.first).to_have_attribute("aria-pressed", "true")
         pw.expect(view.get_by_role("table")).to_have_count(1)
         required = view.get_by_role("table")
+        pw.expect(required).to_contain_text("A proposal can still need verification.")
+        pw.expect(required).to_contain_text("only what to verify if the evidence is insufficient")
         pw.expect(required.get_by_role("rowheader")).to_have_text(
             [
-                "classification",
-                "target",
-                "status",
-                "new_asset",
-                "observation",
-                "recommendation",
-                "reasoning",
-                "exceptions",
-                "next_step",
+                "Category",
+                "Existing asset",
+                "Status",
+                "Proposed action",
+                "Recommendation",
+                "Reasoning",
+                "Exceptions",
+                "Next step",
             ]
         )
         for field, values in [
-            ("classification", guidance.CLASSES),
-            ("status", guidance.STATUSES),
+            ("Category", guidance.CLASSES),
+            ("Status", guidance.STATUSES),
+            ("Proposed action", ("Create a new asset", "Change an existing asset")),
         ]:
             row = required.get_by_role("row").filter(has_text=field)
             pw.expect(row.get_by_role("listitem")).to_have_text(list(values))
-        pw.expect(view).not_to_contain_text("skill_draft")
-        pw.expect(view).not_to_contain_text("navigation_check")
-        pw.expect(view).not_to_contain_text("Optional fields")
-        boolean = required.get_by_role("row").filter(has_text="new_asset")
-        pw.expect(boolean.get_by_role("listitem")).to_have_text(
-            ["true to create a new asset", "false to change an existing asset"]
-        )
+        for term in (
+            "new_asset",
+            "next_step",
+            "boolean",
+            "null",
+            "JSON",
+            "skill_draft",
+            "navigation_check",
+            "Optional fields",
+        ):
+            pw.expect(view).not_to_contain_text(term)
         pw.expect(view.locator("pre")).to_have_count(0)
         assert view.evaluate("el => el.scrollWidth <= el.clientWidth")
         assert view.get_by_role("rowheader").evaluate_all("""headers => headers.every(el => {
@@ -747,28 +855,37 @@ def test_configuration_window(workspace):
             page.set_viewport_size({"width": 940, "height": 660})
         click("Source")
         pw.expect(view.get_by_role("table")).to_have_count(0)
-        formatted = view.locator("pre").inner_text()
-        assert formatted.startswith('{\n  "classification": "Instruction improvement",\n')
-        assert json.loads(formatted)["new_asset"] is False
-        assert json.loads(formatted)["target"] == "AGENTS.md"
-        pw.expect(view).not_to_contain_text("navigation_check")
-        assert set(json.loads(formatted)) == {
-            "classification",
-            "target",
-            "status",
-            "new_asset",
-            "observation",
-            "recommendation",
-            "reasoning",
-            "exceptions",
-            "next_step",
-        }
+        pw.expect(view.locator("pre")).to_have_count(0)
+        pw.expect(view).to_contain_text("A full assessment identifies")
+        pw.expect(view).not_to_contain_text("new_asset")
         pw.expect(view.locator("code")).to_have_text(["{{classes}}", "{{statuses}}"])
         assert view.evaluate("el => el.scrollWidth <= el.clientWidth")
         capture("assessment-source")
         click("Response format")
         pw.expect(view.get_by_role("table")).to_have_count(1)
-        page.get_by_label("Search agent configuration").fill("INSTALL_PROMPT")
+        results.get_by_text("Discovery finding format", exact=True).click()
+        pw.expect(tabs).to_have_text(["Response format", "Source"])
+        pw.expect(tabs.first).to_have_attribute("aria-pressed", "true")
+        pw.expect(required.get_by_role("rowheader")).to_have_text(
+            [
+                "Title",
+                "Observation",
+                "Expected behavior",
+                "Evidence",
+            ]
+        )
+        pw.expect(required.get_by_role("columnheader")).to_have_text(["Topic", "What to include"])
+        pw.expect(required.get_by_role("listitem")).to_have_count(0)
+        pw.expect(required).to_contain_text("240 characters")
+        assert view.evaluate("el => el.scrollWidth <= el.clientWidth")
+        capture("finding-format")
+        click("Source")
+        pw.expect(view.get_by_role("table")).to_have_count(0)
+        pw.expect(view).to_contain_text("A finding describes one gap")
+        capture("finding-source")
+        click("Response format")
+        pw.expect(view.get_by_role("table")).to_have_count(1)
+        page.get_by_label("Search Library").fill("INSTALL_PROMPT")
         pw.expect(view).to_contain_text("Use uv for installs.")
         click("Edit")
         editor = page.get_by_label("Configuration source")
@@ -821,8 +938,8 @@ def test_configuration_window(workspace):
         click("Problems encountered")
         page.get_by_role("region", name="Discovery assessment").wait_for()
         click("More actions")
-        click("Browse agent configuration")
-        page.get_by_label("Search agent configuration").fill("INSTALL_PROMPT")
+        click("Browse Library")
+        page.get_by_label("Search Library").fill("INSTALL_PROMPT")
         pw.expect(view).to_have_text("Use uv for installs.")
         click("Review changes")
         assert page.get_by_label("Send only selected lines", exact=False).is_checked()
@@ -992,7 +1109,7 @@ def test_order_and_preview_assembled_draft(workspace):
             page.get_by_role("button", name=name, exact=True).click()
 
         click("More")
-        click("Agent Configuration")
+        click("Library")
         click("System prompts")
         page.locator(".configuration aside").get_by_text("New skill draft", exact=True).click()
         click("Edit")

@@ -7,7 +7,8 @@ from datetime import datetime
 from itertools import combinations
 from statistics import median
 
-from . import discovery, guidance
+from . import contracts, discovery, guidance
+from . import discovery_harness as harness
 from .common import MeteredReply, digest, require
 
 SCHEMA = """
@@ -21,11 +22,15 @@ CREATE TABLE IF NOT EXISTS discovery_ratings(
 
 def load_cases():
     rows = []
-    for line in guidance.read("harnesses/discovery-benchmark.md").splitlines():
-        if line.startswith("|"):
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            require(len(cells) == 4, "Expected four columns in discovery-benchmark.md.")
-            rows.append(cells)
+    source = guidance.read("harnesses/discovery-benchmark.md")
+    for kind, body in guidance.harness_sections(source):
+        if kind is not None or body is None:
+            continue
+        for line in body.splitlines():
+            if line.startswith("|"):
+                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+                require(len(cells) == 4, "Expected four columns in discovery-benchmark.md.")
+                rows.append(cells)
     cases = []
     for request, reply, follow_up, category in rows[2:]:
         require(
@@ -47,12 +52,16 @@ SUITE = digest(["paired-v1", CASES])
 ORDER = list(range(len(CASES)))
 HALF = len(CASES) // 2
 TRIALS = [[ORDER], [ORDER], [ORDER[::-1]], [ORDER[:HALF], ORDER[HALF:]]]
-REQUESTS = sum(map(len, TRIALS))
 
 
 def examples(batch):
     return [
-        {"id": f"E{i}", "request": CASES[n][0], "reply": CASES[n][1], "follow_up": CASES[n][2]}
+        {
+            "id": f"E{i}",
+            "request": CASES[n][0],
+            "reply": CASES[n][1],
+            contracts.FOLLOW_UP: CASES[n][2],
+        }
         for i, n in enumerate(batch, 1)
     ]
 
@@ -96,7 +105,9 @@ def score(trials):
         "recall": matched / len(expected),
         "f1": 2 * matched / (len(base) + len(expected)),
         "classification": sum(a == b for a, b in zip(actual, wanted, strict=True)) / len(ORDER),
-        "citations": ratio(sum(CASES[i][3] == k for k, i in citations), len(citations)),
+        "citations": ratio(
+            sum(k is not None and CASES[i][3] == k for k, i in citations), len(citations)
+        ),
         "duplicates": ratio(len(base) - len(predicted), len(base)),
         "false_merges": ratio(len(pairs - correct_pairs), len(pairs)),
         "matching": len(pairs & correct_pairs) / len(correct_pairs),
@@ -109,17 +120,25 @@ def score(trials):
     }
 
 
+def replay_batches(config):
+    size = discovery.batch_size(config)
+    return [
+        [batch[i : i + size] for batch in batches for i in range(0, len(batch), size)]
+        for batches in TRIALS
+    ]
+
+
 def run(config, send, progress):
     trials = []
     details = []
     count = inputs = outputs = metered = 0
     started = time.monotonic()
-    for batches in TRIALS:
+    for batches in replay_batches(config):
         previous = {}
         groups = defaultdict(list)
         for batch in batches:
             progress(count)
-            data, context, matches = discovery.request(config, examples(batch), previous, [])
+            data, context, matches = discovery.request(config, examples(batch), previous)
             reply = send(config["connection"], data)
             count += 1
             if isinstance(reply, MeteredReply):
@@ -127,9 +146,7 @@ def run(config, send, progress):
                 outputs += reply.outputs
                 metered += 1
             rows = {f"E{i}": {"ref": str(n), "stamp": ""} for i, n in enumerate(batch, 1)}
-            labels, seen, _, _ = discovery.parse_scan(
-                None, config, context, rows, matches, reply, []
-            )
+            labels, seen, _, _ = discovery.parse_scan(None, config, context, rows, matches, reply)
             for label, keys in labels.items():
                 for key in keys:
                     groups[key].append(int(rows[label]["ref"]))
@@ -147,7 +164,8 @@ def run(config, send, progress):
         )
     return {
         "model": config["connection"]["model"],
-        "prompt": digest([discovery.SCAN_PROMPT, discovery.current_obo([], [])])[:10],
+        "harness": harness.snapshot(config, discovery.current_obo()),
+        "prompt": digest([discovery.SCAN_PROMPT, discovery.current_obo()])[:10],
         "seconds": time.monotonic() - started,
         "requests": count,
         "metered": metered,

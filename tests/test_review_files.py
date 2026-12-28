@@ -18,6 +18,8 @@ def discover(f, *categories):
         "patterns": [
             {
                 "title": "Specify uv for dependency installs",
+                "observation": "The reply includes pip.",
+                "expected_behavior": "Use uv for dependencies.",
                 "assessment": {**PACKAGE_ASSESSMENT, "classification": category},
                 "citations": ["E1", "E2"],
             }
@@ -96,7 +98,6 @@ def test_local_file_review_through_verification_and_undo(workspace, category, na
 
 def test_same_exchange_supports_independent_skill_and_harness_reviews(workspace):
     f = workspace
-    f.app.register_library(f.skills)
     cards = discover(f, "Skill improvement", "Harness improvement")
     assert len(cards) == 2
     harness = cards["Harness improvement"]
@@ -105,7 +106,7 @@ def test_same_exchange_supports_independent_skill_and_harness_reviews(workspace)
     path.write_text("install = 'pip install pytest'")
     file_id = attach(f, harness, path)
     registered = f.app.catalog([])["skills"]
-    skill_id = next(s["id"] for s in registered if s["registered"])
+    skill_id = next(s["id"] for s in registered if s["managed"])
     for card, target in ((harness, file_id), (skill, skill_id)):
         key = card["id"]
         detail = f.app.discovery(key)
@@ -465,7 +466,7 @@ def test_manage_suggested_harness_in_window(workspace):
                 page.screenshot(path=Path(directory) / (name + ".png"))
 
         click("More")
-        click("Agent Configuration")
+        click("Library")
         click("Harnesses")
         source = page.get_by_label("Harness source")
         playwright.expect(source).to_contain_text("Private runner")

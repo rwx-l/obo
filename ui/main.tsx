@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   Workflow,
   ChartColumn,
+  CircleHelp,
   MoreHorizontal,
   ScanSearch,
   CircleCheck,
@@ -10,7 +11,6 @@ import {
   FolderGit2,
   Table2,
   GitPullRequest,
-  GitBranch,
   Layers3,
   MessagesSquare,
   RefreshCw,
@@ -37,7 +37,6 @@ import { Dialog, Settings } from "./common";
 import { Skills, Improvements } from "./review";
 import { AgentConfiguration } from "./configuration";
 import { FindInPage } from "./find";
-import { GitWorkspace } from "./git";
 import { Deployments } from "./deployments";
 import { useDiscoverySchedule } from "./automatic";
 import { useVerification } from "./verification";
@@ -45,6 +44,7 @@ import { Discoveries, type DiscoveryFolder } from "./discoveries";
 import { Metrics } from "./metrics";
 import { useSubscription } from "./subscription";
 import { navigation } from "./navigation";
+import { About } from "./about";
 import "./style.css";
 
 const blank: SearchState = {
@@ -56,10 +56,10 @@ const blank: SearchState = {
 const { checkout, resume } = document.body.dataset;
 const icons = {
   Conversations: MessagesSquare,
-  "Agent Configuration": Workflow,
+  Library: Workflow,
   "Improvement history": GitPullRequest,
   Deployments: Table2,
-  Git: GitBranch,
+  About: CircleHelp,
 };
 type Tab =
   | "Skills"
@@ -160,7 +160,6 @@ function App() {
   }, [more]);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
   const [settings, configure] = useState<Draft>();
-  const [registrationSource, setRegistrationSource] = useState<string>();
   const [report, showReport] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState("");
@@ -225,13 +224,11 @@ function App() {
       else if (resume === "Skills") await browse();
       else if (resume === "Improvement history") await improvements();
       else if (resume === "Deployments") deployments();
-      else if (resume === "Git" || resume === "Agent Configuration")
-        select(resume);
+      else if (resume === "Library" || resume === "About") select(resume);
     }
     boot();
   }, []);
   async function options() {
-    setRegistrationSource(undefined);
     configure(await call("settings"));
   }
   async function find(filters: Filters) {
@@ -245,8 +242,7 @@ function App() {
     set({ filters, matches, focus, turns });
   }
   async function refresh() {
-    if (tab === "Git" || tab === "Agent Configuration")
-      return bump((n) => n + 1);
+    if (tab === "Library") return bump((n) => n + 1);
     if (tab === "Deployments") {
       deployments(origin);
       return;
@@ -275,8 +271,7 @@ function App() {
       if (tab === "Improvement history") await improvements();
       else if (tab === "Conversations") await find(state.filters);
       else if (tab === "Deployments") deployments(origin);
-      else if (tab === "Git" || tab === "Agent Configuration")
-        bump((n) => n + 1);
+      else if (tab === "Library") bump((n) => n + 1);
       else if (tab === "Skills") await browse(refs, skillList.context?.ref);
       return;
     }
@@ -288,8 +283,8 @@ function App() {
     display(undefined);
     history([]);
     if (tab === "Deployments") deployments(origin);
-    else if (tab === "Git" || tab === "Agent Configuration") bump((n) => n + 1);
-    else if (tab !== navigation.metrics) openDiscoveries();
+    else if (tab === "Library") bump((n) => n + 1);
+    else if (tab !== navigation.metrics && tab !== "About") openDiscoveries();
     warn("");
   }
   async function conversations() {
@@ -309,7 +304,7 @@ function App() {
     external = false,
   ) {
     const data = await call("catalog", ids, focus, external);
-    const source = data.skills.find((s) => s.registered && s.id === targetId);
+    const source = data.skills.find((s) => s.managed && s.id === targetId);
     const target = source ? await call("skill", source.id, ids) : undefined;
     if (
       (expected && expected !== target?.sha256) ||
@@ -348,7 +343,6 @@ function App() {
     inspect,
     open,
     selected: refs,
-    impact: deployments,
   };
   return (
     <div
@@ -406,7 +400,6 @@ function App() {
                 onChange={async (e) => {
                   const result = await call("switch", e.target.value);
                   if ("draft" in result) {
-                    setRegistrationSource(undefined);
                     configure(result.draft);
                   } else await activate(result);
                 }}
@@ -469,11 +462,9 @@ function App() {
                       expand(false);
                       if (name === "Conversations") return conversations();
                       if (name === "Improvement history") return improvements();
-                      if (name === "Agent Configuration")
-                        setConfigurationStart(undefined);
-                      if (name === "Git" || name === "Agent Configuration")
-                        return select(name);
-                      deployments();
+                      if (name === "Library") setConfigurationStart(undefined);
+                      if (name === "Deployments") return deployments();
+                      select(name);
                     }}
                   >
                     <Icon />
@@ -485,6 +476,18 @@ function App() {
           )}
         </div>
       </nav>
+      {tab === "About" && (
+        <About
+          info={info}
+          report={() => showReport(true)}
+          settings={options}
+          discoveries={() => openDiscoveries()}
+          library={() => {
+            setConfigurationStart(undefined);
+            select("Library");
+          }}
+        />
+      )}
       {tab === navigation.metrics && project && stats && (
         <Metrics
           key={JSON.stringify([
@@ -524,7 +527,7 @@ function App() {
           initialPattern={initialPattern}
           configuration={(card) => {
             setConfigurationStart(card);
-            select("Agent Configuration");
+            select("Library");
           }}
           monitor={monitor}
           running={!!schedule.activity}
@@ -532,10 +535,6 @@ function App() {
           refreshSchedule={refreshSchedule}
           open={open}
           settings={options}
-          register={async (name) => {
-            setRegistrationSource(name);
-            configure(await call("settings"));
-          }}
           selected={refs}
         />
       )}
@@ -562,7 +561,6 @@ function App() {
           inspectExternal={(ref, include) =>
             browse(refs, ref, "", undefined, include)
           }
-          registered={(id) => browse(refs, skillList.context?.ref ?? "", id)}
           remove={toggle}
           skip={() => {
             choose([]);
@@ -596,23 +594,16 @@ function App() {
           }}
         />
       )}
-      {tab === "Agent Configuration" && project && (
+      {tab === "Library" && project && (
         <AgentConfiguration
+          update={update}
           initial={configurationStart}
           key={project}
           revision={revision}
           info={info}
           open={open}
           selected={refs}
-          settings={options}
           skill={(id, sha) => browse(refs, "", id, sha)}
-        />
-      )}
-      {tab === "Git" && project && (
-        <GitWorkspace
-          key={JSON.stringify([project, revision])}
-          settings={options}
-          deployments={deployments}
         />
       )}
       {tab === "Deployments" && project && (
@@ -621,17 +612,11 @@ function App() {
           project={project}
           origin={origin}
           locate={locate}
-          reload={deployments}
-          browse={(id, sha) => browse(refs, "", id, sha)}
-          related={async (name, id, sha, registered) => {
-            const next = registered ? await call("skill", id) : undefined;
-            if (next && next.sha256 !== sha)
-              throw Error("The skill changed. Refresh before reviewing it.");
+          related={async (name, id) => {
             await find({ ...defaults, related: { name, id } });
-            setSkill(next);
+            setSkill(undefined);
             select("Conversations");
           }}
-          settings={options}
         />
       )}
       {tab === navigation.terminal && project ? (
@@ -687,19 +672,7 @@ function App() {
         <Settings
           info={info}
           draft={settings}
-          registrationSource={registrationSource}
-          libraryAdded={() => {
-            if (tab === "Deployments") deployments(origin);
-            if (tab === "Skills") void browse(refs, skillList.context?.ref);
-            if (
-              tab === navigation.home ||
-              tab === navigation.metrics ||
-              tab === "Git"
-            )
-              bump((n) => n + 1);
-          }}
           close={() => {
-            setRegistrationSource(undefined);
             configure(undefined);
           }}
           activate={activate}

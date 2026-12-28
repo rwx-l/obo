@@ -69,7 +69,7 @@ export function ScheduleSettings({
         <>
           <p>
             {automatic
-              ? "Saving turns on analysis without further approval. Obo will send existing and future pending excerpts, earlier pattern titles and relevant registration details to the selected model. Usage limits or charges apply."
+              ? "Saving turns on analysis without further approval. Obo will send existing and future pending excerpts, earlier pattern titles and the menu layout to the selected model. Usage limits or charges apply."
               : "Obo will flag pending exchanges for review. You approve each selection before it goes to the model."}
           </p>
           <small>
