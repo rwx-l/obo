@@ -198,3 +198,26 @@ def test_discovery_scope_and_benchmark_disambiguate_which_layer_to_change():
     ):
         examples = [e for e in benchmark.reference() if term in e["follow_up"].lower()]
         assert len(examples) == 2 and all(e["expected"] == kind + " improvement" for e in examples)
+
+
+def test_selector_is_offline_requires_paired_data_and_preserves_unseen_cases(workspace):
+    app = workspace.app
+    with pytest.raises(Problem, match="20 training"):
+        app.selection_experiment("file-review", "possible_routes", "train a short 1 0")
+    with pytest.raises(Problem, match="optional"):
+        app.selection_experiment("file-review", "review-evidence", "")
+    data = [f"train t{i} short 0 1" for i in range(10)] + [
+        f"train p{i} long 1 0" for i in range(10)
+    ]
+    data += [f"test x{i} short 0 1" for i in range(8)]
+    data += ["test y short 1 0", "test z unseen 1 0"]
+    with pytest.raises(Problem, match="unique"):
+        app.selection_experiment(
+            "file-review", "possible_routes", "\n".join([*data, "test t0 long 0 1"])
+        )
+    result = app.selection_experiment("file-review", "possible_routes", "\n".join(data))
+    assert result["baseline"] == 2 and result["candidate"] == 9
+    assert result["wins"] == 8 and result["losses"] == 1
+    assert result["skipped"] == 9 and result["unseen"] == 1
+    assert "When possible_routes" in guidance.compose(guidance.FILE, {"possible_routes": [{}]})
+    assert not workspace.calls

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { FlaskConical } from "lucide-react";
-import { call, type BenchmarkPreview, type BenchmarkResult } from "./api";
+import {
+  call,
+  type SelectionResult,
+  type BenchmarkPreview,
+  type BenchmarkResult,
+} from "./api";
 import { Dialog, Fold } from "./common";
 import { AnalysisProgress } from "./review";
 
@@ -264,6 +269,117 @@ function Results({ runs }: { runs: Run[] }) {
   );
 }
 
+function SelectionExperiment() {
+  const [choice, choose] = useState("file-review possible_routes");
+  const [data, edit] = useState("");
+  const [error, fail] = useState("");
+  const [result, show] = useState<SelectionResult>();
+  const [busy, wait] = useState(false);
+  function clear() {
+    fail("");
+    show(undefined);
+  }
+  async function run() {
+    clear();
+    wait(true);
+    try {
+      show(await call("selection_experiment", ...choice.split(" "), data));
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section className="benchmarkIntro">
+      <Fold title="Instruction selection experiment">
+        <p>
+          Test whether skipping an optional section would help in certain
+          contexts. This runs locally, stores no examples and cannot change live
+          requests.
+        </p>
+        <label>
+          Workflow and optional instruction
+          <select
+            disabled={busy}
+            value={choice}
+            onChange={(e) => {
+              clear();
+              choose(e.target.value);
+              edit("");
+            }}
+          >
+            <option value="file-review possible_routes">
+              File review · Call routes
+            </option>
+            <option value="workflow-review possible_routes">
+              Workflow review · Call routes
+            </option>
+            <option value="file-review inbox_step">
+              File review · Saved step
+            </option>
+            <option value="skill-review inbox_step">
+              Skill review · Saved step
+            </option>
+          </select>
+        </label>
+        <p>
+          Use eligible requests tested both ways with the same model, settings,
+          prompt version and scoring rule. Enter one row per pair. Use a context
+          tag known before the request.
+        </p>
+        <p>
+          Split · unique case ID · context tag · pass with section · pass
+          without section. Use 1 for pass and 0 for fail.
+        </p>
+        <textarea
+          aria-label="Paired instruction results"
+          rows={5}
+          value={data}
+          maxLength={256000}
+          placeholder={"train A1 short 1 0\ntest B1 long 0 1"}
+          disabled={busy}
+          onChange={(e) => {
+            clear();
+            edit(e.target.value);
+          }}
+        />
+        <p>
+          Minimum 20 training pairs and 10 held-out test pairs. Skip only when
+          at least five training pairs for that tag show more wins than losses
+          without the section. These minimums allow exploration, not a
+          deployment decision.
+        </p>
+        <button onClick={run} disabled={busy}>
+          Compare on held-out cases
+        </button>
+        {error && (
+          <p role="alert" className="notice">
+            {error}
+          </p>
+        )}
+        {result && (
+          <div role="status">
+            <p>
+              <strong>
+                Passed with current rules · {result.baseline}/{result.tested}
+              </strong>
+              <br />
+              Passed with learned selection · {result.candidate}/{result.tested}
+            </p>
+            <p>
+              {result.training} training pairs · {result.skipped} skipped on
+              test · {result.wins} wins · {result.losses} regressions ·{" "}
+              {result.unseen} unseen contexts
+            </p>
+            <p>Skip for tags · {result.groups.join(", ") || "None"}</p>
+          </div>
+        )}
+      </Fold>
+    </section>
+  );
+}
+
 export function Benchmarks({
   runs,
   saved,
@@ -316,6 +432,7 @@ export function Benchmarks({
           </p>
         )}
       </section>
+      <SelectionExperiment />
       {runs.length > 0 && <Results runs={runs} />}
       {preview && (
         <Preview

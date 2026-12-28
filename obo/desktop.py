@@ -24,6 +24,7 @@ ACTIONS = frozenset(
         "switch",
         "refresh",
         "metrics",
+        "selection_experiment",
         "preview_benchmark",
         "run_benchmark",
         "discoveries",

@@ -408,6 +408,9 @@ class App:
             "benchmarks": benchmark.history(self.db, self.config),
         }
 
+    def selection_experiment(self, job, flag, data):
+        return benchmark.selection_experiment(job, flag, data)
+
     def preview_benchmark(self):
         self.discard()
         require(self.config.get("connection"), "Configure a model in Settings before benchmarking.")

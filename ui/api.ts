@@ -708,7 +708,19 @@ export type ConfigurationDetail = RouteEvidence & {
   undo: boolean;
   rendered: string | null;
 };
+export type SelectionResult = {
+  training: number;
+  tested: number;
+  baseline: number;
+  candidate: number;
+  wins: number;
+  losses: number;
+  skipped: number;
+  unseen: number;
+  groups: string[];
+};
 type Results = {
+  selection_experiment: SelectionResult;
   agent_configuration: { items: AgentAsset[]; warnings: string[] };
   configuration_detail: ConfigurationDetail;
   preview_configuration: {

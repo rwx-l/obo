@@ -218,3 +218,55 @@ def quality(db, config, cards, reviews):
         "resolution_seconds": median(times) if times else None,
         "resolutions": len(times),
     }
+
+
+def selection_experiment(job, flag, data):
+    """Learn one optional section's usefulness per context from paired outcomes.
+
+    Only rows where the current harness includes the section are eligible. Train
+    and score in memory. This function has no access to requests or application state.
+    """
+    name = f"system-prompts/{job}.md"
+    rule = guidance.CONDITIONS.get(flag)
+    require(rule and name in rule[1], "Select an optional section for this workflow.")
+    require(isinstance(data, str) and len(data) <= 256_000, "Enter up to 256,000 characters.")
+    seen = set()
+    train = defaultdict(list)
+    test = []
+    for number, line in enumerate(data.splitlines(), 1):
+        if not line.strip():
+            continue
+        cells = line.split()
+        require(
+            len(cells) == 5
+            and cells[0] in ("train", "test")
+            and all(v in ("0", "1") for v in cells[-2:])
+            and all(len(v) <= 80 and v.isprintable() for v in cells[1:3]),
+            f"Invalid experiment row {number}. Use split, case ID, context, with and without.",
+        )
+        split, key, group, present, absent = cells
+        require(key not in seen, "Case IDs must be unique across training and test sets.")
+        seen.add(key)
+        if split == "train":
+            train[group].append(int(absent) - int(present))
+        else:
+            test.append((group, int(present), int(absent)))
+    require(
+        len(seen) - len(test) >= 20 and len(test) >= 10,
+        "Use at least 20 training pairs and 10 independent test pairs.",
+    )
+    # Ties and sparse or unseen contexts keep the deterministic baseline.
+    skip = {group for group, deltas in train.items() if len(deltas) >= 5 and sum(deltas) > 0}
+    changes = [absent - present for group, present, absent in test if group in skip]
+    baseline = sum(present for _, present, _ in test)
+    return {
+        "training": len(seen) - len(test),
+        "tested": len(test),
+        "baseline": baseline,
+        "candidate": baseline + sum(changes),
+        "wins": changes.count(1),
+        "losses": changes.count(-1),
+        "skipped": len(changes),
+        "unseen": sum(group not in train for group, _, _ in test),
+        "groups": sorted(skip),
+    }

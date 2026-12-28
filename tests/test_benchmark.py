@@ -230,6 +230,13 @@ def test_metrics_views_and_benchmark_preview(local):
         page.get_by_text("P95 scan time").wait_for()
         check("performance")
         click("Benchmarks")
+        page.get_by_text("Instruction selection experiment", exact=True).click()
+        rows = [f"train a{i} short 0 1" for i in range(20)]
+        rows += [f"test b{i} short 0 1" for i in range(10)]
+        page.get_by_label("Paired instruction results").fill("\n".join(rows))
+        click("Compare on held-out cases")
+        pw.expect(page.get_by_role("status").filter(has_text="10 wins")).to_be_visible()
+        assert not f.calls
         click("Preview benchmark")
         run = page.get_by_role("button", name="Run 5 requests")
         assert run.is_disabled()
