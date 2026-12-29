@@ -58,7 +58,7 @@ def payload(context, question):
     return {**context, "question": question}
 
 
-def prepare(db, config, key, context):
+def prepare(db, config, key, context, *, measure_to=None):
     settings = config["connection"]
     prompt = guidance.compose(harness.PROMPTS["discussion"], context)
     if settings and context.get("current_assets"):
@@ -71,14 +71,21 @@ def prepare(db, config, key, context):
         (config["project"], config["source"], key),
     ).fetchall()
     messages = [{k: row[k] for k in ("created", "model", "question", "reply")} for row in rows]
-    previous = recent(config, context, rows, fingerprint, prompt)
+    limit = harness.effective(config)["discussion_turns"]
+    depth = max(limit, measure_to or 0)
+    available = recent(config, context, rows, fingerprint, prompt, limit=depth)
+    # The wider suffix is local only. Never include it in the preview or outgoing payload.
+    previous = available[-limit:] if limit else []
     state = {"messages": messages, "context": {**context, "previous": previous}, "prompt": prompt}
+    if depth > limit:
+        state["history_fit"] = {"limit": depth, "extra": len(available) - len(previous)}
     return state, digest([fingerprint, rows[-1]["id"] if rows else None]), fingerprint
 
 
-def recent(config, context, rows, fingerprint, prompt):
+def recent(config, context, rows, fingerprint, prompt, *, limit=None):
     settings = config["connection"]
-    limit = harness.effective(config)["discussion_turns"]
+    if limit is None:
+        limit = harness.effective(config)["discussion_turns"]
     # Keep the local thread intact. Give the model only a recent, contiguous
     # suffix with identical context and provider, leaving room for a question.
     previous = []

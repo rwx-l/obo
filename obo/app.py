@@ -1434,7 +1434,13 @@ class App:
         if guidance.STEP_FIELD in plan.context:
             self._check_shared_step(key, plan.context[guidance.STEP_FIELD])
             context[guidance.STEP_FIELD] = plan.context[guidance.STEP_FIELD]
-        state, current, fingerprint = discussion.prepare(self.db, self.config, key, context)
+        state, current, fingerprint = discussion.prepare(
+            self.db,
+            self.config,
+            key,
+            context,
+            measure_to=len(comparison.discussion_history(self.config)),
+        )
         require(current == signature, "Discussion context changed. Review it before sending.")
         settings = self.config["connection"]
         question = question.strip()
@@ -1453,6 +1459,8 @@ class App:
         ) as record:
             result = self._send(settings, data)
             discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+            if "history_fit" in state:
+                record["history_fit"] = state["history_fit"]
             outcomes.result(record, result, "Reply saved")
         return self.prepare_discussion(key, refs, context, plan.asset_selection)
 

@@ -8,12 +8,41 @@ from . import discovery_harness as harness
 from .common import Problem
 
 
+def discussion_usage(db, cfg, stamp):
+    """How often would the next benchmark limit have changed a real request?"""
+    current = harness.effective(cfg)["discussion_turns"]
+    candidate = len(comparison.discussion_history(cfg))
+    if current >= candidate:
+        return None
+    since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
+    rows = db.execute(
+        """SELECT json_extract(data,'$.history_fit.limit'), json_extract(data,'$.history_fit.extra'),
+                  json_extract(data,'$.verdict')
+           FROM discovery_executions WHERE scope=? AND operation='discussion'
+           AND state='complete' AND release IS NULL AND started BETWEEN ? AND ?
+           ORDER BY id DESC LIMIT 20""",
+        (outcomes.identity(cfg), since, stamp),
+    ).fetchall()
+    measured = [
+        (extra, verdict)
+        for limit, extra, verdict in rows
+        if limit == candidate and type(extra) is int and 0 <= extra <= candidate - current
+    ]
+    affected = [verdict for extra, verdict in measured if extra]
+    return {
+        "current": current,
+        "candidate": candidate,
+        "measured": len(measured),
+        "affected": len(affected),
+        "extra_turns": sum(extra for extra, _ in measured),
+        "met": affected.count("met"),
+        "missed": affected.count("missed"),
+        "unknown": len(rows) - len(measured),
+    }
+
+
 def context_probes(cfg):
-    history = (
-        comparison.SHORT_HISTORY
-        if harness.effective(cfg)["discussion_turns"] < len(comparison.SHORT_HISTORY)
-        else comparison.HISTORY
-    )
+    history = comparison.discussion_history(cfg)
 
     def discussion(config):
         examples, _ = comparison.CASES["Citation rule"]
@@ -31,7 +60,7 @@ def context_probes(cfg):
     )
 
 
-def context_checks(cfg, *, long_discussion=False):
+def context_checks(cfg, usage, *, long_discussion=False):
     """Measure what reaches a synthetic request before suggesting a larger limit."""
     local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
     settings = harness.effective(cfg)
@@ -39,6 +68,9 @@ def context_checks(cfg, *, long_discussion=False):
         if long_discussion != (job == "discussion" and limit == len(comparison.HISTORY)):
             continue
         if settings[field] >= limit:
+            continue
+        explore = job == "discussion" and automatic.experiments(cfg.get("schedule", {}))
+        if explore and not (usage and usage["affected"]):
             continue
         proposed = harness.validate({**settings, field: limit})
         before = measure(local)
@@ -54,7 +86,7 @@ def context_checks(cfg, *, long_discussion=False):
                 "action": f"Compare {harness.LIMITS[field][0].lower()} at {settings[field]} and "
                 f"{limit}. Keeping more context can increase usage and share more history.",
             }
-            if job != "discussion" or not automatic.experiments(cfg.get("schedule", {})):
+            if not explore:
                 item["settings"] = proposed
             yield item
 
@@ -104,8 +136,9 @@ def live_checks(db, cfg, stamp):
 
 def review(db, cfg, stamp):
     suggestions = list(live_checks(db, cfg, stamp))
+    usage = discussion_usage(db, cfg, stamp)
     try:
-        suggestions.extend(context_checks(cfg))
+        suggestions.extend(context_checks(cfg, usage))
     except Problem as exc:
         suggestions.append(
             {
@@ -159,6 +192,7 @@ def review(db, cfg, stamp):
             )
     return {
         "checked": stamp,
+        "discussion_usage": usage,
         "version": comparison.snapshot(cfg)["version"],
         "suggestions": suggestions,
     }

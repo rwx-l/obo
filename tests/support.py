@@ -193,3 +193,24 @@ def package_pattern(data, assessment=PACKAGE_ASSESSMENT):
 
 
 SKILL_ASSESSMENT = {**PACKAGE_ASSESSMENT, "classification": "Skill improvement"}
+
+
+def discussion_thread(app):
+    app.sender = lambda _, body: package_pattern(body)
+    refs = app.scan_batch()["refs"]
+    app.analyse_scan(app.preview_scan(refs)["token"])
+    key = app.discoveries()[0]["id"]
+    return key, refs
+
+
+def seed_long_discussion(app):
+    """Reach the history boundary in a disposable project using local replies."""
+    original = app.sender
+    try:
+        key, refs = discussion_thread(app)
+        app.sender = lambda *_: {"reply": "OK"}
+        chat = app.discussion(key, refs)
+        for n in range(10):
+            chat = app.send_discussion(chat["token"], f"Setup question {n}")
+    finally:
+        app.sender = original

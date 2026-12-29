@@ -206,10 +206,11 @@ def observe(db, cfg, review, counts):
     items = {}
     audit = live_audit.panel(db, cfg, stamp)
     followups = followup.observe(db, cfg, stamp)
+    discussion_usage = review["discussion_usage"]
     work = list(opportunities(db, cfg, review, counts, audit, followups))
     # Explore longer histories only in spare capacity, after observed problems and batch work.
     if automatic.experiments(cfg["schedule"]) and not any("job" in item for item in work):
-        work.extend(improvements.context_checks(cfg, long_discussion=True))
+        work.extend(improvements.context_checks(cfg, discussion_usage, long_discussion=True))
     for item in work:
         rank, enabled = priorities[item["goal"]]
         items[item["key"]] = {
@@ -255,6 +256,7 @@ def observe(db, cfg, review, counts):
                     )
             journal.record(db, cfg, stamp, "plan", "Plan checked", current)
     state = {
+        "discussion_usage": discussion_usage,
         "audit": audit,
         "followups": followups,
         "mandate": policy,

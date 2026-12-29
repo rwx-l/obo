@@ -128,6 +128,16 @@ type Entry = {
 };
 export type EvolutionReport = {
   audit: Audit;
+  discussion_usage: {
+    current: number;
+    candidate: number;
+    measured: number;
+    affected: number;
+    extra_turns: number;
+    met: number;
+    missed: number;
+    unknown: number;
+  } | null;
   checked: string;
   version: string;
   labels: Record<string, string>;
@@ -600,6 +610,7 @@ function Studies({
 }: Pick<Props, "settings" | "info" | "activate"> & { view: EvolutionReport }) {
   const policy = info.config.schedule?.experiments ?? "off";
   const status = info.schedule_status;
+  const usage = view.discussion_usage;
   return (
     <section>
       <div className="evHeading">
@@ -628,6 +639,41 @@ function Studies({
         change on synthetic cases. Only delegated batch trials can affect
         scheduled scans automatically.
       </small>
+      {usage && (
+        <article>
+          <h4>
+            Discussion history · {usage.current} → {usage.candidate} turns
+          </h4>
+          <p>
+            {usage.measured ? (
+              <>
+                <strong>
+                  {usage.affected} of {usage.measured}{" "}
+                  {usage.measured === 1 ? "request" : "requests"}
+                </strong>{" "}
+                could have included more history ({usage.extra_turns} extra{" "}
+                {usage.extra_turns === 1 ? "turn" : "turns"} in total).
+              </>
+            ) : (
+              "No comparable discussion requests measured yet."
+            )}
+            {usage.unknown > 0 && <> Missing measurements · {usage.unknown}.</>}
+          </p>
+          {usage.affected > 0 && (
+            <p>
+              Goal ratings for those requests · {usage.met} met · {usage.missed}{" "}
+              missed · {usage.affected - usage.met - usage.missed} unrated
+            </p>
+          )}
+          <small>
+            Up to 20 completed requests in 30 days with the current
+            configuration.{" "}
+            {usage.affected
+              ? "More context fits. Its effect on answers is unknown."
+              : "Automatic history tests wait until more context would fit."}
+          </small>
+        </article>
+      )}
       {!view.studies.length && (
         <p>
           No current objectives need an experiment. Obo checks again every five

@@ -95,6 +95,12 @@ CODES = {"Citation rule": "R42", "One-off requests": "R17"}
 SUITE = digest(["comparison-v2", benchmark.SUITE, CASES, HISTORIES, CODES, QUESTION])
 
 
+def discussion_history(config):
+    if harness.effective(config)["discussion_turns"] < len(SHORT_HISTORY):
+        return SHORT_HISTORY
+    return HISTORY
+
+
 def snapshot(config):
     return harness.snapshot(config, discovery.current_obo())
 

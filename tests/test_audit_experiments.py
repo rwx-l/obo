@@ -117,8 +117,8 @@ def test_adoption_reopens_only_after_a_matching_corroborated_defect(workspace):
     (change,) = read(f)["followups"]
     assert change["watches"] == [{"study": study["id"], "issue": "missed", "examples": []}]
     assert change["status"] == "Observing"
-    # The new version can explore history depth, but the audit has no repeat yet.
-    assert [s["key"] for s in read(f)["studies"]] == ["discussion_turns"]
+    # No repeat yet, and no discussion pressure on the new version.
+    assert not read(f)["studies"]
 
     calibrate(f, daily=50)
     conversation(f, "later")

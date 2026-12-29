@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
@@ -10,7 +11,7 @@ from obo import benchmark, discussion, discussion_validation, model
 from obo.app import now
 from obo.common import Problem, digest, require
 
-from .support import Fixture, conversation, package_pattern
+from .support import Fixture, conversation, package_pattern, seed_long_discussion
 
 
 class Case(NamedTuple):
@@ -116,7 +117,8 @@ def study_result(f, send):
     raise Problem("Incomplete discussion study.")
 
 
-def run(root, connection, send, *, fixed=False, turns=12):
+@contextmanager
+def trial_project(root, connection):
     f = Fixture(root)
     app = f.app
     try:
@@ -125,13 +127,29 @@ def run(root, connection, send, *, fixed=False, turns=12):
             conversation(f, name)
         app.choose("project", f.project)
         app.choose("source", f.source)
-        app.configure(
-            connection, None if fixed else {"experiments": "compare", "daily": STUDY_REQUESTS}
-        )
+        app.configure(connection)
+        yield f
+    finally:
+        app.close()
+
+
+def run(root, connection, send, *, fixed=False, turns=12):
+    with trial_project(root, connection) as f:
+        app = f.app
         baseline = app.discovery_harness()["current"]
         default = baseline["settings"]["discussion_turns"]
         require(turns != default, "Choose a different history limit from the installed default.")
-        study = {} if fixed else study_result(f, send)
+        study = {}
+        if not fixed:
+            # Keep synthetic setup requests out of both follow-up samples.
+            with (
+                TemporaryDirectory(dir=root) as folder,
+                trial_project(Path(folder), connection) as trial,
+            ):
+                seed_long_discussion(trial.app)
+                trial.app.configure(connection, {"experiments": "compare", "daily": STUDY_REQUESTS})
+                study = study_result(trial, send)
+                require(study["baseline"] == baseline["version"], "Baseline changed.")
         supported = study.get("state") == "supported"
         candidate = {**baseline["settings"], "discussion_turns": turns}
         if supported:
@@ -167,8 +185,6 @@ def run(root, connection, send, *, fixed=False, turns=12):
             "decision": "retain baseline",
         }
 
-        # Freeze the experiment before introducing the new tasks or ratings.
-        app.configure(connection)
         app.sender = lambda _, body: package_pattern(body)
         refs = app.scan_batch()["refs"]
         app.analyse_scan(app.preview_scan(refs)["token"])
@@ -196,8 +212,6 @@ def run(root, connection, send, *, fixed=False, turns=12):
         ):
             report["decision"] = "consider a limited trial"
         return report
-    finally:
-        app.close()
 
 
 def main():

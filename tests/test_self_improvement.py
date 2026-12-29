@@ -5,7 +5,7 @@ import pytest
 from obo import discovery_harness as harness
 from obo.common import MeteredReply, Problem
 
-from .support import CONNECTION, conversation
+from .support import CONNECTION, conversation, seed_long_discussion
 from .test_automatic import check, restart
 from .test_discovery_harness import proposal, synthetic
 from .test_evolution import read, save
@@ -65,6 +65,8 @@ def planner(settings, data):
 def test_automatic_comparison_resumes_and_records_only_validated_outcomes(workspace):
     f = workspace
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
+    seed_long_discussion(f.app)
+    original = f.app.overview()["executions"]
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
 
     def send(settings, data):
@@ -92,7 +94,7 @@ def test_automatic_comparison_resumes_and_records_only_validated_outcomes(worksp
     assert item["validation"]["after"]["tokens"] == 1070
     assert "Linden" not in json.dumps(view)
     assert harness.effective(f.app.config)["discussion_turns"] == 0
-    assert not f.app.overview()["executions"]
+    assert f.app.overview()["executions"] == original
     assert "R17" not in json.dumps(view)
     assert "Install pytest." not in json.dumps(f.calls)
     assert str(f.project) not in json.dumps(f.calls)
@@ -152,6 +154,7 @@ def test_experiment_window(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
+    seed_long_discussion(f.app)
 
     def send(settings, data):
         f.calls.append(data)
@@ -166,6 +169,8 @@ def test_experiment_window(workspace):
 
         click("Evolution")
         click("Experiments")
+        page.get_by_text("9 of 10 requests", exact=False).wait_for()
+        page.get_by_text("0 met · 0 missed · 9 unrated", exact=False).wait_for()
         page.get_by_text("2 earlier turns", exact=False).first.wait_for(timeout=3000)
         click("Experiment settings")
         policy = page.get_by_label("Discovery experiments")
@@ -188,6 +193,7 @@ def test_planner_cannot_change_authority_and_declines_are_terminal(workspace):
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
     with pytest.raises(Problem, match="automatic discovery"):
         f.app.configure(CONNECTION, {"experiments": "trial"})
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 2})
     f.app.sender = lambda *_: {"field": "daily", "value": 100, "hypothesis": "More requests."}
     assert "Invalid experiment proposal" in check(f)["paused"]
@@ -248,6 +254,7 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
     f = workspace
     app = f.app
     app.adopt_harness(proposal(app, discussion_turns=0)["adoption"])
+    seed_long_discussion(f.app)
     app.configure(CONNECTION, {"experiments": "compare", "daily": 35})
 
     def send(settings, data):
@@ -297,6 +304,7 @@ def test_failed_held_out_trial_is_retained_without_deployment(workspace):
 def test_paused_priority_suspends_pending_requests_and_resumes_checkpoint(workspace):
     f = workspace
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 2})
     f.app.sender = planner
     assert check(f)["remaining"] == 1
@@ -314,6 +322,7 @@ def test_paused_priority_suspends_pending_requests_and_resumes_checkpoint(worksp
 def test_default_can_plan_a_longer_discussion_without_suggesting_adoption(workspace):
     f = workspace
     assert not read(f)["studies"]
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 1})
 
     def send(settings, data):
@@ -334,6 +343,7 @@ def test_default_can_plan_a_longer_discussion_without_suggesting_adoption(worksp
 
 def test_reference_win_alone_cannot_support_a_default_change(workspace):
     f = workspace
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
 
     def send(settings, data):
@@ -377,6 +387,7 @@ def test_held_out_safeguards_block_recommendation(workspace, failure, outcome, m
     elapsed = 0
     monkeypatch.setattr(evaluation_watch, "time", SimpleNamespace(monotonic=lambda: elapsed))
     f = workspace
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
 
     def send(settings, data):
@@ -420,6 +431,7 @@ def test_experiments_display_the_independent_check_before_review(workspace):
 
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
     f.app.sender = planner
     for _ in range(29):
@@ -439,6 +451,7 @@ def test_experiments_display_the_independent_check_before_review(workspace):
 
 def test_confirmation_respects_budget_and_retries_only_the_failed_request(workspace):
     f = workspace
+    seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 10})
 
     def send(settings, data):
