@@ -120,6 +120,44 @@ def detect_patch(app, card):
     return None
 
 
+def resolve_by_model(app, card, review, quote):
+    """Keep the source of a judgment separate from a passing test."""
+    key = card["id"]
+    target = review["target"]
+    path = Path(target.get("folder") or target["skills"]) / review["path"]
+    decided = stamp()
+    report = discovery.assessment(app.db, app.config, key)
+    with app.db:
+        updated = app.db.execute(
+            """UPDATE discovery_decisions SET resolved=1,previous_action=action,action=NULL,
+               decided=?, basis=? WHERE project=? AND source=? AND pattern=? AND version=?
+               AND action IS NOT NULL AND recurrence IS NULL AND resolved=0""",
+            (
+                decided,
+                discovery.basis(card["title"], report),
+                app.config["project"],
+                app.config["source"],
+                key,
+                card["version"],
+            ),
+        )
+        require(updated.rowcount == 1, "Discovery changed. Review it again.")
+        record(
+            app,
+            key,
+            card["version"],
+            path,
+            review["before"],
+            "Resolved by model",
+            judgment=review["id"],
+            model=review["model"],
+            quote=quote,
+            note=review["proposal"]["reason"],
+            outcome="judged",
+            auto_resolved=decided,
+        )
+
+
 def retest(app, key, fix):
     # Preserve the earlier observation. A restored file needs a new result.
     fresh = {
@@ -140,6 +178,13 @@ def retest(app, key, fix):
 
 
 def present(app, fix, text):
+    if fix.get("judgment"):
+        try:
+            review = app.get(fix["judgment"])
+            current = app.reviewed_target(review)
+            return current["sha256"] == fix["hash"] and current["mode"] == review["mode"]
+        except folders.UNAVAILABLE:
+            return False
     if fix.get("review"):
         review = app.get(fix["review"])
         statuses = ("accepted", "proposed") if fix["external"] else ("applied",)
@@ -175,6 +220,9 @@ def reconcile(app, cards):
                     bucket="verify", reason="New evidence needs a fresh check.", action=None
                 )
             continue
+        if fix.get("judgment") and card["bucket"] != "resolved":
+            # A reopened or superseded judgment cannot serve as a test result.
+            continue
         if not present(app, fix, text):
             if not fix.get("missing"):
                 with app.db:
@@ -185,6 +233,10 @@ def reconcile(app, cards):
                         (app.config["project"], app.config["source"], key, card["version"]),
                     )
                 save(app, key, {**fix, "missing": True})
+                if fix.get("judgment"):
+                    card["previous_action"] = discovery.decision(app.db, app.config, key)[
+                        "previous_action"
+                    ]
             elif card["bucket"] == "inbox":
                 continue
             card.update(
@@ -199,7 +251,9 @@ def reconcile(app, cards):
             continue
         card["fix"] = fix
         card["action"] = None
-        if fix["outcome"] == "recurred":
+        if fix.get("judgment"):
+            card["reason"] = "Resolved by model judgment. No automated test was run."
+        elif fix["outcome"] == "recurred":
             card.update(bucket="verify", reason="The problem recurred. Review the fix again.")
         elif fix["outcome"] == "worked" and card["bucket"] == "resolved":
             card["reason"] = "Verified against the current fix."

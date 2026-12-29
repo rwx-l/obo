@@ -51,7 +51,11 @@ export function ScheduleSettings({
           disabled={!connected}
           value={schedule.mode}
           onChange={(e) =>
-            change({ ...schedule, mode: e.target.value as Schedule["mode"] })
+            change({
+              ...schedule,
+              mode: e.target.value as Schedule["mode"],
+              review: "off",
+            })
           }
         >
           <option value="manual">Manual</option>
@@ -90,7 +94,8 @@ export function ScheduleSettings({
             />
             After context compaction
           </label>
-          {!schedule.compaction &&
+          {(!automatic || !schedule.review || schedule.review === "off") &&
+            !schedule.compaction &&
             !schedule.idle &&
             !schedule.conversations &&
             !schedule.exchanges && (
@@ -98,6 +103,35 @@ export function ScheduleSettings({
             )}
           {automatic && (
             <>
+              <div className="row">
+                <label htmlFor="automaticReview">Confirmed improvements</label>
+                <select
+                  id="automaticReview"
+                  value={schedule.review ?? "off"}
+                  onChange={(event) =>
+                    change({
+                      ...schedule,
+                      review: event.target.value as Schedule["review"],
+                    })
+                  }
+                >
+                  <option value="off">Manual review</option>
+                  <option value="propose">Diagnose and propose edits</option>
+                  <option value="resolve">
+                    Propose edits and auto-resolve
+                  </option>
+                </select>
+              </div>
+              {schedule.review && schedule.review !== "off" && (
+                <p>
+                  Saving allows the model to review existing and future
+                  confirmed improvements. Obo sends your saved next step,
+                  conversation excerpts and relevant text from a linked file,
+                  Git-tracked project source or a named Library skill.
+                  {schedule.review === "resolve" &&
+                    " The model can resolve a discovery without running tests when the file shows the requirement is met. You can reopen it."}
+                </p>
+              )}
               {number("daily", "Automatic requests per day")}
               <small>
                 Resets at midnight UTC. Manual requests are separate. File

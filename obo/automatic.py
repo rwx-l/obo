@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS discovery_schedule(
 """
 DEFAULTS = {
     "mode": "manual",
+    "review": "off",
     "conversations": 5,
     "exchanges": discovery.BATCH,
     "compaction": True,
@@ -27,6 +28,9 @@ def validate(options, connection):
     settings = {**DEFAULTS, **options}
     mode = settings["mode"]
     require(mode in ("manual", "notify", "automatic"), "Choose a discovery mode.")
+    require(settings["review"] in ("off", "propose", "resolve"), "Invalid review mode.")
+    if mode != "automatic":
+        settings["review"] = "off"
     require(mode == "manual" or connection, "Connect a model to schedule discovery.")
     require(type(settings["compaction"]) is bool, "Choose whether to check compactions.")
     for name in ("conversations", "exchanges", "idle", "daily"):
@@ -38,6 +42,7 @@ def validate(options, connection):
         )
     require(
         mode == "manual"
+        or settings["review"] != "off"
         or any(settings[k] for k in ("conversations", "exchanges", "idle", "compaction")),
         "Enable at least one discovery trigger.",
     )

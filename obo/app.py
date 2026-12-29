@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    auto_review,
     automatic,
     benchmark,
     codex,
@@ -99,6 +100,7 @@ class App:
             DB
             + drafts.SCHEMA
             + verification.SCHEMA
+            + auto_review.SCHEMA
             + automatic.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
@@ -485,13 +487,17 @@ class App:
             with self.db:
                 automatic.pause(self.db, project, None)
         status, refs = automatic.evaluate(self.db, cfg, now())
-        if status["paused"] or not status["reason"] or not status["remaining"]:
+        if status["paused"] or not status["remaining"]:
             return self._info(status)
 
         # Use the same snapshot, size limits and evidence checks as manual discovery.
         # Start with the oldest exchanges so a daily cap cannot starve older work.
         refs.reverse()
         try:
+            if not status["reason"]:
+                if cfg["schedule"].get("review", "off") != "off":
+                    auto_review.run_one(self, send, now)
+                return self.info()
             plan, _ = discovery.preview(
                 self.db,
                 cfg,
@@ -770,6 +776,7 @@ class App:
                 self.db, self.home, self.config, key, (report or {}).get("classification"), tokens
             ),
             "assessment": report,
+            "automatic_review": auto_review.status(self, key, version),
             "assessment_attempt": discovery.assessment_attempt(self.db, self.config, key, version),
             "draft": draft,
             "can_draft": bool(
@@ -959,10 +966,17 @@ class App:
     def detach_file(self, key, file_id):
         self.discard()
         with self.db:
-            self.db.execute(
+            removed = self.db.execute(
                 "DELETE FROM review_files WHERE project=? AND source=? AND pattern=? AND id=?",
                 (self.config["project"], self.config["source"], key, file_id),
             )
+            if removed.rowcount and (saved := discovery.decision(self.db, self.config, key)):
+                auto_review.remember(
+                    self,
+                    {"id": key, "version": saved["version"]},
+                    detached=True,
+                    reason="File detached. Choose a file to resume automatic review.",
+                )
 
     def dismiss_discovery(self, key, dismissed):
         require(
@@ -1001,6 +1015,7 @@ class App:
         if (
             not resolved
             and (fixes := verification.history(self, key))
+            and not fixes[0].get("judgment")
             and (fixes[0]["outcome"] in ("worked", "recurred") or fixes[0].get("auto_resolved"))
             and version == fixes[0]["version"]
             and not fixes[0].get("missing")
@@ -1034,6 +1049,10 @@ class App:
         basis = discovery.basis(rows[0]["title"], report)
         self.discard()
         with self.db:
+            self.db.execute(
+                "DELETE FROM automatic_reviews WHERE project=? AND source=? AND pattern=?",
+                (self.config["project"], self.config["source"], key),
+            )
             self.db.execute(
                 """INSERT OR REPLACE INTO discovery_decisions
                    (project,source,pattern,version,resolved,action,basis,decided,previous_action)
@@ -1451,6 +1470,29 @@ class App:
         self.draft_check(*draft)
         return result
 
+    @staticmethod
+    def review_record(selected, key, category, turns, intent, contrary) -> dict[str, Any]:
+        return {
+            "classification": category,
+            "id": secrets.token_hex(16),
+            "created": now(),
+            "target": selected["target"],
+            "refs": [t["ref"] for t in turns],
+            "contrary": contrary,
+            "skill": key,
+            "path": selected["path"],
+            "name": selected["name"],
+            "before": selected["text"],
+            "mode": selected["mode"],
+            "after": None,
+            "intent": intent,
+            "status": "exception",
+            "outcome": "untested",
+            "acceptance": None,
+            "proposal": None,
+            "checksums": {t["ref"]: t["checksum"] for t in turns},
+        }
+
     def preview(self, refs, contrary, key, intent, origin=None):
         self.discard()
         require(
@@ -1493,26 +1535,7 @@ class App:
                 if is_file
                 else "The skill changed. Reopen the review.",
             )
-        r: dict[str, Any] = {
-            "classification": category,
-            "id": secrets.token_hex(16),
-            "created": now(),
-            "target": selected["target"],
-            "refs": refs,
-            "contrary": contrary,
-            "skill": key,
-            "path": selected["path"],
-            "name": selected["name"],
-            "before": selected["text"],
-            "mode": selected["mode"],
-            "after": None,
-            "intent": intent,
-            "status": "exception",
-            "outcome": "untested",
-            "acceptance": None,
-            "proposal": None,
-            "checksums": {t["ref"]: t["checksum"] for t in turns},
-        }
+        r = self.review_record(selected, key, category, turns, intent, contrary)
         if pattern and origin:
             r["pattern"] = pattern
             r["pattern_version"] = origin["version"]
@@ -1599,6 +1622,15 @@ class App:
             "Project settings changed. Start a new review.",
         )
         self.refresh()
+        if r.get("automatic") and r["intent"] == "standing":
+            self._check_shared_step(r["pattern"], r["confirmed_step"])
+            saved = discovery.decision(self.db, self.config, r["pattern"])
+            require(
+                saved
+                and saved["decided"] == r["confirmation"]
+                and saved["version"] == r["pattern_version"],
+                "The confirmed improvement changed. Start a new review.",
+            )
         turns = self.evidence(r["refs"])
         if "usage" in r:
             require(
@@ -1632,6 +1664,9 @@ class App:
                 "Workflow changed. Preview the request again.",
             )
         value = model.recommendation(self._send(settings, data), r["refs"], allowed)
+        return self.save_proposal(r, settings, value)
+
+    def save_proposal(self, r, settings, value):
         r.update(
             status=value["decision"],
             proposal=value,
@@ -1817,6 +1852,9 @@ class App:
                 "DELETE FROM configuration_edits WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM review_files WHERE project=?", (self.config["project"],))
+            self.db.execute(
+                "DELETE FROM automatic_reviews WHERE project=?", (self.config["project"],)
+            )
             self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
             self.db.execute(
                 "DELETE FROM discovery_fixes WHERE project=?", (self.config["project"],)

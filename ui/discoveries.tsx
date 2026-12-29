@@ -323,7 +323,14 @@ function FixRecord({ fix }: { fix: Fix }) {
         <strong>{fix.action}</strong> · {new Date(fix.created).toLocaleString()}
       </div>
       <code>{fix.path}</code>
-      {fix.auto_resolved && (
+      {fix.judgment && (
+        <>
+          <small>{fix.model} · Model judgment without a test</small>
+          <p>{fix.note}</p>
+          <pre className="plain">{fix.quote}</pre>
+        </>
+      )}
+      {fix.auto_resolved && !fix.judgment && (
         <p>Auto-resolved · {new Date(fix.auto_resolved).toLocaleString()}</p>
       )}
       {fix.missing && <small>Change no longer present</small>}
@@ -379,6 +386,14 @@ function VerifyChange({
     <>
       <div className="scroll paper">
         <FixRecord fix={fix} />
+        {detail.automatic_review &&
+          ["no_change", "needs_context"].includes(
+            detail.automatic_review.status ?? "",
+          ) && (
+            <p className="notice">
+              Automatic review left this open. {detail.automatic_review.reason}
+            </p>
+          )}
         <p className="monitorHint">
           The file matches. Check the result in a fresh session.
         </p>
@@ -564,7 +579,17 @@ export function Discoveries({
         c.bucket === "verify" &&
         ["resolved", "followup"].includes(previous.get(c.id) ?? ""),
     );
-    if (reopened.length)
+    const closed = cards.filter(
+      (c) =>
+        c.bucket === "resolved" &&
+        c.fix?.judgment &&
+        ["inbox", "followup"].includes(previous.get(c.id) ?? ""),
+    );
+    if (closed.length)
+      announce(
+        "Resolved by model judgment. See Metrics → Resolved for the evidence.",
+      );
+    else if (reopened.length)
       announce("A fix needs another look. See Problems encountered.");
   }, [cards]);
   const beforeScan = useRef<Set<string> | null>(null);
@@ -983,6 +1008,8 @@ export function Discoveries({
           <Evidence
             configuration={configuration}
             renderHeader={renderHeader}
+            settings={settings}
+            automatic={info.config.schedule?.review}
             key={detail.id + detail.version + card.bucket}
             detail={detail}
             refresh={() => bump((n) => n + 1)}
@@ -1368,7 +1395,8 @@ function InboxSummary({
               onChange={(e) => edit(e.target.value)}
             />
             <small>
-              Saved locally. You choose when to share it with a model.
+              Automatic review shares the saved step with your model when
+              enabled.
             </small>
             <div className="actions">
               <button
@@ -1527,6 +1555,8 @@ function Assessment({
 }
 
 function Evidence({
+  automatic,
+  settings,
   configuration,
   renderHeader,
   detail,
@@ -1542,6 +1572,8 @@ function Evidence({
 }: {
   configuration: Props["configuration"];
   renderHeader: (tools?: ReactNode) => ReactNode;
+  settings: Props["settings"];
+  automatic?: string;
   detail: Discovery;
   refresh: () => void;
   installed: () => void;
@@ -1738,7 +1770,7 @@ function Evidence({
           <p>
             {!attempt && !failure && "The earlier assessment is out of date. "}
             Choose <strong>Still an issue</strong> to enter your own next step
-            without another model request.
+            without reassessing.
           </p>
         )}
         {needsAssessment && assessmentLimit && <p>{assessmentLimit}</p>}
@@ -2034,6 +2066,8 @@ function Evidence({
       </button>
     )
   );
+  const latest = detail.automatic_review;
+  const entry = entries.find((e) => e.id === latest?.review);
   const discussButton = (
     <button
       className={inbox || draftAction ? "" : "primary"}
@@ -2071,6 +2105,50 @@ function Evidence({
             {draftAction || reviewTarget}
             {discussButton}
           </InboxSummary>
+        )}
+        {inbox && (
+          <section className="assessmentPrompt" aria-label="Automatic review">
+            <h3>Automatic review</h3>
+            {latest ? (
+              <>
+                {latest.path && (
+                  <small>
+                    {latest.path}
+                    {latest.lines && " · Lines " + latest.lines.join("–")}
+                  </small>
+                )}
+                <p>{latest.reason}</p>
+                {entry && (
+                  <button
+                    className={
+                      entry.status === "proposed" || entry.status === "accepted"
+                        ? "primary"
+                        : ""
+                    }
+                    onClick={() => review({ saved: entry.id }, [])}
+                  >
+                    {entry.status === "proposed"
+                      ? "Review proposal"
+                      : entry.status === "accepted"
+                        ? "Review accepted edit"
+                        : "View review · " + label(entry.status)}
+                  </button>
+                )}
+              </>
+            ) : automatic && automatic !== "off" ? (
+              <p>
+                Obo will look for a matching file on the next available
+                automatic check. Any edit needs your approval.
+              </p>
+            ) : (
+              <p>
+                Off for this project.{" "}
+                <button className="link" onClick={settings}>
+                  Set up automatic review
+                </button>
+              </p>
+            )}
+          </section>
         )}
         {assessmentPrompt}
         {card.reason && (archived || (verify && detail.fixes.length > 0)) && (

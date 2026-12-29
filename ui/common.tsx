@@ -118,7 +118,7 @@ export function Settings({
   const [cfg, set] = useState(draft);
   const [schedule, scheduleDiscovery] = useState(draft.schedule);
   function resetConsent() {
-    scheduleDiscovery((s) => ({ ...s, mode: "manual" }));
+    scheduleDiscovery((s) => ({ ...s, mode: "manual", review: "off" }));
   }
   const [{ mode, api }, connect] = useState(() => connection(cfg));
   const [login, setLogin] = useState<CodexStatus>();
@@ -364,7 +364,9 @@ export function Settings({
           {blocked
             ? "Change or remove unavailable folders to continue."
             : schedule.mode === "automatic"
-              ? "Saving authorises automatic model requests for pending history."
+              ? schedule.review && schedule.review !== "off"
+                ? "Saving authorises automatic scans and source reviews. Edits require approval."
+                : "Saving authorises automatic model requests for pending history."
               : "Local data stays in your private state directory."}
         </span>
         <button

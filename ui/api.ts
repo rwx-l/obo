@@ -30,6 +30,7 @@ export type CodexUsage = {
 };
 export type Schedule = {
   mode: "manual" | "notify" | "automatic";
+  review?: "off" | "propose" | "resolve";
   conversations: number;
   exchanges: number;
   compaction: boolean;
@@ -333,6 +334,9 @@ export type Fix = {
   path: string;
   hash: string;
   auto_resolved?: string;
+  judgment?: string;
+  quote?: string;
+  model?: string;
   reopened?: boolean;
   review?: string;
   external?: boolean;
@@ -545,6 +549,13 @@ export type Discovery = {
     { line?: number; passage?: string; context?: string; description: string }
   >;
   assessment: DiscoveryAssessment | null;
+  automatic_review: {
+    review?: string;
+    path?: string;
+    lines?: [number, number];
+    reason: string;
+    status?: string;
+  } | null;
   assessment_attempt: { created: string; error: string | null } | null;
   id: string;
   version: string;

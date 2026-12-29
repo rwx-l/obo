@@ -9,7 +9,7 @@ from .common import Problem, require
 UNAVAILABLE = (OSError, RuntimeError, UnicodeError, Problem, subprocess.SubprocessError)
 
 
-def _rev_parse(root, *args, optional=False):
+def _local_git(root, command, *args, optional=False):
     """Read local project and worktree metadata without contacting remotes."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(
@@ -28,7 +28,7 @@ def _rev_parse(root, *args, optional=False):
             "core.hooksPath=/dev/null",
             "-C",
             str(root),
-            "rev-parse",
+            command,
             *args,
         ],
         env=env,
@@ -43,6 +43,20 @@ def _rev_parse(root, *args, optional=False):
             return None
         raise Problem("Choose a readable Git project.")
     return run.stdout
+
+
+def _rev_parse(root, *args, optional=False):
+    return _local_git(root, "rev-parse", *args, optional=optional)
+
+
+def tracked_files(root):
+    raw = _local_git(root, "ls-files", "--cached", "-z", optional=True) or b""
+    if raw.count(b"\0") > 20000:
+        return
+    for name in raw.split(b"\0"):
+        path = Path(os.fsdecode(name))
+        if name and not path.is_absolute() and ".." not in path.parts and str(path).isprintable():
+            yield path
 
 
 def worktree(project, path):
