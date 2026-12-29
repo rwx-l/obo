@@ -624,7 +624,8 @@ def test_configuration_window(workspace):
         click("Library")
         click("Skills")
         results = page.locator(".configuration aside .result")
-        pw.expect(results).to_have_count(4)
+        pw.expect(results).to_have_count(5)
+        pw.expect(results.get_by_text("Review a Discovery experiment", exact=True)).to_be_visible()
         pw.expect(results.get_by_text("Write an Obo response spec", exact=True)).to_be_visible()
         assert not page.get_by_role("button", name="Consolidate…").count()
         assert not copy.is_symlink() and not copy.samefile(f.path.parent)
@@ -954,7 +955,7 @@ def test_configuration_window(workspace):
         capture("after-review")
         pw.expect(
             page.get_by_role("button", name="System prompts", exact=True).locator("span")
-        ).to_have_text("11")
+        ).to_have_text("12")
         pw.expect(body.get_by_text("Related discoveries", exact=False)).to_have_count(0)
         pw.expect(body.get_by_role("button", name="Review changes")).to_be_visible()
         browser.close()
@@ -1026,7 +1027,7 @@ def test_builtin_harnesses_in_installation_and_checkout(workspace):
             if item["classification"] == configuration.HARNESS
         }
 
-    expected = {"discovery.md", "integrity.md", "continuous-improvement.md"}
+    expected = {"discovery.md", "integrity.md", "continuous-improvement.md", "self-improvement.md"}
     assert harnesses() == expected
     checkout = workspace.project / "obo"
     shutil.copytree(guidance.ROOT, checkout / "agent")

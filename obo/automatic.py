@@ -14,12 +14,21 @@ DEFAULTS = {
     "mode": "manual",
     "review": "off",
     "evaluate": False,
+    "experiments": "off",
     "conversations": 5,
     "exchanges": discovery.BATCH,
     "compaction": True,
     "idle": 15,
     "daily": 10,
 }
+
+
+def experiments(settings):
+    return settings.get("experiments") in ("compare", "trial")
+
+
+def scheduled(settings):
+    return settings.get("mode") == "automatic" or settings.get("evaluate") or experiments(settings)
 
 
 def validate(options, connection):
@@ -29,7 +38,15 @@ def validate(options, connection):
     settings = {**DEFAULTS, **options}
     require(type(settings["evaluate"]) is bool, "Choose whether to evaluate Discovery.")
     require(not settings["evaluate"] or connection, "Connect a model to evaluate Discovery.")
+    require(
+        settings["experiments"] in ("off", "compare", "trial"), "Choose a valid experiment policy."
+    )
+    require(not experiments(settings) or connection, "Connect a model to run experiments.")
     mode = settings["mode"]
+    require(
+        settings["experiments"] != "trial" or mode == "automatic",
+        "Trials require automatic discovery.",
+    )
     require(mode in ("manual", "notify", "automatic"), "Choose a discovery mode.")
     require(settings["review"] in ("off", "propose", "resolve"), "Invalid review mode.")
     if mode != "automatic":
@@ -93,9 +110,7 @@ def evaluate(db, config, now):
         "conversations": len(sessions),
         "idle": idle,
         "remaining": remaining,
-        "paused": row["paused"]
-        if row and (settings["mode"] == "automatic" or settings.get("evaluate"))
-        else None,
+        "paused": row["paused"] if row and scheduled(settings) else None,
     }, refs
 
 

@@ -23,14 +23,18 @@ def scope(cfg):
     return digest([outcomes.identity(cfg), cfg.get("schedule"), assurance.SUITE, POLICY])
 
 
-def candidate(cfg):
+def candidate(cfg, limit=None):
     size = discovery.batch_size(cfg)
     require(6 <= size < 24, "This pilot supports batch limits from 6 to 23.")
-    values = harness.validate({**harness.effective(cfg), "scan_batch": min(24, 2 * size)})
+    maximum = min(24, 2 * size)
+    if limit is None:
+        limit = maximum
+    require(type(limit) is int and max(12, size + 1) <= limit <= maximum, STALE)
+    values = harness.validate({**harness.effective(cfg), "scan_batch": limit})
     return {**cfg, "discovery": values}
 
 
-def proposal(db, cfg, now):
+def proposal(db, cfg, now, limit=None):
     size = discovery.batch_size(cfg)
     if not cfg["connection"] or not 6 <= size < 24:
         return None
@@ -47,7 +51,7 @@ def proposal(db, cfg, now):
     ).fetchall()
     if len(rows) < 2 or not any(r["overflow"] for r in rows):
         return None
-    proposed = candidate(cfg)
+    proposed = candidate(cfg, limit)
     limit = discovery.batch_size(proposed)
     return {
         "signature": digest([scope(cfg), [r["id"] for r in rows]]),
@@ -94,20 +98,25 @@ def transition(db, item, state, reason, now):
         )
 
 
-def save(db, cfg, plan, report, now):
+def store(db, cfg, plan, report, now):
     state = "blocked" if report["failures"] else "passed"
-    reason = " ".join(report["failures"]) or "All four replays passed. Delegation is off."
+    reason = " ".join(report["failures"]) or "All four replays passed."
     data = {**plan, **report, "events": [{"state": state, "reason": reason, "created": now}]}
+    db.execute(
+        "UPDATE discovery_pilots SET state='superseded' WHERE project=? AND source=? AND state='passed'",
+        outcomes.location(cfg),
+    )
+    key = db.execute(
+        """INSERT INTO discovery_pilots(project,source,scope,state,created,updated,data)
+               VALUES(?,?,?,?,?,?,?)""",
+        (*outcomes.location(cfg), scope(cfg), state, now, now, json.dumps(data)),
+    ).lastrowid
+    return key, state, reason
+
+
+def save(db, cfg, plan, report, now):
     with db:
-        db.execute(
-            "UPDATE discovery_pilots SET state='superseded' WHERE project=? AND source=? AND state='passed'",
-            outcomes.location(cfg),
-        )
-        key = db.execute(
-            """INSERT INTO discovery_pilots(project,source,scope,state,created,updated,data)
-                   VALUES(?,?,?,?,?,?,?)""",
-            (*outcomes.location(cfg), scope(cfg), state, now, now, json.dumps(data)),
-        ).lastrowid
+        key, state, reason = store(db, cfg, plan, report, now)
         runs = [r[side] for r in report["trials"] for side in ("baseline", "candidate")]
         journal.record(
             db,
@@ -186,7 +195,7 @@ def current(db, cfg, now):
     return items[0] if items else None
 
 
-def decide(db, cfg, key, enable, now):
+def decide(db, cfg, key, enable, now, *, delegated=False):
     item = current(db, cfg, now)
     require(item and type(key) is int and item["id"] == key and type(enable) is bool, STALE)
     if enable:
@@ -196,10 +205,17 @@ def decide(db, cfg, key, enable, now):
             and item["scope"] == scope(cfg)
             and not item["data"]["failures"]
             and proposal(db, cfg, now) is not None
-            and item["data"]["candidate"] == comparison.snapshot(candidate(cfg))["version"],
+            and item["data"]["candidate"]
+            == comparison.snapshot(candidate(cfg, item["data"]["size"]))["version"]
+            and (not delegated or cfg["schedule"].get("experiments") == "trial"),
             STALE,
         )
-        transition(db, item, "trial", "User delegated the next three larger batches.", now)
+        reason = (
+            "Self-Improvement started a delegated trial."
+            if delegated
+            else "User delegated the next three larger batches."
+        )
+        transition(db, item, "trial", reason, now)
     else:
         require(item["state"] in ACTIVE, STALE)
         transition(db, item, "reverted", "User restored the original batch limit.", now)

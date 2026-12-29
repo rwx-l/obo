@@ -47,6 +47,9 @@ INTEGRITY_CHECKS = (
     "Necessity",
 )
 FORMATS = {
+    "system-prompts/experiment.md": """Return only a JSON object with exactly these fields.
+{"field":"allowed setting name","value":1,"hypothesis":"prediction or reason to decline"}
+Use a different integer from the current value. To decline set both field and value to null.""",
     "system-prompts/integrity-review.md": """Return only a JSON object with "limits" (a nonempty string)
 and "findings" (up to eight objects, empty if none). Each finding must contain exactly
 "asset" (supplied id such as A1), "quote" (exact contiguous text from that asset),

@@ -155,3 +155,14 @@
     display: block;
   }
 }
+.evSamples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+.evSamples span {
+  padding: 6px 9px;
+  background: #eff5ff;
+  border-radius: 5px;
+}

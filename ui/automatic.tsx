@@ -13,6 +13,12 @@ import {
   type ScanProgress,
 } from "./api";
 
+export function scheduledTests(s?: Schedule) {
+  return (
+    s?.evaluate || s?.experiments === "compare" || s?.experiments === "trial"
+  );
+}
+
 export function ScheduleSettings({
   schedule,
   change,
@@ -55,6 +61,10 @@ export function ScheduleSettings({
               ...schedule,
               mode: e.target.value as Schedule["mode"],
               review: "off",
+              experiments:
+                schedule.experiments === "trial"
+                  ? "compare"
+                  : schedule.experiments,
             })
           }
         >
@@ -161,13 +171,51 @@ export function ScheduleSettings({
           apply. See Overview for results.
         </p>
       )}
-      {(automatic || schedule.evaluate) && (
+      {connected && (
+        <div className="row">
+          <label htmlFor="experiments">Discovery experiments</label>
+          <select
+            id="experiments"
+            value={schedule.experiments ?? "off"}
+            onChange={(e) =>
+              change({
+                ...schedule,
+                experiments: e.target.value as Schedule["experiments"],
+              })
+            }
+          >
+            <option value="off">Local checks only</option>
+            <option value="compare">Compare with model</option>
+            {automatic && (
+              <option value="trial">Compare and delegate batch trials</option>
+            )}
+          </select>
+        </div>
+      )}
+      {schedule.experiments && schedule.experiments !== "off" && (
+        <p>
+          Self-Improvement sends diagnostic counts, limits, built-in prompts,
+          menu layout and synthetic examples to the selected model. A comparison
+          typically takes 9–13 requests, one per idle minute while Obo is open.
+          Usage limits or charges apply. Review recommendations in Evolution.
+        </p>
+      )}
+      {schedule.experiments === "trial" && (
+        <p>
+          Saving also authorises larger scheduled scans after four passing
+          replays. Obo may double the batch up to 24 exchanges, one larger batch
+          per check for three batches, then all eligible scans for the rest of a
+          30-day window. Missed goals, failed, interrupted or slow requests
+          restore the original limit. Restore it anytime in Overview.
+        </p>
+      )}
+      {(automatic || scheduledTests(schedule)) && (
         <>
           {number("daily", "Automatic requests per day")}
           <small>
-            Scans, reviews and evaluations share this limit. Resets at midnight
-            UTC. Manual requests are separate. File changes always require your
-            approval.
+            Scans, reviews, evaluations and experiments share this limit. Resets
+            at midnight UTC. Manual requests are separate. File changes always
+            require your approval.
           </small>
         </>
       )}
@@ -272,13 +320,13 @@ export function ScheduleAlert({ info, resume, running }: ScheduleProps) {
     return (
       <div className="notice" role="alert">
         <strong>
-          {info.config.schedule?.evaluate
+          {scheduledTests(info.config.schedule)
             ? "Scheduled requests paused"
             : "Automatic discovery paused"}
         </strong>
         <div>{status.paused}</div>
         <button className="link" onClick={resume}>
-          {info.config.schedule?.evaluate
+          {scheduledTests(info.config.schedule)
             ? "Resume scheduled requests"
             : "Resume automatic discovery"}
         </button>
@@ -322,7 +370,7 @@ export function ScheduleStatus({
             ? "Automatic discovery"
             : "Discovery notifications"}
       </h3>
-      {(automatic || settings.evaluate) && (
+      {(automatic || scheduledTests(settings)) && (
         <span>
           {status.remaining} of {settings.daily} automatic requests left today
         </span>
@@ -336,13 +384,13 @@ export function ScheduleStatus({
       )}
       {running ? (
         <small>
-          {settings.evaluate
+          {scheduledTests(settings)
             ? "Scheduled request in progress…"
             : "Analysing exchanges…"}
         </small>
       ) : status.paused ? (
         <ScheduleAlert info={info} running={running} resume={resume} />
-      ) : (automatic || settings.evaluate) && !status.remaining ? (
+      ) : (automatic || scheduledTests(settings)) && !status.remaining ? (
         <small>Daily limit reached. Resets at midnight UTC.</small>
       ) : (
         status.reason && <small>{status.reason}</small>

@@ -651,11 +651,15 @@ class Configuration:
 
         by_path = {Path(i["absolute"]): k for k, i in self.items.items() if not i["symbol"]}
         for folder in self.bundles:
-            integrity = by_path.get(folder / guidance.INTEGRITY_HARNESS)
-            review = by_path.get(folder / guidance.INTEGRITY)
-            if integrity and review:
-                self.items[integrity]["includes"].append(review)
-                self.items[review]["workflows"].append(integrity)
+            for document, prompt in (
+                (guidance.INTEGRITY_HARNESS, guidance.INTEGRITY),
+                (guidance.EXPERIMENT_HARNESS, guidance.EXPERIMENT),
+            ):
+                parent = by_path.get(folder / document)
+                child = by_path.get(folder / prompt)
+                if parent and child:
+                    self.items[parent]["includes"].append(child)
+                    self.items[child]["workflows"].append(parent)
             owner = by_path.get(folder / harness.DOCUMENT)
             if owner:
                 item = self.items[owner]

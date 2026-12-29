@@ -40,7 +40,7 @@ import { Skills, Improvements } from "./review";
 import { AgentConfiguration } from "./configuration";
 import { FindInPage } from "./find";
 import { Deployments } from "./deployments";
-import { useDiscoverySchedule } from "./automatic";
+import { useDiscoverySchedule, scheduledTests } from "./automatic";
 import { useVerification } from "./verification";
 import { Discoveries, type DiscoveryFolder } from "./discoveries";
 import { Evolution } from "./evolution";
@@ -549,6 +549,7 @@ function App() {
         stats &&
         info.config.source && (
           <Evolution
+            settings={options}
             key={JSON.stringify([project, info.config.source])}
             project={project}
             source={info.config.source}
@@ -573,7 +574,7 @@ function App() {
           report={stats}
           remaining={
             info.config.schedule?.mode === "automatic" ||
-            info.config.schedule?.evaluate
+            scheduledTests(info.config.schedule)
               ? info.schedule_status?.remaining
               : undefined
           }

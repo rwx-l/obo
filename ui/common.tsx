@@ -8,7 +8,7 @@ import {
   type CodexStatus,
   type Info,
 } from "./api";
-import { ScheduleSettings } from "./automatic";
+import { ScheduleSettings, scheduledTests } from "./automatic";
 
 export function Dialog({
   title,
@@ -123,6 +123,7 @@ export function Settings({
       mode: "manual",
       review: "off",
       evaluate: false,
+      experiments: "off",
     }));
   }
   const [{ mode, api }, connect] = useState(() => connection(cfg));
@@ -340,8 +341,8 @@ export function Settings({
               Deleting reviews permanently removes all saved decisions,
               outcomes, undo copies, file attachments, discovery results, scan
               progress, run history, ratings, benchmark results, usage totals,
-              Evolution history, mandates, discovery chats, diagnoses,
-              dismissals, assessments and first-scan snapshots for{" "}
+              Evolution history, experiments, mandates, discovery chats,
+              diagnoses, dismissals, assessments and first-scan snapshots for{" "}
               {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
@@ -373,7 +374,7 @@ export function Settings({
               ? schedule.review && schedule.review !== "off"
                 ? "Saving authorises automatic scans and source reviews. Edits require approval."
                 : "Saving authorises automatic model requests for pending history."
-              : schedule.evaluate
+              : scheduledTests(schedule)
                 ? "Saving authorises automatic model requests for synthetic evaluations."
                 : "Local data stays in your private state directory."}
         </span>
@@ -400,8 +401,9 @@ export function Settings({
                     ? { ...cfg.schedule, mode: "manual" }
                     : schedule),
                   evaluate: !!schedule.evaluate,
+                  experiments: schedule.experiments ?? "off",
                   daily:
-                    schedule.mode === "automatic" || schedule.evaluate
+                    schedule.mode === "automatic" || scheduledTests(schedule)
                       ? schedule.daily
                       : cfg.schedule.daily,
                 },

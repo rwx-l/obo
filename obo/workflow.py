@@ -12,6 +12,12 @@ from . import composition, folders, guidance, libraries, model, review_files, ro
 from .common import Problem, digest, directory, require
 
 HARNESS_ROLES = {
+    guidance.EXPERIMENT_HARNESS: (
+        "Self-Improvement",
+        "Tests Discovery settings against the current version.",
+        "On local checks and authorised scheduled experiments.",
+        "Only a separately delegated passing batch trial can affect scheduled scans.",
+    ),
     guidance.IMPROVEMENTS: (
         "Continuous improvement",
         "Looks for recurring problems and tests alternative Discovery settings locally.",
@@ -29,6 +35,12 @@ HARNESS_ROLES = {
         "Selects evidence and prompts for scans, assessments, diagnoses and discussions.",
         "When scanning conversations or reviewing an existing discovery.",
         "Obo checks approvals, evidence, citations and results. Diagrams document the flow.",
+    ),
+    "skills/review-discovery-experiment/SKILL.md": (
+        "Review a Discovery experiment",
+        "Compares the prediction, measured effect and live outcomes.",
+        "When reviewing a Self-Improvement study in Evolution.",
+        "Advisory only. The scheduler enforces rollout permissions.",
     ),
     "skills/evaluate-discovery/SKILL.md": (
         "Evaluate discovery changes",

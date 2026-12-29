@@ -1,4 +1,4 @@
-"""Independent answer-key audit for the scheduled scan batch pilot."""
+"""Independent synthetic scoring for Discovery changes and scheduled scan trials."""
 
 import time
 from collections import Counter, defaultdict
@@ -132,7 +132,7 @@ def replay(cfg, cases, send):
     }
 
 
-def audit(base, candidate, send):
+def audit(base, candidate, send, *, timings=None):
     records = []
     fixtures = {}
     for index, (name, cases) in enumerate(trials(discovery.batch_size(candidate))):
@@ -143,6 +143,14 @@ def audit(base, candidate, send):
             sides.reverse()
         scores = {key: replay(cfg, cases, send) for key, cfg in sides}
         records.append({"name": name, **scores})
+    if timings is not None:
+        # Incremental replays run on separate ticks. Charge original provider
+        # durations in dispatch order, excluding idle time and cache hits.
+        durations = iter(timings())
+        for i, trial in enumerate(records):
+            for side in ("candidate", "baseline") if i % 2 else ("baseline", "candidate"):
+                run = trial[side]
+                run["seconds"] = sum(next(durations) for _ in range(run["requests"]))
     failures = []
     for row in records:
         before, after = row["baseline"], row["candidate"]
@@ -155,3 +163,28 @@ def audit(base, candidate, send):
     ):
         failures.append("Total replay time exceeded the latency limit.")
     return {"trials": records, "failures": failures, "suite": SUITE, "fixtures": fixtures}
+
+
+def verdict(baseline, candidate, *, distinct=True, target=None):
+    """Require a measured improvement on the same operation without trading away correctness."""
+    from .comparison import regressed_metrics
+
+    losses = list(regressed_metrics(baseline, candidate))
+    if losses:
+        return "rejected", "Regression in " + ", ".join(losses) + "."
+    if not distinct:
+        return "inconclusive", "The change did not affect any synthetic request."
+    gains = [
+        metric
+        for metric, value in baseline["scores"].items()
+        if value is not None
+        and candidate["scores"][metric] is not None
+        and candidate["scores"][metric] > value
+    ]
+    if candidate["false_positives"] < baseline["false_positives"]:
+        gains.append("false_positives")
+    if target and target not in gains:
+        return "inconclusive", f"No measured improvement in {target.replace('_', ' ')}."
+    if not gains:
+        return "inconclusive", "No measurable quality gain on the synthetic cases."
+    return "supported", "Improved " + ", ".join(gains) + " without measured regressions."

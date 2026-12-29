@@ -132,14 +132,9 @@ class NextCheck(Exception):
     """The operation needs another request on a later scheduler tick."""
 
 
-def run_one(app, send, now):
+def incremental(app, saved, send, now, *, offset=0):
+    """Replay validated checkpoints and reserve at most one new request per tick."""
     cfg = app.config
-    pending = next((row for row in queue(app.db, cfg) if not current(row[1])), None)
-    if not pending:
-        return
-    key, data = pending
-    job = key[2]
-    saved = data["checkpoint"]
     completed = len(saved)
     index = 0
 
@@ -160,7 +155,7 @@ def run_one(app, send, now):
             subscription.check_reserve(floor)
         require(not app.stop_scan.is_set(), "Evaluation stopped.")
         automatic.reserve(app.db, cfg, now())
-        app.active_scan = ("automatic", "evaluating", completed)
+        app.active_scan = ("automatic", "evaluating", completed + offset)
         start = time.monotonic()
         reply = app._send(settings, request, send)
         saved.append(
@@ -173,6 +168,19 @@ def run_one(app, send, now):
         )
         return reply
 
+    return replay
+
+
+def run_one(app, send, now):
+    cfg = app.config
+    pending = next((row for row in queue(app.db, cfg) if not current(row[1])), None)
+    if not pending:
+        return
+    key, data = pending
+    job = key[2]
+    saved = data["checkpoint"]
+    completed = len(saved)
+    replay = incremental(app, saved, send, now)
     app.automatic_total = total(cfg, job)
     app.stop_scan.clear()
     app.active_scan = ("automatic", "evaluating", completed)

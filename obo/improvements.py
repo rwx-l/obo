@@ -8,11 +8,7 @@ from . import discovery_harness as harness
 from .common import Problem
 
 
-def context_checks(cfg):
-    """Measure what reaches a synthetic request before suggesting a larger limit."""
-    local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
-    settings = harness.effective(cfg)
-
+def context_probes():
     def discussion(config):
         examples, _ = comparison.CASES["Citation rule"]
         request, _ = comparison.example_request(config, "discussion", examples)
@@ -23,10 +19,17 @@ def context_checks(cfg):
         _, _, matches = discovery.request(config, benchmark.examples([0]), previous)
         return len(matches)
 
-    for field, limit, measure, job, units in (
+    return (
         ("discussion_turns", len(comparison.HISTORY), discussion, "discussion", "earlier turns"),
         ("previous_pattern_limit", len(discovery.CLASSES), matching, "scan", "matching hints"),
-    ):
+    )
+
+
+def context_checks(cfg):
+    """Measure what reaches a synthetic request before suggesting a larger limit."""
+    local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
+    settings = harness.effective(cfg)
+    for field, limit, measure, job, units in context_probes():
         if settings[field] >= limit:
             continue
         proposed = harness.validate({**settings, field: limit})
@@ -78,6 +81,8 @@ def live_checks(db, cfg, stamp):
             if len(ids) >= 2:
                 yield {
                     "key": f"{job}-{issue}",
+                    "examples": ids[:3],
+                    "sample_size": len(rows),
                     "goal": "quality",
                     "job": job,
                     "title": f"{job.capitalize()} · {len(ids)} {issue}",

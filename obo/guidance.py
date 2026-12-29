@@ -26,7 +26,27 @@ _TEMPLATE_VALUES = {
 # Templates declare their own section order.
 # These describe the app's call sites independently of the editable prompt text.
 # Each entry gives the display name, intended effect, trigger and scope boundary.
+EXPERIMENT = "system-prompts/experiment.md"
+EXPERIMENT_HARNESS = "harnesses/self-improvement.md"
 LABELS = {
+    "specs/self-improvement.md": (
+        "Self-Improvement objectives",
+        "Defines the purpose of Discovery experiments.",
+        "When designing a bounded comparison.",
+        "The evaluator owns release criteria.",
+    ),
+    "instructions/experiment-design.md": (
+        "Experiment design",
+        "Limits proposals to testable changes.",
+        "When choosing a candidate.",
+        "The runtime enforces allowable settings.",
+    ),
+    EXPERIMENT: (
+        "Discovery experiment planner",
+        "Predicts the effect of one change.",
+        "During authorised Self-Improvement experiments.",
+        "No live evidence or tools.",
+    ),
     "instructions/discovery-scope.md": (
         "Discovery scope",
         "Defines which patterns in your feedback suggest a change to how the agent works.",
@@ -175,6 +195,7 @@ INTEGRITY = "system-prompts/integrity-review.md"
 INTEGRITY_HARNESS = "harnesses/integrity.md"
 IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
+    EXPERIMENT_HARNESS: ("self_improvement.py", "assurance.py", "journal.py", "pilot.py"),
     IMPROVEMENTS: ("improvements.py", "evolution.py", "journal.py"),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
@@ -189,6 +210,7 @@ FILES = (
     *LABELS,
     *HARNESSES,
     "skills/evaluate-discovery/SKILL.md",
+    "skills/review-discovery-experiment/SKILL.md",
     "skills/obo-write-spec/SKILL.md",
 )
 

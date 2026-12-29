@@ -163,6 +163,10 @@ FORMAT = "specs/assessment.md"
 FINDING = "specs/finding.md"
 # Required components and minimum response vocabulary for each provider request.
 CONTRACTS = {
+    guidance.EXPERIMENT: (
+        ("specs/self-improvement.md", "instructions/experiment-design.md"),
+        ("field", "value", "hypothesis"),
+    ),
     guidance.INTEGRITY: ((guidance.REVIEW,), ("findings", "limits", "quote", "action")),
     SCAN: (
         (*DISCOVERY_RULES, FINDING, FORMAT, RULES),
@@ -267,6 +271,7 @@ def exercise(job, variant, sources):
         guidance.WORKFLOW,
         guidance.HARNESS_CHANGE,
         guidance.INTEGRITY,
+        guidance.EXPERIMENT,
     ):
         if "no tools" not in prompt.lower():
             yield "Missing review restriction on tool use."

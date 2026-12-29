@@ -39,6 +39,7 @@ from . import (
     outcomes,
     pilot,
     review_files,
+    self_improvement,
     semantics,
     skills,
     subscription,
@@ -113,6 +114,7 @@ class App:
             + auto_review.SCHEMA
             + automatic.SCHEMA
             + journal.SCHEMA
+            + self_improvement.SCHEMA
             + outcomes.SCHEMA
             + pilot.SCHEMA
             + benchmark.SCHEMA
@@ -180,7 +182,7 @@ class App:
 
     def schedule_scope(self):
         schedule = self.config.get("schedule", {})
-        if schedule.get("mode", "manual") != "manual" or schedule.get("evaluate"):
+        if schedule.get("mode") == "notify" or automatic.scheduled(schedule):
             return digest([self.scan_scope(), self.config["schedule"]])
         return None
 
@@ -571,7 +573,11 @@ class App:
         unattended = cfg["schedule"]["mode"] == "automatic"
         self._index()
         evaluate = cfg["schedule"].get("evaluate")
-        if (not unattended and not evaluate) or self.missing_folders(cfg) or not cfg["connection"]:
+        if (
+            not automatic.scheduled(cfg["schedule"])
+            or self.missing_folders(cfg)
+            or not cfg["connection"]
+        ):
             return self.info()
         if resume:
             with self.db:
@@ -589,6 +595,9 @@ class App:
                     auto_review.run_one(self, send, now)
                 if evaluate and not self.automatic_total:
                     evaluation_watch.run_one(self, send, now)
+                if automatic.experiments(cfg["schedule"]) and not self.automatic_total:
+                    _, state = self._improvement_cycle(*outcomes.location(cfg))
+                    self_improvement.run_one(self, state, send, now)
                 return self.info()
             release = pilot.current(self.db, cfg, now())
             if (
@@ -597,7 +606,7 @@ class App:
                 or len(refs) <= discovery.batch_size(cfg)
             ):
                 release = None
-            runtime = pilot.candidate(cfg) if release is not None else cfg
+            runtime = pilot.candidate(cfg, release["data"]["size"]) if release is not None else cfg
             trial = release and release["state"] == "trial"
             plan, _ = discovery.preview(
                 self.db,
@@ -1027,6 +1036,7 @@ class App:
         pilot.maintain(self.db, self.config, stamp)
         review = improvements.review(self.db, self.config, stamp)
         state = evolution.observe(self.db, self.config, review, summary["counts"])
+        state["studies"] = self_improvement.observe(self.db, self.config, state)
         return {**summary, "review": review}, state
 
     def check_integrity(self, project, source):
@@ -2166,6 +2176,9 @@ class App:
                 "DELETE FROM automatic_reviews WHERE project=?", (self.config["project"],)
             )
             self.db.execute(
+                "DELETE FROM improvement_studies WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
                 "DELETE FROM evolution_events WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
@@ -2220,7 +2233,7 @@ class App:
                 (self.config["project"],),
             )
             schedule = self.config.get("schedule", {})
-            if schedule.get("mode") == "automatic" or schedule.get("evaluate"):
+            if automatic.scheduled(schedule):
                 automatic.pause(
                     self.db,
                     self.config["project"],

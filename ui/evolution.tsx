@@ -40,10 +40,38 @@ type Usage = {
   seconds: number;
   tokens: number | null;
 };
-type EventData = {
+type Scores = Record<string, number | null>;
+type Evidence = {
+  hypothesis?: string;
+  before?: Scores;
+  after?: Scores;
+  reason?: string;
+};
+type Study = Evidence & {
+  id: number;
+  key: string;
+  state: string;
+  title: string;
+  evidence: string;
+  goal: string;
+  baseline: string;
+  field?: string;
+  value?: number;
+  settings?: HarnessSettings;
+  done: number;
+  total: number;
+  probe?: {
+    field: string;
+    candidates: [number, number][];
+    unit: string;
+  };
+};
+type EventData = Evidence & {
+  study?: number;
+  title?: string;
+  study_title?: string;
   objective?: Objective;
   notes?: string[];
-  reason?: string;
   changes?: Record<string, [number, number]>;
   revision?: number;
   version?: string;
@@ -70,6 +98,7 @@ export type EvolutionReport = {
   version: string;
   labels: Record<string, string>;
   mandate: { revision: number; created: string | null; goals: Priority[] };
+  studies: Study[];
   plan: Objective[];
   suspended: Objective[];
   assessment: string[];
@@ -303,6 +332,125 @@ function Effort({ view }: { view: EvolutionReport }) {
   );
 }
 
+function Findings({ data }: { data: Evidence }) {
+  const { before, after, hypothesis, reason } = data;
+  const number = (value: number | null) =>
+    value == null ? "—" : +value.toFixed(3);
+  return (
+    <>
+      {hypothesis && <p>{hypothesis}</p>}
+      {before && after && (
+        <table>
+          <thead>
+            <tr>
+              <th>Synthetic measure</th>
+              <th>Baseline</th>
+              <th>Candidate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(before).map(([key, n]) => (
+              <tr key={key}>
+                <th>{label(key)}</th>
+                <td>{number(n)}</td>
+                <td>{number(after[key])}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {reason && <p>{reason}</p>}
+    </>
+  );
+}
+
+function Studies({
+  view,
+  info,
+  settings,
+  activate,
+}: Pick<Props, "settings" | "info" | "activate"> & { view: EvolutionReport }) {
+  const policy = info.config.schedule?.experiments ?? "off";
+  const status = info.schedule_status;
+  return (
+    <section>
+      <div className="evHeading">
+        <h3>Self-Improvement</h3>
+        <button onClick={settings}>Experiment settings</button>
+      </div>
+      <p>
+        <strong>
+          {
+            {
+              off: "Local checks only",
+              compare: "Model comparisons",
+              trial: "Model comparisons and delegated batch trials",
+            }[policy]
+          }
+        </strong>
+        {policy !== "off" && status && (
+          <> · {status.remaining} automatic requests left today</>
+        )}
+      </p>
+      {policy !== "off" && status?.paused && (
+        <p role="alert">{status.paused} Resume in Overview.</p>
+      )}
+      <small>
+        Local checks measure what fits in a request. Model comparisons test one
+        change on synthetic cases. Only delegated batch trials can affect
+        scheduled scans automatically.
+      </small>
+      {!view.studies.length && (
+        <p>
+          No current objectives need an experiment. Obo checks again every five
+          minutes.
+        </p>
+      )}
+      {view.studies.map((s) => (
+        <article key={s.id}>
+          <small>
+            Study #{s.id} · {view.labels[s.goal]} · {label(s.state)}
+            {s.done > 0 && (
+              <>
+                {" "}
+                · {s.done}/{s.total} requests
+              </>
+            )}
+          </small>
+          <h4>{s.title}</h4>
+          <p>{s.evidence}</p>
+          {s.probe && (
+            <div className="evSamples">
+              {s.probe.candidates.map(([limit, value]) => (
+                <span key={limit}>
+                  {label(s.probe!.field)} {limit} ·{" "}
+                  <strong>
+                    {value} {s.probe!.unit}
+                  </strong>
+                </span>
+              ))}
+            </div>
+          )}
+          {s.field && (
+            <p>
+              Proposed {label(s.field).toLowerCase()} · {s.value}
+            </p>
+          )}
+          <Findings data={s} />
+          {s.state === "supported" &&
+            s.settings &&
+            s.field !== "scan_batch" && (
+              <DiscoveryHarness
+                update={activate}
+                suggestion={{ version: s.baseline, settings: s.settings }}
+              />
+            )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 function Journal({
   view,
   experiments = false,
@@ -339,6 +487,7 @@ function Journal({
               "objective",
               "mandate",
               "experiment",
+              "study",
               "rollout",
               "settings",
               "assessment",
@@ -397,9 +546,14 @@ function Journal({
             {d.notes?.map((n) => (
               <p key={n}>{n}</p>
             ))}
-            {d.reason && <p>{d.reason}</p>}
+            {d.study && (
+              <small>
+                Study #{d.study} · {d.title ?? d.study_title}
+              </small>
+            )}
+            <Findings data={d} />
             {d.trial != null && <small>Trial #{d.trial}</small>}
-            {d.goal && (
+            {d.goal && d.requests != null && (
               <p>
                 {view.labels[d.goal]} · {d.model} ·{" "}
                 {duration(d.seconds ?? null)} ·{" "}
@@ -463,6 +617,7 @@ type Props = {
   activate: (info: Info) => void;
   overview: () => void;
   integrity: () => void;
+  settings: () => void;
 };
 export function Evolution({
   project,
@@ -472,6 +627,7 @@ export function Evolution({
   activate,
   overview,
   integrity,
+  settings,
 }: Props) {
   const [tab, select] = useState<(typeof tabs)[number]>("Direction");
   const [view, show] = useState<EvolutionReport>();
@@ -582,6 +738,17 @@ export function Evolution({
                         <p>{item.evidence}</p>
                         <p>{item.action}</p>
                         <small>Success criteria · {item.criteria}</small>
+                        {view.studies
+                          .filter((s) => s.key === item.key)
+                          .map((s) => (
+                            <button
+                              className="link"
+                              key={s.id}
+                              onClick={() => select("Experiments")}
+                            >
+                              Study #{s.id} · {label(s.state)} <ArrowUpRight />
+                            </button>
+                          ))}
                         {item.usage && (
                           <small>
                             Matching experiments in 30 days · {item.usage.runs}{" "}
@@ -671,6 +838,12 @@ export function Evolution({
             {tab === "Progress" && <Progress view={view} />}
             {tab === "Experiments" && (
               <>
+                <Studies
+                  view={view}
+                  info={info}
+                  settings={settings}
+                  activate={activate}
+                />
                 <section>
                   <h3>Current Discovery evaluations</h3>
                   <p>

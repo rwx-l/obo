@@ -193,6 +193,7 @@ class Bridge:
                     "evaluate_pilot",
                     "delegate_pilot",
                     "rate_execution",
+                    "save_mandate",
                     "analyse_scan",
                     "analyse_discovery",
                     "analyse_integrity",

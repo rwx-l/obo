@@ -339,11 +339,11 @@ function Pilot({
             info.config.schedule?.mode === "automatic" && (
               <>
                 <p>
-                  Delegate one larger batch per check for three batches, then
-                  all eligible scheduled scans. Daily limits still apply. A
-                  missed goal, failed or interrupted request or excessive
-                  latency restores the original limit. Approval expires 30 days
-                  after evaluation.
+                  Delegate one batch of up to {latest.data.size} exchanges per
+                  check for three larger batches, then all eligible scheduled
+                  scans. Daily limits still apply. A missed goal, failed or
+                  interrupted request or excessive latency restores the original
+                  limit. Approval expires 30 days after evaluation.
                 </p>
                 <button
                   className="primary"
