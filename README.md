@@ -1,7 +1,10 @@
 # Obo
 
-Obo looks for recurring opportunities to improve specs, instructions, skills,
-agent harnesses and system prompts in your Codex history.
+Obo helps you measure and improve AI agents. The first agent it manages is
+its own Discovery harness, which looks for recurring problems in your Codex
+history. **Overview** opens with the active project's results, time spent on
+requests, and decisions that need your attention.
+
 In **Discoveries**, compare the agent’s replies with your corrections, discuss
 a fix, review a change to one file at a time and record whether it worked.
 Open **More** for Conversations, Library, Improvement history and Deployments.
@@ -18,6 +21,74 @@ The period only changes the chart. Analysis coverage and discovery counts
 use the full indexed history. Fix outcomes include all currently applied
 changes in the project's improvement history. Viewing metrics uses local
 data and requires no model connection.
+
+### Read the Discovery overview
+
+**Needs attention** opens the selected finding in Discoveries. For a
+resolved finding, check whether a person verified the fix or a model judged
+the requirement satisfied. You can inspect the evidence and reopen the
+finding from there.
+
+Overview compares today and the preceding six UTC days with the previous
+seven days. The current day can be incomplete. New requests and decisions
+start counting when you install this version. Existing findings retain their
+recorded state. The numbers cover this project and history folder, including
+changes of model or settings within the period.
+
+| Measure | How to read it |
+| --- | --- |
+| Goals met | Requests marked **Goal met** out of requests rated met or missed, grouped by request date. The latest rating counts. Unknown results stay out of the denominator. |
+| Successful fix checks | Reported successes out of successes and recurrences recorded during the period. A model judgment, an inconclusive check and a completed request cannot establish success. |
+| Human decisions | Recorded actions including ratings, dismissals, next steps, review decisions, application, undo and verification. Each action counts once regardless of time spent. |
+| Time per exchange | Total scan request time, including failed attempts, divided by exchanges in completed requests. Time by operation includes validation and saving. |
+| Failed or interrupted | Failed and interrupted live requests out of attempts. A valid response with no finding counts as completed. |
+
+In **Evidence → Live requests**, expand a request to inspect its settings,
+input fingerprint, model label, component versions and associated findings.
+Scan requests also link to the source exchanges. Use **Did this request
+meet its goal?** to record the result. A decision links to the latest
+completed operation involving that finding. This association alone cannot
+establish which change caused the outcome.
+
+### Try a scheduled scan improvement
+
+The pilot aims to use fewer requests without losing correctly grouped findings.
+Delegation starts off. You can run the evaluation without approving a rollout.
+
+1. **Measure the bottleneck.** Overview looks at up to 20 completed scans
+   at the configured batch limit in the last 30 days, matching the project,
+   history folder, worktrees, connection and harness version. It needs two
+   full requests and at least one with exchanges left in the queue. For
+   limits from 6 through 23, it proposes doubling the limit up to 24.
+   All other settings stay fixed. Oversized input can still force a split.
+2. **Run evaluation.** This uses 12 manual model requests and can incur
+   charges. Obo generates a batch at the proposed limit from the reference
+   cases and another from separate held-out cases. Each contains five pairs
+   and one-off exchanges. Obo replays each in both orders on both versions.
+   Only synthetic evidence, synthetic matching hints, prompts and the menu
+   go to the provider. The local scorer requires exact categories and citation
+   groups, no extras, fewer requests in every replay and total replay time
+   within 125% of baseline or one second, whichever is higher. Expand an
+   evaluation for the cases, answer keys, errors, timing, reported usage
+   and rollout events.
+   These small synthetic sets cannot establish accuracy on your own history.
+3. **Delegate scheduled scans** only if you want Obo to deploy a passing
+   candidate. Automatic discovery must already be enabled for this evaluation.
+   For the first three larger batches, Obo runs at most one candidate request
+   per scheduler check. It then allows the larger limit on eligible scheduled
+   runs within the usual daily budget. Manual previews retain your settings.
+4. **Monitor or restore.** Obo restores the old limit on a failed or interrupted
+   candidate request, a reported missed goal, or a larger batch taking more
+   than 150% of the baseline median time per exchange, with a one-second
+   allowance per request. Provider failures still pause automatic discovery
+   until you resume it. **Restore original limit** ends delegation immediately
+   between runs. Previously saved findings stay available for review.
+
+Approval expires 30 days after evaluation or when the approved scope changes,
+including the schedule, connection, worktrees, history source, harness or
+evaluation suite. A new deployment requires a new passing evaluation and
+approval. The pilot never edits project files. **Delete reviews** clears
+the project's request and action records, evaluation history and delegation.
 
 ### Evaluate discovery
 
@@ -314,7 +385,7 @@ A partial scan means some folders could not be checked. The view is read-only.
 
 ## Discover improvements
 
-**Discoveries** opens after setup. Choose **Settings → Model connection**,
+**Overview** opens after setup. Choose **Settings → Model connection**,
 select **Codex subscription** or a **Chat Completions API**, then **Save and
 index**. With the model off, you can still search conversations and inspect
 saved discoveries. Only the model identifies patterns.
@@ -401,11 +472,11 @@ changes. **Ctrl+F** or **Cmd+F** searches displayed lines. Press **Enter** or
 ### Indexing and refresh
 
 Obo indexes existing and new history locally. In Manual mode it checks for
-changes on startup, on refresh and every five minutes while Discoveries is
-visible with no dialog open. Every user follow-up immediately after a Codex
-reply is eligible when there is an earlier user request in the same
-conversation. There is no keyword
-or language filter. Indexing and refreshing alone never send a model request.
+changes on startup, on refresh and every five minutes while Overview,
+Discoveries or Metrics is visible with no dialog open. Every user follow-up
+immediately after a Codex reply is eligible when there is an earlier user
+request in the same conversation. There is no keyword or language filter.
+Indexing and refreshing alone never send a model request.
 
 ### Schedule discovery
 
