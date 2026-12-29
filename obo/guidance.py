@@ -196,7 +196,7 @@ INTEGRITY_HARNESS = "harnesses/integrity.md"
 IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
     EXPERIMENT_HARNESS: ("self_improvement.py", "assurance.py", "journal.py", "pilot.py"),
-    IMPROVEMENTS: ("improvements.py", "evolution.py", "journal.py"),
+    IMPROVEMENTS: ("improvements.py", "evolution.py", "followup.py", "journal.py"),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
         "app.py",

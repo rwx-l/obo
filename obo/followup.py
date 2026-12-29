@@ -1,0 +1,217 @@
+"""Compare live Discovery requests locally. Never grant or extend a rollout."""
+
+import json
+from datetime import datetime, timedelta
+
+from . import discovery_harness as harness
+from . import evaluation_watch, journal, outcomes
+
+COLUMNS = """id, state, units, seconds, json_extract(data,'$.tokens') AS tokens,
+             json_extract(data,'$.verdict') AS verdict,
+             (SELECT count(*) FROM discovery_actions WHERE execution=discovery_executions.id
+              AND action IN ('Edited step','Reopened')) AS corrections,
+             (SELECT count(*) FROM discovery_actions WHERE execution=discovery_executions.id
+              AND action='recurred') AS recurred"""
+
+
+def measure(rows):
+    completed = [r for r in rows if r["state"] == "complete"]
+    met = sum(r["verdict"] == "met" for r in completed)
+    missed = sum(r["verdict"] == "missed" for r in completed)
+    flagged = [
+        r["id"]
+        for r in rows
+        if r["state"] != "complete" or r["verdict"] == "missed" or r["corrections"] or r["recurred"]
+    ]
+    return {
+        "flagged": sorted(flagged, reverse=True)[:3],
+        "requests": len(rows),
+        "corrections": sum(r["corrections"] for r in completed),
+        "recurred": sum(r["recurred"] for r in completed),
+        "units": sum(r["units"] for r in completed),
+        "failed": len(rows) - len(completed),
+        "met": met,
+        "missed": missed,
+        "unknown": len(completed) - met - missed,
+        "seconds": sum(r["seconds"] for r in rows)
+        if rows and all(r["seconds"] is not None for r in rows)
+        else None,
+        "tokens": sum(r["tokens"] for r in rows)
+        if rows and all(r["tokens"] is not None for r in rows)
+        else None,
+    }
+
+
+def batches(db, cfg, since):
+    for key, created, phase, raw in db.execute(
+        """SELECT id,created,state,data FROM discovery_pilots WHERE project=? AND source=?
+           AND created>=? AND state IN ('trial','deployed','reverted','expired') ORDER BY id DESC""",
+        (*outcomes.location(cfg), since),
+    ):
+        plan = json.loads(raw)
+        if not any(event["state"] == "trial" for event in plan["events"]):
+            continue
+        baseline = db.execute(
+            f"""SELECT {COLUMNS} FROM discovery_executions
+                WHERE id IN (SELECT value FROM json_each(?)) AND project=? AND source=?
+                AND operation='scan' AND release IS NULL""",
+            (json.dumps(plan["executions"]), *outcomes.location(cfg)),
+        ).fetchall()
+        live = db.execute(
+            f"""SELECT {COLUMNS} FROM discovery_executions
+                WHERE release=? AND project=? AND source=? AND state!='running'""",
+            (key, *outcomes.location(cfg)),
+        ).fetchall()
+        yield {
+            "key": f"trial-{key}",
+            "trial": key,
+            "title": f"Batch trial #{key} · {plan['base']} → {plan['size']} exchanges",
+            "created": created,
+            "phase": phase,
+            "reason": plan["events"][-1]["reason"],
+            "job": "scan",
+            "baseline": measure(baseline),
+            "live": measure(live),
+        }
+
+
+def settings(db, cfg, since):
+    # IDs distinguish repeated adoptions and requests in the same second.
+    current = outcomes.identity(cfg)
+    end = None
+    for key, created, raw in db.execute(
+        """SELECT id,created,data FROM evolution_events WHERE project=? AND source=?
+           AND kind='settings' AND created>=? ORDER BY id DESC""",
+        (*outcomes.location(cfg), since),
+    ):
+        data = json.loads(raw)
+        track = data.get("tracking")
+        if not track:
+            continue
+        boundary = track["boundary"]
+        phase = "active" if track["after"] == current else "inactive"
+        if end is not None:
+            phase = "superseded"
+        for job, fields in evaluation_watch.SETTINGS.items():
+            changes = [
+                f"{harness.LIMITS[field][0]} {pair[0]} → {pair[1]}"
+                for field, pair in data["changes"].items()
+                if field in fields
+            ]
+            if not changes:
+                continue
+            baseline = db.execute(
+                f"""SELECT {COLUMNS} FROM discovery_executions WHERE scope=? AND operation=?
+                    AND release IS NULL AND state!='running' AND id<=? AND started>=?
+                    ORDER BY id DESC LIMIT 20""",
+                (
+                    track["before"],
+                    job,
+                    boundary,
+                    (datetime.fromisoformat(created) - timedelta(days=30)).isoformat(),
+                ),
+            ).fetchall()
+            live = db.execute(
+                f"""SELECT {COLUMNS} FROM discovery_executions WHERE scope=? AND operation=?
+                    AND release IS NULL AND state!='running' AND id>? AND (? IS NULL OR id<=?)""",
+                (track["after"], job, boundary, end, end),
+            ).fetchall()
+            yield {
+                "key": f"settings-{key}-{job}",
+                "title": f"{job.capitalize()} · " + ", ".join(changes),
+                "created": created,
+                "phase": phase,
+                "job": job,
+                "baseline": measure(baseline),
+                "live": measure(live),
+            }
+        end = boundary
+
+
+def overhead(check):
+    base, live = check["baseline"], check["live"]
+    if min(base["requests"], live["requests"]) < 3 or base["failed"] or live["failed"]:
+        return
+    scan = check["job"] == "scan"
+    divisor = "units" if scan else "requests"
+    unit = "exchange" if scan else "request"
+    for field, label, margin in (("seconds", "time", 0.1), ("tokens", "reported tokens", 0)):
+        if base[field] is None or live[field] is None:
+            continue
+        before = base[field] / base[divisor]
+        after = live[field] / live[divisor]
+        if after > max(before * 1.5, before + margin):
+            yield f"{label} per {unit}"
+
+
+def verdict(check):
+    base, live = check["baseline"], check["live"]
+    if check["phase"] == "reverted":
+        return "Reverted", check["reason"]
+    if check["phase"] == "expired":
+        return "Expired", check["reason"]
+    if check["phase"] in ("inactive", "superseded"):
+        return "Inactive", "The active configuration changed. Earlier results remain available."
+    if live["missed"] or live["failed"]:
+        return "Review", "Check missed goals and failed requests in Overview."
+    if live["corrections"] or live["recurred"]:
+        return (
+            "Review",
+            "Inspect linked corrections or recurrences in Overview before crediting a gain.",
+        )
+    increases = list(overhead(check))
+    if increases:
+        measures = " and ".join(increases)
+        return "Review", f"Check the increase in {measures} against the workload."
+    if live["requests"] < 3 or live["unknown"]:
+        return (
+            "Observing",
+            "Quality is unknown until at least three requests complete and all are rated.",
+        )
+    if base["requests"] >= 3 and not base["failed"] and not base["unknown"] and base["missed"]:
+        return (
+            "Higher goal rate",
+            "All live requests met their goals. Continue monitoring for later corrections.",
+        )
+    if check["job"] != "scan":
+        return (
+            "Observing",
+            "No improvement in goal attainment established against the earlier requests.",
+        )
+    if (
+        base["requests"]
+        and not base["failed"]
+        and live["requests"] * base["units"] < base["requests"] * live["units"]
+    ):
+        return (
+            "Fewer requests",
+            "Fewer calls per exchange with all live goals met. Continue monitoring.",
+        )
+    return "Observing", "No reduction in calls per exchange observed yet."
+
+
+def observe(db, cfg, stamp):
+    since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
+    checks = [*settings(db, cfg, since), *batches(db, cfg, since)]
+    with db:
+        for check in checks:
+            check["status"], check["action"] = verdict(check)
+            previous = db.execute(
+                """SELECT data FROM evolution_events WHERE project=? AND source=?
+                   AND kind='followup' AND json_extract(data,'$.check.key')=? ORDER BY id DESC LIMIT 1""",
+                (*outcomes.location(cfg), check["key"]),
+            ).fetchone()
+            last = json.loads(previous["data"])["check"] if previous else {}
+            if any(last.get(k) != check[k] for k in ("status", "phase", "action")):
+                check["updated"] = stamp
+                journal.record(
+                    db,
+                    cfg,
+                    stamp,
+                    "followup",
+                    check["title"] + " · " + check["status"],
+                    {"check": check},
+                )
+            else:
+                check["updated"] = last["updated"]
+    return sorted(checks, key=lambda c: c["updated"], reverse=True)

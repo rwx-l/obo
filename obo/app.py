@@ -504,6 +504,7 @@ class App:
         if cfg["discovery"] == harness.DEFAULTS:
             del cfg["discovery"]
         before = comparison.snapshot(self.config)
+        previous_scope = outcomes.identity(self.config)
         comparison.observe(self.db, self.config, now())
         restore_inventory = self.configuration is not None
         info = self.activate(cfg)
@@ -520,6 +521,13 @@ class App:
                     "settings",
                     "Discovery settings adopted",
                     {
+                        "tracking": {
+                            "before": previous_scope,
+                            "after": outcomes.identity(self.config),
+                            "boundary": self.db.execute(
+                                "SELECT coalesce(max(id),0) FROM discovery_executions"
+                            ).fetchone()[0],
+                        },
                         "baseline": before["version"],
                         "candidate": after["version"],
                         "changes": {

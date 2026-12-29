@@ -20,6 +20,7 @@ UPDATE discovery_executions SET state='interrupted' WHERE state='running';
 CREATE TABLE IF NOT EXISTS discovery_actions(
  id INTEGER PRIMARY KEY, project TEXT, source TEXT, created TEXT, action TEXT, pattern TEXT,
  execution INTEGER);
+CREATE INDEX IF NOT EXISTS action_execution ON discovery_actions(execution,action);
 CREATE INDEX IF NOT EXISTS action_scope ON discovery_actions(project,source,created);
 """
 

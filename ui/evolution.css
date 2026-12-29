@@ -122,6 +122,12 @@
 .evolution thead {
   color: var(--dim);
 }
+.evolution .evChange {
+  display: flex;
+}
+.evChange time {
+  margin-left: auto;
+}
 .evolution summary {
   justify-content: flex-start;
   padding: 12px 0;

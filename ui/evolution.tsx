@@ -40,6 +40,31 @@ type Usage = {
   seconds: number;
   tokens: number | null;
 };
+type Sample = {
+  flagged: number[];
+  requests: number;
+  units: number;
+  met: number;
+  missed: number;
+  unknown: number;
+  failed: number;
+  corrections: number;
+  recurred: number;
+  seconds: number | null;
+  tokens: number | null;
+};
+type FollowUp = {
+  key: string;
+  title: string;
+  created: string;
+  updated: string;
+  phase: string;
+  status: string;
+  job: string;
+  action: string;
+  baseline: Sample;
+  live: Sample;
+};
 type Scores = Record<string, number | null>;
 type Evidence = {
   hypothesis?: string;
@@ -67,6 +92,7 @@ type Study = Evidence & {
   };
 };
 type EventData = Evidence & {
+  check?: FollowUp;
   study?: number;
   title?: string;
   study_title?: string;
@@ -107,6 +133,7 @@ export type EvolutionReport = {
     "job" | "done" | "total" | "result"
   >[];
   progress: Week[];
+  followups: FollowUp[];
   effort: Record<string, Usage>;
   history: Entry[];
 };
@@ -235,7 +262,150 @@ function Mandate({
   );
 }
 
-function Progress({ view }: { view: EvolutionReport }) {
+function Comparison({ check }: { check: FollowUp }) {
+  const scan = check.job === "scan";
+  const unit = scan ? "exchange" : "request";
+  function per(value: number | null, sample: Sample) {
+    const count = scan ? sample.units : sample.requests - sample.failed;
+    return value == null || !count ? null : value / count;
+  }
+  const rows: [string, (s: Sample) => string | number][] = [
+    ["Requests", (s) => s.requests],
+    ["Failed or interrupted", (s) => s.failed],
+    ["Goals met", (s) => s.met],
+    ["Missed goals", (s) => s.missed],
+    ["Unrated", (s) => s.unknown],
+    ["Step edits and reopenings", (s) => s.corrections],
+    ["Reported recurrences", (s) => s.recurred],
+  ];
+  if (scan)
+    rows.push(
+      ["Completed exchanges", (s) => s.units],
+      [
+        "Exchanges per request",
+        (s) => (s.requests ? (s.units / s.requests).toFixed(1) : "—"),
+      ],
+    );
+  rows.push(
+    ["Time per " + unit, (s) => duration(per(s.seconds, s))],
+    ["Tokens per " + unit, (s) => per(s.tokens, s)?.toFixed(1) ?? "—"],
+    ["Total tokens", (s) => s.tokens?.toLocaleString() ?? "—"],
+  );
+  return (
+    <>
+      <p>{check.action}</p>
+      {check.live.flagged.length > 0 && (
+        <small>
+          Recent flagged requests ·{" "}
+          {check.live.flagged.map((id) => "#" + id).join(", ")}
+        </small>
+      )}
+      <small>
+        Started {stamp(check.created)} · {check.phase} · Status since{" "}
+        {stamp(check.updated)}
+      </small>
+      <table aria-label="Live comparison">
+        <thead>
+          <tr>
+            <th>Measure</th>
+            <th>Before</th>
+            <th>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, read]) => (
+            <tr key={name}>
+              <th>{name}</th>
+              <td>{read(check.baseline)}</td>
+              <td>{read(check.live)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <small>
+        Time and tokens include failed attempts and are divided by completed{" "}
+        {unit}s. A dash means data is missing. Linked decisions can reflect
+        other changes in the work.
+      </small>
+    </>
+  );
+}
+
+function LiveChanges({
+  checks,
+  overview,
+}: {
+  checks: FollowUp[];
+  overview: () => void;
+}) {
+  if (!checks.length) return null;
+  return (
+    <section>
+      <h3>Live changes · 30 days</h3>
+      <p>
+        Compare each operation with earlier requests under the previous
+        settings. Batch trials use the scans that qualified for the trial.
+        Workloads can differ.
+      </p>
+      {checks.map((check) => (
+        <details key={check.key}>
+          <summary className="evChange">
+            <span className={check.status === "Review" ? "attention" : ""}>
+              {check.status}
+            </span>
+            <span>{check.title}</span>
+            <time>{stamp(check.created)}</time>
+          </summary>
+          <Comparison check={check} />
+          <button className="link" onClick={overview}>
+            Open Overview <ArrowUpRight />
+          </button>
+        </details>
+      ))}
+    </section>
+  );
+}
+
+function BriefChanges({
+  checks,
+  start,
+  open,
+}: {
+  checks: FollowUp[];
+  start: string;
+  open: () => void;
+}) {
+  const review = checks.filter((c) => c.status === "Review");
+  const recent = checks.filter((c) => c.updated >= start);
+  const reverted = recent.filter((c) => c.status === "Reverted");
+  const gains = recent.filter((c) =>
+    ["Fewer requests", "Higher goal rate"].includes(c.status),
+  );
+  const first = review[0] ?? reverted[0] ?? gains[0];
+  if (!first) return null;
+  return (
+    <>
+      <small>
+        Live changes · For review {review.length} · Reverted this week{" "}
+        {reverted.length} · Gains observed this week {gains.length}
+      </small>
+      <p>
+        <strong>{first.title}</strong> · {first.action}
+      </p>
+      <button className="link" onClick={open}>
+        Review live changes <ArrowUpRight />
+      </button>
+    </>
+  );
+}
+
+function Progress({
+  view,
+  overview,
+}: {
+  view: EvolutionReport;
+  overview: () => void;
+}) {
   const rows: [string, (w: Week) => string | number][] = [
     ["Live requests", (w) => w.attempts],
     ["Goals met / rated", (w) => fraction(w.met, w.met + w.missed)],
@@ -249,6 +419,7 @@ function Progress({ view }: { view: EvolutionReport }) {
   ];
   return (
     <>
+      <LiveChanges checks={view.followups} overview={overview} />
       <section>
         <h3>Live outcomes</h3>
         <p>
@@ -490,10 +661,13 @@ function Journal({
               "study",
               "rollout",
               "settings",
+              "followup",
               "assessment",
             ].map((k) => (
               <option key={k} value={k}>
-                {k[0].toUpperCase() + k.slice(1)}
+                {k === "followup"
+                  ? "Live changes"
+                  : k[0].toUpperCase() + k.slice(1)}
               </option>
             ))}
           </select>
@@ -551,6 +725,7 @@ function Journal({
                 Study #{d.study} · {d.title ?? d.study_title}
               </small>
             )}
+            {d.check && <Comparison check={d.check} />}
             <Findings data={d} />
             {d.trial != null && <small>Trial #{d.trial}</small>}
             {d.goal && d.requests != null && (
@@ -712,6 +887,11 @@ export function Evolution({
                     {experiments.length} completed experiments · {flagged} with
                     a regression, blocked trial or missed benchmark target
                   </small>
+                  <BriefChanges
+                    checks={view.followups}
+                    start={week.start}
+                    open={() => select("Progress")}
+                  />
                   {recent && (
                     <small>
                       Latest change or experiment · {recent.title} ·{" "}
@@ -835,7 +1015,7 @@ export function Evolution({
                 </div>
               </>
             )}
-            {tab === "Progress" && <Progress view={view} />}
+            {tab === "Progress" && <Progress view={view} overview={overview} />}
             {tab === "Experiments" && (
               <>
                 <Studies

@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import comparison, evaluation_watch, journal, outcomes, pilot
+from . import comparison, evaluation_watch, followup, journal, outcomes, pilot
 from .common import require
 
 GOALS = {
@@ -332,6 +332,7 @@ def assess(db, cfg, state, runs):
             )
     return {
         "progress": weeks,
+        "followups": followup.observe(db, cfg, stamp),
         "effort": effort,
         "assessment": notes,
         "evaluations": [
@@ -351,6 +352,8 @@ def panel(db, cfg, state):
         )
     ]
     for event in history:
+        if event["kind"] == "settings":
+            event["data"].pop("tracking", None)
         if event["kind"] == "experiment":
             event["data"].pop("scope", None)
     return {**state, "history": history}
