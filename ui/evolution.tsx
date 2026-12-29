@@ -9,6 +9,7 @@ import {
 import { call, label, type Info, type HarnessSettings } from "./api";
 import { DiscoveryHarness } from "./discoveryHarness";
 import type { LocalReport, Watch } from "./evaluations";
+import { LiveAudits, type Audit } from "./liveAudits";
 import "./evolution.css";
 
 type Priority = { id: string; enabled: boolean };
@@ -42,6 +43,8 @@ type Usage = {
 };
 type Sample = {
   flagged: number[];
+  audited?: number;
+  audit_flags?: number;
   requests: number;
   units: number;
   met: number;
@@ -120,6 +123,7 @@ type Entry = {
   data: EventData | Priority[];
 };
 export type EvolutionReport = {
+  audit: Audit;
   checked: string;
   version: string;
   labels: Record<string, string>;
@@ -278,6 +282,11 @@ function Comparison({ check }: { check: FollowUp }) {
     ["Step edits and reopenings", (s) => s.corrections],
     ["Reported recurrences", (s) => s.recurred],
   ];
+  if (check.live.audited || check.baseline.audited)
+    rows.push([
+      "Model flags / audited",
+      (s) => fraction(s.audit_flags ?? 0, s.audited ?? 0),
+    ]);
   if (scan)
     rows.push(
       ["Completed exchanges", (s) => s.units],
@@ -785,6 +794,7 @@ function Journal({
 }
 
 type Props = {
+  conversation: (ref: string) => void;
   project: string;
   source: string;
   info: Info;
@@ -795,6 +805,7 @@ type Props = {
   settings: () => void;
 };
 export function Evolution({
+  conversation,
   project,
   source,
   local,
@@ -823,6 +834,7 @@ export function Evolution({
   useEffect(() => {
     void refresh();
   }, [project, source, local, info]);
+  const exceptions = view?.audit.results.filter((r) => r.review).length ?? 0;
   const lead = view?.plan[0];
   const week = view?.progress[0];
   const experiments =
@@ -887,6 +899,15 @@ export function Evolution({
                     {experiments.length} completed experiments · {flagged} with
                     a regression, blocked trial or missed benchmark target
                   </small>
+                  {(exceptions > 0 ||
+                    (view.audit.enabled && view.audit.blocked)) && (
+                    <button className="link" onClick={() => select("Progress")}>
+                      {exceptions
+                        ? `Review ${exceptions} audit exception${exceptions === 1 ? "" : "s"}`
+                        : "Review blocked auditor"}
+                      <ArrowUpRight />
+                    </button>
+                  )}
                   <BriefChanges
                     checks={view.followups}
                     start={week.start}
@@ -1015,7 +1036,17 @@ export function Evolution({
                 </div>
               </>
             )}
-            {tab === "Progress" && <Progress view={view} overview={overview} />}
+            {tab === "Progress" && (
+              <>
+                <LiveAudits
+                  audit={view.audit}
+                  conversation={conversation}
+                  settings={settings}
+                  refresh={refresh}
+                />
+                <Progress view={view} overview={overview} />
+              </>
+            )}
             {tab === "Experiments" && (
               <>
                 <Studies

@@ -8,6 +8,7 @@ from . import evaluation_watch, journal, outcomes
 
 COLUMNS = """id, state, units, seconds, json_extract(data,'$.tokens') AS tokens,
              json_extract(data,'$.verdict') AS verdict,
+             (SELECT issue FROM discovery_audits WHERE execution=discovery_executions.id) AS audit,
              (SELECT count(*) FROM discovery_actions WHERE execution=discovery_executions.id
               AND action IN ('Edited step','Reopened')) AS corrections,
              (SELECT count(*) FROM discovery_actions WHERE execution=discovery_executions.id
@@ -33,6 +34,8 @@ def measure(rows):
         "met": met,
         "missed": missed,
         "unknown": len(completed) - met - missed,
+        "audited": sum(r["audit"] is not None for r in completed),
+        "audit_flags": sum(r["audit"] not in (None, "clear") for r in completed),
         "seconds": sum(r["seconds"] for r in rows)
         if rows and all(r["seconds"] is not None for r in rows)
         else None,

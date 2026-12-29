@@ -123,6 +123,7 @@ export function Settings({
       mode: "manual",
       review: "off",
       evaluate: false,
+      audit: false,
       experiments: "off",
     }));
   }
@@ -341,9 +342,9 @@ export function Settings({
               Deleting reviews permanently removes all saved decisions,
               outcomes, undo copies, file attachments, discovery results, scan
               progress, run history, ratings, benchmark results, usage totals,
-              Evolution history, experiments, mandates, discovery chats,
-              diagnoses, dismissals, assessments and first-scan snapshots for{" "}
-              {info.config.project}. Applied files stay unchanged.
+              Evolution history, live audits, experiments, mandates, discovery
+              chats, diagnoses, dismissals, assessments and first-scan snapshots
+              for {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
               <input
@@ -370,13 +371,15 @@ export function Settings({
         <span>
           {blocked
             ? "Change or remove unavailable folders to continue."
-            : schedule.mode === "automatic"
-              ? schedule.review && schedule.review !== "off"
-                ? "Saving authorises automatic scans and source reviews. Edits require approval."
-                : "Saving authorises automatic model requests for pending history."
-              : scheduledTests(schedule)
-                ? "Saving authorises automatic model requests for synthetic evaluations."
-                : "Local data stays in your private state directory."}
+            : schedule.audit
+              ? "Saving authorises scheduled requests including live audits of sampled inputs and replies."
+              : schedule.mode === "automatic"
+                ? schedule.review && schedule.review !== "off"
+                  ? "Saving authorises automatic scans and source reviews. Edits require approval."
+                  : "Saving authorises automatic model requests for pending history."
+                : scheduledTests(schedule)
+                  ? "Saving authorises automatic model requests for synthetic evaluations."
+                  : "Local data stays in your private state directory."}
         </span>
         <button
           className="primary"
@@ -401,6 +404,7 @@ export function Settings({
                     ? { ...cfg.schedule, mode: "manual" }
                     : schedule),
                   evaluate: !!schedule.evaluate,
+                  audit: !!schedule.audit,
                   experiments: schedule.experiments ?? "off",
                   daily:
                     schedule.mode === "automatic" || scheduledTests(schedule)

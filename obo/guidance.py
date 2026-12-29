@@ -26,9 +26,16 @@ _TEMPLATE_VALUES = {
 # Templates declare their own section order.
 # These describe the app's call sites independently of the editable prompt text.
 # Each entry gives the display name, intended effect, trigger and scope boundary.
+AUDIT = "system-prompts/discovery-audit.md"
 EXPERIMENT = "system-prompts/experiment.md"
 EXPERIMENT_HARNESS = "harnesses/self-improvement.md"
 LABELS = {
+    AUDIT: (
+        "Discovery auditor",
+        "Checks a sampled result against the original evidence.",
+        "During separately authorised live audits and their synthetic checks.",
+        "Advisory only. Human ratings and rollout decisions stay separate.",
+    ),
     "specs/self-improvement.md": (
         "Self-Improvement objectives",
         "Defines the purpose of Discovery experiments.",
@@ -196,7 +203,7 @@ INTEGRITY_HARNESS = "harnesses/integrity.md"
 IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
     EXPERIMENT_HARNESS: ("self_improvement.py", "assurance.py", "journal.py", "pilot.py"),
-    IMPROVEMENTS: ("improvements.py", "evolution.py", "followup.py", "journal.py"),
+    IMPROVEMENTS: ("improvements.py", "evolution.py", "followup.py", "live_audit.py", "journal.py"),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
         "app.py",

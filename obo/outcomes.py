@@ -33,6 +33,11 @@ def identity(cfg):
     return digest([location(cfg), cfg["worktrees"], cfg["connection"], comparison.snapshot(cfg)])
 
 
+class Execution(dict[str, object]):
+    # Only the mapping is persisted. Keep the validated reply transient.
+    reply = None
+
+
 @contextmanager
 def execution(
     db,
@@ -46,6 +51,7 @@ def execution(
     automatic=False,
     release=None,
     overflow=False,
+    sampler=None,
 ):
     """One real request through validation and persistence, including rejected replies."""
     snapshot = comparison.snapshot(cfg)
@@ -60,21 +66,23 @@ def execution(
         ),
         {},
     )
-    record = {
-        "version": snapshot["version"],
-        "dependencies": snapshot["dependencies"],
-        "settings": snapshot["settings"],
-        "prompt": digest(prompt.encode()),
-        "components": components,
-        "contract": digest(contracts.FORMATS[template].encode()),
-        "input": digest(context),
-        "assets": digest(context["current_assets"]) if context.get("current_assets") else None,
-        "model": cfg["connection"]["model"],
-        "provider": discovery.run_provider(cfg),
-        "automatic": automatic,
-        "overflow": overflow,
-        "patterns": [pattern] if pattern else [],
-    }
+    record = Execution(
+        {
+            "version": snapshot["version"],
+            "dependencies": snapshot["dependencies"],
+            "settings": snapshot["settings"],
+            "prompt": digest(prompt.encode()),
+            "components": components,
+            "contract": digest(contracts.FORMATS[template].encode()),
+            "input": digest(context),
+            "assets": digest(context["current_assets"]) if context.get("current_assets") else None,
+            "model": cfg["connection"]["model"],
+            "provider": discovery.run_provider(cfg),
+            "automatic": automatic,
+            "overflow": overflow,
+            "patterns": [pattern] if pattern else [],
+        }
+    )
     with db:
         key = db.execute(
             """INSERT INTO discovery_executions
@@ -86,6 +94,8 @@ def execution(
     state = "failed"
     try:
         yield record
+        if sampler and cfg.get("schedule", {}).get("audit") and operation != "scan":
+            record["refs"] = [item["id"] for item in context["examples"]]
         state = "complete"
     finally:
         elapsed = time.monotonic() - begin
@@ -94,9 +104,12 @@ def execution(
                 "UPDATE discovery_executions SET state=?,seconds=?,data=? WHERE id=?",
                 (state, elapsed, json.dumps(record), key),
             )
+    if sampler and cfg.get("schedule", {}).get("audit") and record.reply is not None:
+        sampler.capture(cfg, key, operation, context, record.reply)
 
 
 def result(record, reply, outcome, patterns=None):
+    record.reply = reply
     record["result"] = outcome
     if patterns is not None:
         record["patterns"] = list(patterns)

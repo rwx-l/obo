@@ -14,6 +14,7 @@ DEFAULTS = {
     "mode": "manual",
     "review": "off",
     "evaluate": False,
+    "audit": False,
     "experiments": "off",
     "conversations": 5,
     "exchanges": discovery.BATCH,
@@ -28,7 +29,12 @@ def experiments(settings):
 
 
 def scheduled(settings):
-    return settings.get("mode") == "automatic" or settings.get("evaluate") or experiments(settings)
+    return (
+        settings.get("mode") == "automatic"
+        or settings.get("evaluate")
+        or settings.get("audit")
+        or experiments(settings)
+    )
 
 
 def validate(options, connection):
@@ -36,6 +42,8 @@ def validate(options, connection):
         return DEFAULTS.copy()
     require(isinstance(options, dict) and options.keys() <= DEFAULTS.keys(), "Invalid schedule.")
     settings = {**DEFAULTS, **options}
+    require(type(settings["audit"]) is bool, "Choose whether to audit Discovery.")
+    require(not settings["audit"] or connection, "Connect a model to audit Discovery.")
     require(type(settings["evaluate"]) is bool, "Choose whether to evaluate Discovery.")
     require(not settings["evaluate"] or connection, "Connect a model to evaluate Discovery.")
     require(

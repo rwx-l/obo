@@ -955,7 +955,7 @@ def test_configuration_window(workspace):
         capture("after-review")
         pw.expect(
             page.get_by_role("button", name="System prompts", exact=True).locator("span")
-        ).to_have_text("12")
+        ).to_have_text("13")
         pw.expect(body.get_by_text("Related discoveries", exact=False)).to_have_count(0)
         pw.expect(body.get_by_role("button", name="Review changes")).to_be_visible()
         browser.close()

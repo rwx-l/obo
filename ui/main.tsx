@@ -549,6 +549,7 @@ function App() {
         stats &&
         info.config.source && (
           <Evolution
+            conversation={open}
             settings={options}
             key={JSON.stringify([project, info.config.source])}
             project={project}

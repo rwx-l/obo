@@ -15,7 +15,10 @@ import {
 
 export function scheduledTests(s?: Schedule) {
   return (
-    s?.evaluate || s?.experiments === "compare" || s?.experiments === "trial"
+    s?.audit ||
+    s?.evaluate ||
+    s?.experiments === "compare" ||
+    s?.experiments === "trial"
   );
 }
 
@@ -172,6 +175,27 @@ export function ScheduleSettings({
         </p>
       )}
       {connected && (
+        <label>
+          <input
+            type="checkbox"
+            checked={!!schedule.audit}
+            onChange={(e) => change({ ...schedule, audit: e.target.checked })}
+          />
+          Audit a sample of live Discovery results
+        </label>
+      )}
+      {schedule.audit && (
+        <p>
+          Saving allows a separate review by the same model. Obo resends sampled
+          inputs and replies, including selected conversation excerpts,
+          discussions, shared steps and any included asset text. This includes
+          manual requests. Five synthetic checks per configuration each UTC
+          month come first. Obo then audits the first and every fifth request
+          after that per operation while open. Usage limits or charges apply.
+          See Evolution → Progress.
+        </p>
+      )}
+      {connected && (
         <div className="row">
           <label htmlFor="experiments">Discovery experiments</label>
           <select
@@ -213,9 +237,9 @@ export function ScheduleSettings({
         <>
           {number("daily", "Automatic requests per day")}
           <small>
-            Scans, reviews, evaluations and experiments share this limit. Resets
-            at midnight UTC. Manual requests are separate. File changes always
-            require your approval.
+            Scans, reviews, audits, evaluations and experiments share this
+            limit. Resets at midnight UTC. Manual requests are separate. File
+            changes always require your approval.
           </small>
         </>
       )}

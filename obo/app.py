@@ -35,6 +35,7 @@ from . import (
     inventory,
     journal,
     libraries,
+    live_audit,
     model,
     outcomes,
     pilot,
@@ -116,6 +117,7 @@ class App:
             + journal.SCHEMA
             + self_improvement.SCHEMA
             + outcomes.SCHEMA
+            + live_audit.SCHEMA
             + pilot.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
@@ -152,6 +154,7 @@ class App:
         self.install_plan: tuple[str, drafts.Install] | None = None
         self.active_scan: tuple[str, str, int] | None = None
         self.stop_scan = threading.Event()
+        self.auditor = live_audit.Sampler()
         self.automatic_total = 0
         self.scan_plan: discovery.Plan | None = None
         self.harness_plan: tuple[str, str, dict[str, int], str | None] | None = None
@@ -173,6 +176,7 @@ class App:
         self.recover()
 
     def close(self):
+        self.auditor = live_audit.Sampler()
         self.db.close()
         self.guard.close()
 
@@ -317,6 +321,7 @@ class App:
         return self.activate(self.profiles[project])
 
     def activate(self, cfg):
+        self.auditor = live_audit.Sampler()
         self.integrity_cache.clear()
         self.integrity_summary = None
         self.configuration = None
@@ -603,6 +608,8 @@ class App:
                     auto_review.run_one(self, send, now)
                 if evaluate and not self.automatic_total:
                     evaluation_watch.run_one(self, send, now)
+                if cfg["schedule"].get("audit") and not self.automatic_total:
+                    live_audit.run_one(self, send, now)
                 if automatic.experiments(cfg["schedule"]) and not self.automatic_total:
                     _, state = self._improvement_cycle(*outcomes.location(cfg))
                     self_improvement.run_one(self, state, send, now)
@@ -770,6 +777,7 @@ class App:
                     "scan",
                     data,
                     len(rows),
+                    sampler=self.auditor,
                     automatic=bool(reason),
                     release=release["id"] if release else None,
                     overflow=(queued or total) > completed + len(rows),
@@ -1044,6 +1052,7 @@ class App:
         pilot.maintain(self.db, self.config, stamp)
         review = improvements.review(self.db, self.config, stamp)
         state = evolution.observe(self.db, self.config, review, summary["counts"])
+        state["audit"]["pending"] = self.auditor.pending()
         state["studies"] = self_improvement.observe(self.db, self.config, state)
         return {**summary, "review": review}, state
 
@@ -1429,7 +1438,14 @@ class App:
             settings, discussion.payload(state["context"], question), state["prompt"]
         )
         with outcomes.execution(
-            self.db, self.config, now(), "discussion", data, len(refs), pattern=key
+            self.db,
+            self.config,
+            now(),
+            "discussion",
+            data,
+            len(refs),
+            pattern=key,
+            sampler=self.auditor,
         ) as record:
             result = self._send(settings, data)
             discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
@@ -1441,6 +1457,7 @@ class App:
         if plan is None or plan.token != token:
             raise Problem("Discussion expired. Reopen it before clearing.")
         key, refs = plan.key, plan.refs
+        self.auditor.discard_discussions()
         with self.db:
             self.db.execute(
                 "DELETE FROM discussions WHERE project=? AND source=? AND pattern=?",
@@ -1496,7 +1513,14 @@ class App:
         if assess:
             try:
                 with outcomes.execution(
-                    self.db, self.config, now(), "assessment", data, len(refs), pattern=key
+                    self.db,
+                    self.config,
+                    now(),
+                    "assessment",
+                    data,
+                    len(refs),
+                    pattern=key,
+                    sampler=self.auditor,
                 ) as record:
                     response = self._send(settings, data)
                     report = self._assess_discovery(key, refs, detail, context, response)
@@ -1510,7 +1534,14 @@ class App:
                 )
                 raise
         with outcomes.execution(
-            self.db, self.config, now(), "diagnosis", data, len(refs), pattern=key
+            self.db,
+            self.config,
+            now(),
+            "diagnosis",
+            data,
+            len(refs),
+            pattern=key,
+            sampler=self.auditor,
         ) as record:
             response = self._send(settings, data)
             result = discovery.validate(response, refs)
@@ -2166,6 +2197,7 @@ class App:
         require(
             confirmation == "DELETE", "Type DELETE to erase reviews and undo data for this project."
         )
+        self.auditor = live_audit.Sampler()
         self.configuration = None
         self.integrity_cache.clear()
         self.integrity_summary = None
@@ -2230,6 +2262,9 @@ class App:
             )
             self.db.execute(
                 "DELETE FROM evaluation_watch WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_audits WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM benchmarks WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM codex_usage WHERE project=?", (self.config["project"],))

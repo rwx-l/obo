@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import comparison, evaluation_watch, followup, journal, outcomes, pilot
+from . import comparison, evaluation_watch, followup, journal, live_audit, outcomes, pilot
 from .common import require
 
 GOALS = {
@@ -56,7 +56,8 @@ CRITERIA = {
 }
 
 
-def opportunities(db, cfg, review, counts):
+def opportunities(db, cfg, review, counts, audit):
+    yield from live_audit.objectives(audit["results"])
     yield from review["suggestions"]
     stamp = review["checked"]
     confirmed = counts.get("Confirmed", 0)
@@ -191,7 +192,8 @@ def observe(db, cfg, review, counts):
         )
     ]
     items = {}
-    for item in opportunities(db, cfg, review, counts):
+    audit = live_audit.panel(db, cfg, stamp)
+    for item in opportunities(db, cfg, review, counts, audit):
         rank, enabled = priorities[item["goal"]]
         items[item["key"]] = {
             "rank": rank,
@@ -236,6 +238,7 @@ def observe(db, cfg, review, counts):
                     )
             journal.record(db, cfg, stamp, "plan", "Plan checked", current)
     state = {
+        "audit": audit,
         "mandate": policy,
         "labels": GOALS,
         "checked": stamp,

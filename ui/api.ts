@@ -31,6 +31,7 @@ export type CodexUsage = {
 export type Schedule = {
   mode: "manual" | "notify" | "automatic";
   evaluate?: boolean;
+  audit?: boolean;
   experiments?: "off" | "compare" | "trial";
   review?: "off" | "propose" | "resolve";
   conversations: number;

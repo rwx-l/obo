@@ -163,6 +163,7 @@ FORMAT = "specs/assessment.md"
 FINDING = "specs/finding.md"
 # Required components and minimum response vocabulary for each provider request.
 CONTRACTS = {
+    guidance.AUDIT: ((guidance.REVIEW,), ("issue", "example")),
     guidance.EXPERIMENT: (
         ("specs/self-improvement.md", "instructions/experiment-design.md"),
         ("field", "value", "hypothesis"),
@@ -271,6 +272,7 @@ def exercise(job, variant, sources):
         guidance.WORKFLOW,
         guidance.HARNESS_CHANGE,
         guidance.INTEGRITY,
+        guidance.AUDIT,
         guidance.EXPERIMENT,
     ):
         if "no tools" not in prompt.lower():

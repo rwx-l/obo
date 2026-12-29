@@ -328,6 +328,7 @@ def test_preflight_exercises_all_dependents_and_conditional_variants(workspace):
                 "Workflow review": 2,
                 "Harness change": 1,
                 "Asset integrity review": 1,
+                "Discovery auditor": 1,
             },
         ),
         (

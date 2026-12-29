@@ -47,6 +47,10 @@ INTEGRITY_CHECKS = (
     "Necessity",
 )
 FORMATS = {
+    "system-prompts/discovery-audit.md": """Return only a JSON object with exactly two fields.
+"issue" must be one of clear, missed, inaccurate, unsupported, unnecessary, uncertain, consequential.
+"example" must be null for clear. Otherwise give the one-based integer position of the most
+relevant exchange or example in the original input, counting from 1. Do not quote the evidence.""",
     "system-prompts/experiment.md": """Return only a JSON object with exactly these fields.
 {"field":"allowed setting name","value":1,"hypothesis":"prediction or reason to decline"}
 Use a different integer from the current value. To decline set both field and value to null.""",
