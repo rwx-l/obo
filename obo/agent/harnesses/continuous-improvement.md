@@ -9,6 +9,7 @@ and no model connection.
 flowchart TD
     tick[Check active project] --> assets[Inspect asset integrity]
     tick --> recent[Check recent Discovery outcomes]
+    tick --> history[Measure discussion history use]
     tick --> synthetic[Compare synthetic request context]
     tick --> scores[Read existing evaluation results]
     tick --> batches[Check for a scan backlog]
@@ -19,6 +20,7 @@ flowchart TD
     batches --> review
     review --> overview
     review --> plan[Rank objectives under the current mandate]
+    history --> plan
     tick --> audits[Read completed live audits]
     audits --> plan
     %% code audits live_audit.py#panel
@@ -33,6 +35,9 @@ flowchart TD
     assess --> journal
     %% asset assets integrity.md
     %% code recent improvements.py#live_checks
+    %% code history improvements.py#discussion_usage
+    %% Data history Use the last 20 completed discussion requests in 30 days under the same configuration. Count extra turns that fit and show ratings for affected requests. Keep missing measurements separate.
+    %% Constraints history Require at least one affected request before automatically exploring longer history. Extra context alone cannot establish a gain.
     %% code synthetic improvements.py#context_checks
     %% code review improvements.py#review
     %% code plan evolution.py#observe

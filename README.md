@@ -230,11 +230,31 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Overview. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
-With model comparisons enabled and no other Discovery operation to
-investigate, Obo can test whether twelve turns recover an earlier review
-code that falls outside the default eight. For limits below two, Obo tests
-the short discussion first. The planner can choose the limit that reaches
-the code or decline the experiment. The planner receives the
+**Evolution → Experiments → Discussion history** shows how often a longer
+history would have included more turns. Obo checks locally when you send
+a discussion question. It applies the same evidence, connection and size
+limits as the preview. The request still uses the configured history.
+The execution record adds only the proposed limit and the number of extra
+turns that fit. This check makes no additional provider requests.
+
+Obo considers the latest 20 completed discussion requests in 30 days for
+the same project, history folder, worktrees, connection and Discovery
+version. Requests without measurements stay separate. The goal ratings
+shown here cover only requests that could have included more history.
+Extra turns can repeat across requests. A missed goal cannot establish
+that more history would have helped.
+
+With model comparisons enabled, Obo explores a longer history only if
+at least one measured request could have included more turns. If that
+evidence expires, the study waits. Checks for reported defects and
+missed goals are independent.
+With no other Discovery operation to investigate, Obo can test whether
+twelve turns recover an earlier review code that falls outside the default
+eight. For limits below two, Obo checks a two-turn history first. The
+longest benchmark uses twelve turns.
+
+The planner can choose the limit that reaches the code or decline the
+experiment. The planner receives the
 objective, aggregate observations, allowed limits and up to three recent
 results for the same operation and configuration. Audit studies use prior
 results for the same defect type and test suite.
@@ -1844,7 +1864,7 @@ scripted replies to check that a benchmark win can fail on fresh work
 and that a planner decline stays separate from a successful fixed comparison.
 
 To measure a model, use one of these commands from a built checkout.
-Each uses a disposable Obo project, synthetic conversations and the built-in
+Each uses disposable Obo projects, synthetic conversations and the built-in
 prompts. It can consume up to **49 model requests**. Subscription limits
 or API charges apply. The API option takes an environment variable name.
 
@@ -1854,8 +1874,10 @@ or API charges apply. The API option takes an environment variable name.
 ```
 
 The [trial](tests/discovery_trial.py) starts at the installed default of
-eight turns. Obo runs its planner, reference comparison and any automatic
-validation before freezing the study. It then compares eight turns with
+eight turns. The planner trial seeds a ten-request discussion with scripted
+local replies so the longer history would affect the last request. Obo runs
+its planner, reference comparison and any automatic validation. A separate
+project excludes the setup requests from scoring. It compares eight turns with
 twelve on separate installer policies, even if the planner declines.
 Add `--fixed` for only the 20 installer requests or `--fixed --turns 4`
 to compare the default with a shorter window. The scope case places its
