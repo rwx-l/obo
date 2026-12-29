@@ -67,7 +67,6 @@ flowchart TD
     %% note request Check the request size. Shrink optional history first, then split oversized batches.
     %% code request model.py#request
     %% Constraints request Check the size of the complete request, including instructions and evidence, before sending. The limit is 64 KiB.
-    %% asset request model-requests.md
     %% code codex codex.py#review
     %% code api model.py#send
     %% note codex Start a temporary read-only session. Supply the instructions in a file and send the evidence separately.
@@ -98,7 +97,6 @@ flowchart TD
     %% asset assess ../system-prompts/discovery-assessment.md
     %% code submit app.py#analyse_discovery
     %% Constraints submit Recheck the approved evidence before sending the assessment request.
-    %% asset submit model-requests.md
     %% asset validate ../specs/assessment.md
     %% code validate discovery.py#validate_assessment
     %% note validate Verify all citations and preserve the target category and creation proposal.
@@ -117,7 +115,7 @@ flowchart TD
     %% code evidence discovery.py#context
     %% code diagnose app.py#discovery_request
     %% asset diagnose ../system-prompts/discovery-diagnosis.md
-    %% asset send model-requests.md
+    %% code send model.py#send
     %% code verify discovery.py#validate
     %% code feedback app.py#analyse_discovery
     %% note feedback Keep the existing assessment intact. A null finding creates no diagnosis.
@@ -138,7 +136,6 @@ flowchart TD
     %% code history discussion.py#recent
     %% Data history Keep only consecutive turns with matching evidence and provider settings, up to the configured limit.
     %% code ask app.py#send_discussion
-    %% asset ask model-requests.md
     %% code saveReply discussion.py#save
     %% note saveReply Store the conversation locally. Replies cannot apply changes.
 ```

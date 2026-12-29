@@ -277,7 +277,7 @@ to return to the project session. If Obo itself is the active project,
 **Codex** opens the checkout directly.
 
 - CSS changes update in place. TypeScript and React changes rebuild the
-  interface. Python and `obo/agent/` Markdown changes reload the application
+  interface. Python, Markdown and request limit changes in `obo/` reload the application
   and bridge actions. Restart to apply native terminal settings.
 - A reload returns to the same tab. Filters and selections can reset.
   **Reload pending** means you may need to finish an action, close a dialog
@@ -687,7 +687,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), shared request limits and synthetic benchmark cases |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) and [Discovery benchmark cases](obo/agent/harnesses/discovery-benchmark.md) |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
@@ -817,8 +817,8 @@ editing the surrounding prose. Obo expands only known sections and fills
 its validators. The saved-step prefix applies to file and skill reviews
 only when you include that step.
 
-The harnesses link to their Python implementations. Obo reads settings
-from the TOML blocks and cases from the benchmark table. Permission checks,
+The harnesses link to their Python implementations. Obo reads Discovery
+settings from its TOML block and cases from the benchmark table. Permission checks,
 validation and execution stay in Python. In an Obo checkout the library
 shows the Markdown harness for each group of modules. You can still register
 a specific implementation file for review.
@@ -1385,6 +1385,26 @@ tokens for multiple assessments. Other requests allow 1,800 output tokens.
 Both options limit review input and the final response to 64 KiB each. A failed
 review leaves the selection available for revision. Inspect the complete change
 before accepting it.
+
+### Shared request limits
+
+The [request code](obo/model.py) separates instructions from evidence and
+uses the selected API or [Codex adapter](obo/codex.py). Each workflow checks
+the reply against its [response format](obo/contracts.py) and citation rules.
+
+To change the defaults for all projects, edit
+[`obo/agent/model-requests.toml`](obo/agent/model-requests.toml) in the Obo
+checkout. Keep all three values as whole numbers from 1 to 100,000.
+
+| Setting | Default | Applies to |
+| --- | ---: | --- |
+| `review_output_tokens` | 1,800 | API replies except Discovery scans, which have a separate project setting |
+| `api_timeout_seconds` | 45 | Chat Completions requests |
+| `codex_timeout_seconds` | 120 | Subscription requests through `codex exec` |
+
+Development mode reloads the file on save. Reinstall the desktop package
+to update an installed copy. Discovery includes these limits and the
+provider code in its version checks.
 
 ### Data and compatibility
 
