@@ -684,6 +684,34 @@ Search across categories by name, symbol, path or purpose.
 | Harnesses | Markdown in `harnesses/`, agent runners, tool controls and evaluation code |
 | System prompts | Prompt files, embedded definitions and Obo’s built-in prompts |
 
+### Check asset integrity
+
+Open **More → Library → Integrity report**. Each Library scan checks the
+five asset categories locally. Choose **Rescan** after external changes.
+The unfiltered report also rescans every five minutes while visible and idle.
+
+- **Confirmed** identifies a reproducible failure, such as a broken include
+  or missing skill metadata.
+- **Suspected** flags possible problems such as contradictory rules, duplicated
+  text or a diagram whose implementation changed. Check both scopes before
+  consolidating shared rules.
+- **Unknown** identifies missing evidence. A prompt without a detected caller
+  can still be used directly. A skill can be invoked manually.
+
+Select an asset before opening the report to filter findings to it and its
+linked assets. Obo builds synthetic requests for its own prompt variants
+and tries omitting unexpected sections in memory. Passing these checks says
+nothing about model quality or whether a project ran the workflow.
+
+For a second opinion, choose **Review these assets** on a finding or expand
+**Semantic review** and select text under **Current assets**. Check the preview
+before choosing **Analyse**. Obo omits harness diagrams, checks cited quotations
+against the supplied text and labels model findings as suspected. It can reuse
+the same review in memory until the evidence, settings or session changes.
+
+Open a finding’s asset to inspect the source and review any edit separately.
+The harness never applies corrections or deletes assets.
+
 ### Where Obo keeps its own guidance
 
 Each category has a directory in [obo/agent](obo/agent). The wheel includes
@@ -695,7 +723,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) and [Asset integrity](obo/agent/harnesses/integrity.md) |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
@@ -827,8 +855,8 @@ only when you include that step.
 
 Discovery’s Markdown links to its Python implementation and defines its
 settings in a TOML block. Permission checks, validation and execution stay
-in Python. In an Obo checkout, the Library shows Discovery as the built-in
-harness. Open **Metrics → Benchmarks** to evaluate it. You can still
+in Python. The built-in harnesses are Discovery and Asset integrity.
+Open **Metrics → Benchmarks** to evaluate Discovery. You can still
 register a specific implementation file for review.
 
 Installed files are read-only in the Library. When the project
