@@ -17,7 +17,7 @@ base instructions with the assembled workflow prompt.
 Only the selected evidence goes into the user message. Codex can still supply permissions,
 tool descriptions and environment details. Obo removes the temporary files
 when the request ends.
-The interactive Codex tab runs separately with the user's own settings.
+The interactive Codex tab runs separately with its own [launch profiles](interactive-codex.md).
 
 When a user includes a saved next step, prepend the saved-step instructions
 to the skill or file review. Include route guidance only when the file or

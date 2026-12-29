@@ -275,7 +275,7 @@ Open **Codex** and choose **Edit Obo** in the status bar to work in this
 checkout without changing the project you’re reviewing. Choose **Project Codex**
 to return to the project session. If Obo itself is the active project,
 **Codex** opens the checkout directly.
-Codex still uses its normal permissions and approval prompts.
+Select **Workspace write** in the Codex status bar to edit the checkout.
 
 - CSS changes update in place. TypeScript and React changes rebuild the
   interface. Python and `obo/agent/` Markdown changes reload the application
@@ -291,14 +291,25 @@ Codex still uses its normal permissions and approval prompts.
 
 ## Use Codex inside Obo
 
-With `codex` on your PATH, select **Codex** to start an interactive session in
-the active project. Use **Ctrl+Shift+C** to copy a selection and **Ctrl+Shift+V**
-to paste. You can switch tabs or projects and return to the same session.
-Exit the CLI to end that session. **Start Codex again** opens a fresh one.
+With `codex` on your PATH, select **Codex** to open the active project.
+Use the launch profile selector in the bottom bar to switch sessions.
+
+| Launch profile | Starting permissions |
+| --- | --- |
+| **Read-only** (default) | Inspect the project. Writes require approval. |
+| **Workspace write** | Edit files in the workspace independently of Obo’s review and undo workflow. |
+
+Each folder and profile has its own terminal. Switching profiles leaves
+the other session running with its existing permissions. Obo remembers the
+last profile for each folder until you quit. Exit the CLI to end a session.
+**Start Codex again** starts a fresh session with the same launch profile.
 Obo asks before closing any running terminals when you quit.
 
-The tab uses your CLI configuration, sign-in, permissions and approval prompts.
-It can edit project files independently of Obo’s review and undo workflow.
+Obo sets the working directory and sandbox, sends approval requests to you
+and runs without the shared daemon or alternate screen. Other CLI settings,
+including sign-in and model selection, still apply. Use a CLI supporting
+`--no-daemon` and `--no-alt-screen`. Use **Ctrl+Shift+C** to copy a selection
+and **Ctrl+Shift+V** to paste.
 Obo sends no initial prompt or review excerpts. CLI sessions saved in your
 configured history folder are eligible for indexing like other conversations.
 The tab works with Obo analysis turned off. The VTE package is optional if
@@ -1355,7 +1366,7 @@ of [`codex exec`](https://developers.openai.com/codex/noninteractive/) with
 the workflow’s assembled prompt using `model_instructions_file`. Only the
 JSON context goes over stdin. This applies to manual and automatic discovery,
 benchmarks, assessments, diagnoses, discussions and all reviews. The interactive
-Codex tab keeps your usual configuration.
+Codex tab uses its own [launch profiles](#use-codex-inside-obo).
 
 Obo uses the CLI’s default model in an ephemeral, read-only session and
 removes the temporary prompt file when the request ends. It skips user
