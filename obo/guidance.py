@@ -167,7 +167,6 @@ HARNESSES = {
         "discovery_harness.py",
         *MODEL_MODULES,
     ),
-    "harnesses/discovery-benchmark.md": ("benchmark.py", "comparison.py"),
 }
 FILES = (
     *LABELS,

@@ -725,10 +725,14 @@ class Configuration:
                 path = folder / name
                 if name not in guidance.LABELS and path not in identities:
                     self.add(path, classify(name), text, None, "Obo built-in")
-                # The Markdown harness is the review target in Obo checkouts.
+                # In Obo checkouts, keep evaluation code out of automatic harness
+                # detection and show the Markdown for each harness implementation.
                 # Explicit registrations and attachments still expose code.
                 if path in identities:
-                    for module in guidance.HARNESSES.get(name, ()):
+                    modules = guidance.HARNESSES.get(name, ())
+                    if name == harness.DOCUMENT:
+                        modules = (*modules, "benchmark.py", "comparison.py")
+                    for module in modules:
                         key = digest([str(folder.parent / module), HARNESS, ""])
                         self.items.pop(key, None)
             sections = {}

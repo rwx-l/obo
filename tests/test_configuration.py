@@ -401,7 +401,7 @@ def configuration_page(runtime, invoke):
         ("Skill", "deployment"),
         ("Spec", "Discovery assessment format"),
         ("Instruction", "AGENTS.md"),
-        ("Harness", "Discovery benchmark"),
+        ("Harness", "Discovery"),
         ("System prompt", "INSTALL_PROMPT"),
         ("Instruction", "instructions.md"),
         ("Skill", "release-not-found"),
@@ -565,7 +565,7 @@ def test_project_configuration_typography(workspace):
             ("System prompts", "Discovery assessment"),
             ("Instructions", "Discovery assessment rules"),
             ("Skills", "Evaluate discovery changes"),
-            ("Harnesses", "Discovery benchmark"),
+            ("Harnesses", "Discovery"),
         ]:
             click(category)
             page.locator(".configuration aside").get_by_text(title, exact=True).click()
@@ -1016,7 +1016,7 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
     assert item["origin"] == "Registered" and not item["controls"]
 
 
-def test_terminal_and_model_providers_are_outside_the_harness_library(workspace):
+def test_only_discovery_is_a_builtin_harness(workspace):
     def harnesses():
         return {
             Path(item["absolute"]).name
@@ -1024,11 +1024,19 @@ def test_terminal_and_model_providers_are_outside_the_harness_library(workspace)
             if item["classification"] == configuration.HARNESS
         }
 
-    expected = {"discovery.md", "discovery-benchmark.md"}
+    expected = {"discovery.md"}
     assert harnesses() == expected
     checkout = workspace.project / "obo"
     shutil.copytree(guidance.ROOT, checkout / "agent")
-    for module in ("terminal.py", "model.py", "codex.py", "contracts.py"):
+    shutil.copytree(guidance.ROOT.parent / "evaluation", checkout / "evaluation")
+    for module in (
+        "terminal.py",
+        "model.py",
+        "codex.py",
+        "contracts.py",
+        "benchmark.py",
+        "comparison.py",
+    ):
         shutil.copyfile(guidance.ROOT.parent / module, checkout / module)
     assert harnesses() == expected
 

@@ -5,6 +5,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import combinations
+from pathlib import Path
 from statistics import median
 
 from . import contracts, discovery, guidance
@@ -20,24 +21,30 @@ CREATE TABLE IF NOT EXISTS discovery_ratings(
 """
 
 
-def load_cases():
-    rows = []
-    source = guidance.read("harnesses/discovery-benchmark.md")
-    for kind, body in guidance.harness_sections(source):
-        if kind is not None or body is None:
-            continue
-        for line in body.splitlines():
-            if line.startswith("|"):
-                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-                require(len(cells) == 4, "Expected four columns in discovery-benchmark.md.")
-                rows.append(cells)
+DATASET = Path(__file__).with_name("evaluation") / "discovery.json"
+VERSION = "paired-v1"
+
+
+def load_cases(path=DATASET):
+    suite = json.loads(path.read_text(encoding="utf-8"))
+    require(
+        isinstance(suite, dict)
+        and suite.keys() == {"version", "cases"}
+        and suite["version"] == VERSION
+        and isinstance(suite["cases"], list),
+        "Invalid or unsupported discovery benchmark dataset.",
+    )
     cases = []
-    for request, reply, follow_up, category in rows[2:]:
+    fields = ("request", "reply", "follow_up")
+    for row in suite["cases"]:
         require(
-            request and reply and follow_up and category in (*discovery.CLASSES, ""),
+            isinstance(row, dict)
+            and row.keys() == {*fields, "expected"}
+            and all(isinstance(row[k], str) and row[k].strip() for k in fields)
+            and row["expected"] in (*discovery.CLASSES, None),
             "Invalid discovery benchmark case.",
         )
-        cases.append((request, reply, follow_up, category or None))
+        cases.append((row["request"], row["reply"], row["follow_up"], row["expected"]))
     expected = Counter([*discovery.CLASSES, None])
     half = len(cases) // 2
     require(
@@ -48,7 +55,8 @@ def load_cases():
 
 
 CASES = load_cases()
-SUITE = digest(["paired-v1", CASES])
+# Hash the ordered case values so existing runs survive changes to the file format.
+SUITE = digest([VERSION, CASES])
 ORDER = list(range(len(CASES)))
 HALF = len(CASES) // 2
 TRIALS = [[ORDER], [ORDER], [ORDER[::-1]], [ORDER[:HALF], ORDER[HALF:]]]

@@ -125,6 +125,21 @@ def test_checkout_rejects_extra_launch_arguments(dev):
     dev.bridge.terminal.select.assert_not_called()
 
 
+def test_dataset_reload_changes_the_suite_without_changing_discovery(dev):
+    path = Path("obo/evaluation/discovery.json")
+    source = dev.root / path
+    app = import_module(type(dev.bridge._app).__module__)
+    before = sources(dev.root)
+    source.write_text(source.read_text().replace("Define invoice export", "Define export"))
+    latest = sources(dev.root)
+    assert latest[path] != before[path]
+    assert dev.reload({path}, latest)
+    changed = import_module(type(dev.bridge._app).__module__)
+    assert changed.benchmark.CASES[0][0] == "Define export"
+    assert changed.benchmark.SUITE != app.benchmark.SUITE
+    assert changed.harness.snapshot({}, {}) == app.harness.snapshot({}, {})
+
+
 def test_model_limits_reload_without_a_harness(dev):
     path = Path("obo/agent/model-requests.toml")
     source = dev.root / path

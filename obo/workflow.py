@@ -18,12 +18,6 @@ HARNESS_ROLES = {
         "When scanning conversations or reviewing an existing discovery.",
         "Python checks approvals, evidence, citations and results. Diagrams document the flow.",
     ),
-    "harnesses/discovery-benchmark.md": (
-        "Discovery benchmark",
-        "Supplies test exchanges and expected categories for scoring.",
-        "When you run a discovery benchmark.",
-        "Expected categories stay out of model requests. The runner controls replay order.",
-    ),
     "skills/evaluate-discovery/SKILL.md": (
         "Evaluate discovery changes",
         "Guides comparisons of discovery quality, speed and repeatability.",

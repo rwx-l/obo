@@ -49,6 +49,30 @@ def perfect(_, data):
     return MeteredReply({"patterns": patterns}, 200, 100)
 
 
+def test_json_dataset_preserves_existing_history():
+    # The suite ID stored for the original 12 Markdown cases.
+    assert benchmark.SUITE == "ef84aefea81a702cb5961bf58bf6724bea89e4ee14305067edb328d9de3d2af1"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"request": " "},
+        {"reply": 1},
+        {"expected": ""},
+        {"expected": None},  # Valid label, but breaks the pairs in the first half.
+        {"extra": "unexpected"},
+    ],
+)
+def test_invalid_benchmark_cases_are_rejected(tmp_path, change):
+    data = json.loads(benchmark.DATASET.read_text())
+    data["cases"][0].update(change)
+    path = tmp_path / "discovery.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(Problem, match="Invalid discovery benchmark"):
+        benchmark.load_cases(path)
+
+
 def test_benchmark_is_isolated_single_use_and_scoped(local):
     f = local
 
@@ -246,6 +270,12 @@ def test_metrics_views_and_benchmark_preview(local):
         click("Preview benchmark")
         run = page.get_by_role("button", name="Run 5 requests")
         assert run.is_disabled()
+        pw.expect(page.locator(".benchmarkCase")).to_have_text(
+            [
+                f"E{i} · {category or 'No finding'}{request}Reply · {reply}Follow-up · {follow_up}"
+                for i, (request, reply, follow_up, category) in enumerate(benchmark.CASES, 1)
+            ]
+        )
         check("preview")
         click("Back")
         assert not f.calls

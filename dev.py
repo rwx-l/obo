@@ -30,6 +30,7 @@ def sources(root):
         *root.joinpath("ui").rglob("*"),
         *root.joinpath("obo/agent").rglob("*.md"),
         root / "obo/agent/model-requests.toml",
+        *root.joinpath("obo/evaluation").glob("*.json"),
         *(path for path in root.joinpath("obo").glob("*.py") if path.name != "terminal.py"),
         root / "vite.config.ts",
         root / "tsconfig.json",
@@ -54,6 +55,7 @@ def backend(root):
         for path in (root / "obo").glob("*.py"):
             shutil.copyfile(path, package / path.name)
         shutil.copytree(root / "obo/agent", package / "agent")
+        shutil.copytree(root / "obo/evaluation", package / "evaluation")
         (package / "assets").mkdir()
         shutil.copyfile(root / "obo/assets/navigation.json", package / "assets/navigation.json")
         spec = importlib.util.spec_from_file_location(name, package / "__init__.py")
@@ -123,7 +125,7 @@ class Development:
         with ExitStack() as stack:
             fresh = None
             if any(
-                path.suffix in (".py", ".md", ".toml")
+                path.suffix in (".py", ".md", ".toml", ".json")
                 or path.name in ("navigation.ts", "vite.config.ts")
                 for path in changed
             ):

@@ -273,7 +273,7 @@ def test_project_harness_overview_uses_local_text_and_respects_fences(workspace)
     assert detail["source"] == path.read_text()
 
 
-def test_benchmark_overview_and_source(workspace):
+def test_discovery_defaults_and_source(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     bridge = Bridge(workspace.app, lambda *args: None)
     with pw.sync_playwright() as runtime:
@@ -285,30 +285,31 @@ def test_benchmark_overview_and_source(workspace):
         click("More")
         click("Library")
         click("Harnesses")
-        page.locator(".configuration aside").get_by_text("Discovery benchmark", exact=True).click()
+        page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         view = page.get_by_role("region", name="Harness flow")
-        table = page.get_by_role("table", name="Discovery benchmark")
-        pw.expect(table.get_by_role("columnheader")).to_have_text(
-            ["Request", "Reply", "Follow-up", "Expected category"]
-        )
-        pw.expect(table.locator("tbody tr")).to_have_count(12)
+        table = page.get_by_role("table", name="Discovery", exact=True).first
+        pw.expect(table.get_by_role("columnheader")).to_have_text(["Setting", "Default"])
         pw.expect(table.locator("td")).to_have_text(
-            [cell or "" for row in benchmark.CASES for cell in row]
+            [
+                cell
+                for key, (label, _, _) in harness.LIMITS.items()
+                for cell in (label, str(harness.DEFAULTS[key]))
+            ]
         )
         pw.expect(page.locator(".configBody")).not_to_contain_text("```mermaid")
         for width in (800, 940, 1280):
             page.set_viewport_size({"width": width, "height": 660})
             assert page.locator(".configBody").evaluate("el => el.scrollWidth <= el.clientWidth")
-        click("Replay batches")
+        click("Select exchanges")
         click("Source")
         pw.expect(view).to_be_hidden()
         pw.expect(table).to_be_hidden()
         source = page.get_by_label("Harness source")
-        assert source.text_content() == guidance.read("harnesses/discovery-benchmark.md")
+        assert source.text_content() == guidance.read(harness.DOCUMENT)
         click("Overview")
         pw.expect(source).to_have_count(0)
         pw.expect(table).to_be_visible()
-        pw.expect(view.get_by_role("button", name="Replay batches")).to_have_attribute(
+        pw.expect(view.get_by_role("button", name="Select exchanges")).to_have_attribute(
             "aria-pressed", "true"
         )
         assert not workspace.calls
