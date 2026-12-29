@@ -503,8 +503,11 @@ to continue. A provider may have counted an interrupted request.
    directly. Review the request before choosing **Analyse**.
    A new assessment replaces the previous one and keeps any separate diagnosis.
    Opening an older discovery sends nothing.
-   If an assessment or diagnosis finds no supported improvement in the
-   selection, Obo leaves the saved results unchanged.
+   If the model finds no supported improvement, Obo keeps your previous
+   advice. The discovery shows **No improvement found** for an assessment
+   that returned no recommendation, or **Assessment failed** with the error
+   if the request failed. The latest result stays visible after you reopen
+   Obo until the evidence changes or a new assessment replaces it.
 7. For a separate diagnosis, choose **⋯ → Diagnose separately…** beside the
    title. Inspect the excerpts and local skill signals before
    choosing **Analyse**.
@@ -1011,8 +1014,11 @@ history stays under **More**.
   **Next action**. If you confirm it still happens, choose **Still an issue**,
   enter or edit the next step and choose **Move to Suggested Improvements**.
   This saves your next step locally without editing project files or sending
-  it to a model. For missing or outdated assessments, use **Preview
-  assessment** to reassess the examples.
+  it to a model. If the assessment is outdated or a retry returns no new
+  advice, you can still enter your own next step for a categorized discovery.
+  **Dismiss pattern** archives the finding without marking it resolved.
+  Use **Preview assessment** to request another assessment or to establish
+  a missing category.
 
 ### Automatic verification
 
