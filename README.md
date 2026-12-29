@@ -830,12 +830,31 @@ Open any section and use
 **Back to Discovery** to return to the same step. Select **Request context**
 and expand **Inspect request data** to see an example built by the running app with
 synthetic messages and the current menu layout. **Validate patterns** links to
-the finding format. Expand **Implementation** to identify the validator.
+the finding format. Expand **Implementation** to read the validator. Follow
+**Linked calls** to inspect a helper in the same step, or choose **View full
+file** to see the function highlighted in context. These links cover direct
+calls that Obo can match in the indexed Python modules.
 
 Open **Discovery benchmark** to see the replay flow and all 12 cases in a
 table. Blank categories mean no finding is expected. In a Markdown harness
 with a diagram, **Source** shows the complete file, including Mermaid
 annotations. **Overview** returns to the selected step.
+
+In a writable project, use **Edit step** to change the description and any
+available harness defaults. **Edit code** opens the displayed function, including
+a helper if you followed a call. Keep its name and indentation. Obo checks Python
+syntax without running the code. Editing the description alone changes what the
+diagram says.
+
+For a model proposal, choose **Describe a change**. Enter your goal and
+choose **Preview request**. Check the selected function and defaults for
+sensitive information. Sharing the step description is optional. **Generate
+draft** sends the preview once to the configured provider.
+
+Review the Python and Markdown diffs together. Check any warnings about
+changed calls or shared defaults, then choose **Save changes**. Obo checks the
+files again before writing. Use **Undo file edit** for the Python file and
+**Undo** on the harness for the Markdown file.
 
 **Detected calls** draws a separate map from the scanned Python definitions.
 Choose a step to see direct calls, the first matching line and repeated call
