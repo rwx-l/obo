@@ -50,10 +50,39 @@ meet its goal?** to record the result. A decision links to the latest
 completed operation involving that finding. This association alone cannot
 establish which change caused the outcome.
 
-### Evaluate Discovery changes automatically
+### Continuous improvement
 
-In **Settings**, connect a model, select **Evaluate Discovery changes
-automatically** and choose **Save and index**. This option starts off.
+Obo looks for improvements to Discovery by default. It checks the active
+project at startup, on project switches, when you return to **Overview**
+and every five minutes across tabs while Obo is open. A dialog defers
+the periodic check. This works offline and with manual conversation scans.
+
+**Overview** shows the last check time. Open **Harness checks → Suggested
+improvements** when it appears to see the evidence and the next step.
+Each check replaces the suggestions, so corrected ratings and changes to
+the active configuration can clear a recommendation.
+
+- Obo flags two or more missed goals or two or more request failures
+  among the latest 20 comparable requests per operation in the past
+  30 days. Requests from a batch trial stay separate.
+- When the current limits omit matching hints or discussion turns in
+  synthetic examples, Obo rebuilds the same request with a larger limit.
+  It suggests a comparison only if more context fits. More context can
+  cost more and include more history in future live requests.
+- Obo checks for [avoidable batch splits](#try-a-scheduled-scan-improvement)
+  and reads existing benchmark scores for the current configuration.
+  If scores declined after a settings-only change, it prepares the previous
+  settings for a comparison.
+
+**Review proposed settings** opens a draft in the Discovery editor.
+Local checks never send model requests, change settings or edit files.
+The [integrity report](#check-asset-integrity) covers problems with Library
+assets. Review the scope of each suggestion before adopting a change.
+
+### Run additional model benchmarks
+
+In **Settings**, connect a model, select **Also run model benchmarks for
+Discovery changes** and choose **Save and index**. This option starts off.
 Leave conversation discovery on **Manual** to evaluate the harness without
 authorising automatic scans of your history.
 
@@ -736,8 +765,9 @@ Search across categories by name, symbol, path or purpose.
 
 Obo checks the five asset categories locally when you open Overview and
 checks for changes every five minutes across tabs while no dialog is open.
-**Overview → Harness checks** shows findings and scan warnings. When there
-are none and automatic evaluations are off, the section stays hidden.
+**Overview → Harness checks** shows findings and scan warnings. The section
+stays hidden when there are no findings, warnings, suggestions or scheduled
+model evaluations.
 Open **More → Library → Integrity report** for a fresh check at any time.
 Choose **Rescan** after external changes.
 The unfiltered report also rescans every five minutes while visible and idle.
@@ -775,7 +805,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) and [Asset integrity](obo/agent/harnesses/integrity.md) |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), [Asset integrity](obo/agent/harnesses/integrity.md) and [Continuous improvement](obo/agent/harnesses/continuous-improvement.md) |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
@@ -907,7 +937,8 @@ only when you include that step.
 
 Discovery’s Markdown links to its Python implementation and defines its
 settings in a TOML block. Permission checks, validation and execution stay
-in Python. The built-in harnesses are Discovery and Asset integrity.
+in Python. The built-in harnesses are Discovery, Asset integrity and
+Continuous improvement.
 Open **Metrics → Benchmarks** to evaluate Discovery. You can still
 register a specific implementation file for review.
 
