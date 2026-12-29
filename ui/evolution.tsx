@@ -9,7 +9,7 @@ import {
 import { call, label, type Info, type HarnessSettings } from "./api";
 import { DiscoveryHarness } from "./discoveryHarness";
 import type { LocalReport, Watch } from "./evaluations";
-import { LiveAudits, type Audit } from "./liveAudits";
+import { LiveAudits, issues, type Audit } from "./liveAudits";
 import "./evolution.css";
 
 type Priority = { id: string; enabled: boolean };
@@ -65,11 +65,14 @@ type FollowUp = {
   status: string;
   job: string;
   action: string;
+  watches?: { study: number; issue: keyof typeof issues; examples: number[] }[];
   baseline: Sample;
   live: Sample;
 };
 type Scores = Record<string, number | null>;
 type Evidence = {
+  issue?: keyof typeof issues | null;
+  reopens?: number | null;
   hypothesis?: string;
   before?: Scores;
   after?: Scores;
@@ -303,6 +306,20 @@ function Comparison({ check }: { check: FollowUp }) {
   return (
     <>
       <p>{check.action}</p>
+      {check.watches?.map((watch) => (
+        <p key={watch.study}>
+          <strong>
+            Study #{watch.study} · {issues[watch.issue][0]}
+          </strong>
+          {" · "}
+          {watch.examples.length
+            ? "Corroborated again on " +
+              watch.examples.map((id) => "#" + id).join(", ")
+            : check.live.audited
+              ? "No corroborated repeat in the audited sample."
+              : "No live audits yet."}
+        </p>
+      ))}
       {check.live.flagged.length > 0 && (
         <small>
           Recent flagged requests ·{" "}
@@ -514,10 +531,27 @@ function Effort({ view }: { view: EvolutionReport }) {
 
 function Findings({ data }: { data: Evidence }) {
   const { before, after, hypothesis, reason } = data;
-  const number = (value: number | null) =>
-    value == null ? "—" : +value.toFixed(3);
+  function score(key: string, value: number | null) {
+    if (value == null) return "—";
+    if (key.endsWith("_case")) return value ? "Pass" : "Fail";
+    return +value.toFixed(3);
+  }
+  function measure(key: string) {
+    if (key === "control_case") return "Control case";
+    if (data.issue && key === data.issue + "_case")
+      return issues[data.issue][0];
+    return label(key);
+  }
   return (
     <>
+      {data.reopens && <small>Follow-up to study #{data.reopens}</small>}
+      {data.issue && (
+        <small>
+          The candidate must fix the failed case, pass the contrasting control
+          and preserve the other scores. These synthetic checks cover one
+          example of this defect type.
+        </small>
+      )}
       {hypothesis && <p>{hypothesis}</p>}
       {before && after && (
         <table>
@@ -531,9 +565,9 @@ function Findings({ data }: { data: Evidence }) {
           <tbody>
             {Object.entries(before).map(([key, n]) => (
               <tr key={key}>
-                <th>{label(key)}</th>
-                <td>{number(n)}</td>
-                <td>{number(after[key])}</td>
+                <th>{measure(key)}</th>
+                <td>{score(key, n)}</td>
+                <td>{score(key, after[key])}</td>
               </tr>
             ))}
           </tbody>

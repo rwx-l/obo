@@ -510,6 +510,9 @@ class App:
             del cfg["discovery"]
         before = comparison.snapshot(self.config)
         previous_scope = outcomes.identity(self.config)
+        watches = self_improvement.watches(
+            self.db, self.config, comparison.snapshot(cfg)["version"], now()
+        )
         comparison.observe(self.db, self.config, now())
         restore_inventory = self.configuration is not None
         info = self.activate(cfg)
@@ -527,6 +530,7 @@ class App:
                     "Discovery settings adopted",
                     {
                         "tracking": {
+                            "watches": watches,
                             "before": previous_scope,
                             "after": outcomes.identity(self.config),
                             "boundary": self.db.execute(

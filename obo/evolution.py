@@ -56,8 +56,8 @@ CRITERIA = {
 }
 
 
-def opportunities(db, cfg, review, counts, audit):
-    yield from live_audit.objectives(audit["results"])
+def opportunities(db, cfg, review, counts, audit, followups):
+    yield from live_audit.objectives(audit["results"], followups)
     yield from review["suggestions"]
     stamp = review["checked"]
     confirmed = counts.get("Confirmed", 0)
@@ -131,6 +131,8 @@ def opportunities(db, cfg, review, counts, audit):
 def transition(old, new):
     if not new:
         return "Retired"
+    if new.get("reopens") and new["enabled"] and (not old or not old.get("reopens")):
+        return "Reopened"
     if not old:
         return "Opened" if new["enabled"] else "Suspended"
     if old["enabled"] != new["enabled"]:
@@ -193,7 +195,8 @@ def observe(db, cfg, review, counts):
     ]
     items = {}
     audit = live_audit.panel(db, cfg, stamp)
-    for item in opportunities(db, cfg, review, counts, audit):
+    followups = followup.observe(db, cfg, stamp)
+    for item in opportunities(db, cfg, review, counts, audit, followups):
         rank, enabled = priorities[item["goal"]]
         items[item["key"]] = {
             "rank": rank,
@@ -239,6 +242,7 @@ def observe(db, cfg, review, counts):
             journal.record(db, cfg, stamp, "plan", "Plan checked", current)
     state = {
         "audit": audit,
+        "followups": followups,
         "mandate": policy,
         "labels": GOALS,
         "checked": stamp,
@@ -335,7 +339,6 @@ def assess(db, cfg, state, runs):
             )
     return {
         "progress": weeks,
-        "followups": followup.observe(db, cfg, stamp),
         "effort": effort,
         "assessment": notes,
         "evaluations": [

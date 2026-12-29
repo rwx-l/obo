@@ -202,7 +202,13 @@ INTEGRITY = "system-prompts/integrity-review.md"
 INTEGRITY_HARNESS = "harnesses/integrity.md"
 IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
-    EXPERIMENT_HARNESS: ("self_improvement.py", "assurance.py", "journal.py", "pilot.py"),
+    EXPERIMENT_HARNESS: (
+        "self_improvement.py",
+        "audit_cases.py",
+        "assurance.py",
+        "journal.py",
+        "pilot.py",
+    ),
     IMPROVEMENTS: ("improvements.py", "evolution.py", "followup.py", "live_audit.py", "journal.py"),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (

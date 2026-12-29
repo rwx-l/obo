@@ -30,8 +30,8 @@ def test_auditor_must_recognise_known_defects_before_reviewing_live_work(workspa
     assert not panel["results"]
 
 
-def calibrate(f):
-    f.app.configure(CONNECTION, {"audit": True, "daily": 15})
+def calibrate(f, daily=15):
+    f.app.configure(CONNECTION, {"audit": True, "daily": daily})
     for issue in ("clear", "missed", "inaccurate", "unsupported", "unnecessary"):
         assert not judge(f, issue, None if issue == "clear" else 1)["paused"]
     assert {sample["operation"] for sample in f.calls[-5:]} == {

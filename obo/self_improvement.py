@@ -5,12 +5,14 @@ from math import ceil
 
 from . import (
     assurance,
+    audit_cases,
     automatic,
     comparison,
     evaluation_watch,
     guidance,
     improvements,
     journal,
+    live_audit,
     model,
     outcomes,
     pilot,
@@ -21,6 +23,7 @@ from .common import Problem, digest, require
 PROMPT = guidance.text(guidance.EXPERIMENT)
 TARGETS = {"discussion_turns": "memory", "previous_pattern_limit": "split_recall"}
 POLICY = digest(["experiment-v1", PROMPT, comparison.SUITE, assurance.SUITE, pilot.POLICY])
+AUDIT_POLICY = digest([POLICY, audit_cases.SUITE])
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS improvement_studies(
@@ -77,9 +80,11 @@ def observe(db, cfg, state):
             continue
         if key == "batch" and not batch:
             continue
+        issue = item.get("issue")
+        policy = AUDIT_POLICY if issue else POLICY
         signature = digest(
             [
-                POLICY,
+                policy,
                 identity,
                 key,
                 [batch["base"], batch["size"]]
@@ -100,7 +105,11 @@ def observe(db, cfg, state):
                 "title": item["title"],
                 "evidence": item["evidence"],
                 "sample_size": item.get("sample_size"),
-                "target": TARGETS.get(key),
+                "target": f"{issue}_case" if issue else TARGETS.get(key),
+                "issue": issue,
+                "suite": policy,
+                "reopens": item.get("reopens"),
+                "examples": item.get("examples", []),
                 "probe": result,
                 "baseline": state["version"],
                 "created": stamp,
@@ -123,6 +132,31 @@ def observe(db, cfg, state):
             data = json.loads(raw)
         studies.append({"id": study_id, "state": status, **data})
     return studies
+
+
+def watches(db, cfg, candidate, stamp):
+    """Freeze supported studies for this exact adoption while the old scope is active."""
+    evidence = {
+        row["execution"]
+        for row in live_audit.panel(db, cfg, stamp)["results"]
+        if row["corroborated"]
+    }
+    if not evidence:
+        return []
+    rows = db.execute(
+        """SELECT id,data FROM improvement_studies WHERE project=? AND source=?
+           AND state='supported' AND json_extract(data,'$.scope')=?
+           AND json_extract(data,'$.candidate')=? AND json_extract(data,'$.suite')=?
+           ORDER BY id DESC""",
+        (*outcomes.location(cfg), outcomes.identity(cfg), candidate, AUDIT_POLICY),
+    )
+    matches = {}
+    for key, raw in rows:
+        study = json.loads(raw)
+        issue = study["issue"]
+        if evidence.intersection(study["examples"]):
+            matches.setdefault(issue, {"study": key, "issue": issue, "job": study["job"]})
+    return list(matches.values())
 
 
 def allowed(cfg, study):
@@ -160,9 +194,18 @@ def experience(db, cfg, study):
     rows = db.execute(
         """SELECT state,data FROM improvement_studies
            WHERE project=? AND source=? AND json_extract(data,'$.scope')=?
-           AND json_extract(data,'$.job')=? AND state IN ('rejected','inconclusive','supported')
+           AND json_extract(data,'$.job')=? AND json_extract(data,'$.issue') IS ?
+           AND coalesce(json_extract(data,'$.suite'),?)=?
+           AND state IN ('rejected','inconclusive','supported')
            ORDER BY id DESC LIMIT 3""",
-        (*outcomes.location(cfg), study["scope"], study["job"]),
+        (
+            *outcomes.location(cfg),
+            study["scope"],
+            study["job"],
+            study.get("issue"),
+            POLICY,
+            study.get("suite", POLICY),
+        ),
     )
     result = []
     for state, raw in rows:
@@ -212,17 +255,35 @@ def propose(cfg, study, replay, prior):
 
 def measure(cfg, candidate, study, replay, saved):
     job = study["job"]
+    issue = study.get("issue")
     runs = []
     for config in (cfg, candidate):
         run = comparison.evaluate(config, replay, lambda: None, jobs=(job,))["operations"][job]
+        if issue:
+            control = audit_cases.CASES[issue].control
+            for metric, case in (("control_case", control), (study["target"], issue)):
+                passed = audit_cases.passes(config, job, case, replay)
+                run["scores"][metric] = int(passed) if passed is not None else None
         runs.append(run)
     inputs = [entry["input"] for entry in saved]
     half = len(inputs) // 2
-    status, reason = assurance.verdict(
-        *runs, distinct=inputs[:half] != inputs[half:], target=study["target"]
-    )
+    # The target is last on each side. A changed benchmark or control alone
+    # cannot explain a different answer to the same target request.
+    distinct = inputs[half - 1] != inputs[-1] if issue else inputs[:half] != inputs[half:]
+    status, reason = assurance.verdict(*runs, distinct=distinct, target=study["target"])
+    if issue and status != "rejected":
+        scores = runs[1]["scores"]
+        if scores[study["target"]] is None or scores["control_case"] is None:
+            status, reason = (
+                "inconclusive",
+                "Checking the scan category needs two exchanges per batch.",
+            )
+        elif not distinct:
+            reason = "The change did not affect the targeted synthetic request."
+        elif status == "supported" and not scores["control_case"]:
+            status, reason = "inconclusive", "The candidate failed the contrasting control case."
     for run, entries in zip(runs, (saved[:half], saved[half:]), strict=True):
-        run["seconds"] = sum(r["seconds"] for r in entries)
+        run.update(meter(entries))
         run["tokens"] = (
             run["inputs"] + run["outputs"] if run["metered"] == run["requests"] else None
         )
@@ -280,7 +341,9 @@ def persist(db, cfg, stamp, data, status, saved, audit=None):
                 "Self-Improvement · " + status,
                 data["goal"],
                 [data["planning"], meter(saved)],
-                suite=POLICY,
+                suite=data.get("suite", POLICY),
+                issue=data.get("issue"),
+                reopens=data.get("reopens"),
                 candidate=data.get("candidate", data["baseline"]),
                 baseline=data["baseline"],
                 study=data["id"],
@@ -320,7 +383,8 @@ def start(db, cfg, data, replay, saved):
         data["total"] = 1 + assurance.requests(harness.effective(cfg)["scan_batch"], data["value"])
         data["delegated"] = cfg["schedule"]["experiments"] == "trial"
     else:
-        data["total"] = 1 + 2 * evaluation_watch.total(cfg, data["job"])
+        extra = 2 if data.get("issue") else 0
+        data["total"] = 1 + 2 * (evaluation_watch.total(cfg, data["job"]) + extra)
     return "testing"
 
 

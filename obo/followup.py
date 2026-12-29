@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 from . import discovery_harness as harness
-from . import evaluation_watch, journal, outcomes
+from . import evaluation_watch, journal, live_audit, outcomes
 
 COLUMNS = """id, state, units, seconds, json_extract(data,'$.tokens') AS tokens,
              json_extract(data,'$.verdict') AS verdict,
@@ -119,7 +119,27 @@ def settings(db, cfg, since):
                     AND release IS NULL AND state!='running' AND id>? AND (? IS NULL OR id<=?)""",
                 (track["after"], job, boundary, end, end),
             ).fetchall()
+            watches = []
+            for watch in track.get("watches", []):
+                if watch["job"] != job:
+                    continue
+                examples = [
+                    r["id"]
+                    for r in live
+                    if r["audit"] == watch["issue"]
+                    and live_audit.corroborated(
+                        r["audit"], r["verdict"], r["corrections"], r["recurred"]
+                    )
+                ]
+                watches.append(
+                    {
+                        "issue": watch["issue"],
+                        "study": watch["study"],
+                        "examples": sorted(examples, reverse=True)[:3],
+                    }
+                )
             yield {
+                "watches": watches,
                 "key": f"settings-{key}-{job}",
                 "title": f"{job.capitalize()} · " + ", ".join(changes),
                 "created": created,
@@ -155,6 +175,11 @@ def verdict(check):
         return "Expired", check["reason"]
     if check["phase"] in ("inactive", "superseded"):
         return "Inactive", "The active configuration changed. Earlier results remain available."
+    if any(w["examples"] for w in check.get("watches", [])):
+        return (
+            "Review",
+            "A corroborated audit defect returned. Check the investigation in Direction.",
+        )
     if live["missed"] or live["failed"]:
         return "Review", "Check missed goals and failed requests in Overview."
     if live["corrections"] or live["recurred"]:
@@ -205,7 +230,9 @@ def observe(db, cfg, stamp):
                 (*outcomes.location(cfg), check["key"]),
             ).fetchone()
             last = json.loads(previous["data"])["check"] if previous else {}
-            if any(last.get(k) != check[k] for k in ("status", "phase", "action")):
+            if any(last.get(k) != check[k] for k in ("status", "phase", "action")) or last.get(
+                "watches", []
+            ) != check.get("watches", []):
                 check["updated"] = stamp
                 journal.record(
                     db,

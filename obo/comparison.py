@@ -157,7 +157,7 @@ def save(db, config, result):
         )
 
 
-def example_request(config, job, examples):
+def example_request(config, job, examples, *, history=HISTORY, question=QUESTION):
     # The same user-visible selection policy and builders as a manual preview.
     n = 8 if job == "discussion" else harness.limits(config, job == "assessment")[1]
     detail: dict[str, Any] = {
@@ -181,9 +181,9 @@ def example_request(config, job, examples):
     )
     prompt = guidance.compose(harness.PROMPTS[job], context)
     if job == "discussion":
-        rows = [{**turn, "context": "synthetic"} for turn in HISTORY]
+        rows = [{**turn, "context": "synthetic"} for turn in history]
         context["previous"] = discussion.recent(config, context, rows, "synthetic", prompt)
-        context = discussion.payload(context, QUESTION)
+        context = discussion.payload(context, question)
     return model.request(config["connection"], context, prompt), refs
 
 

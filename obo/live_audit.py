@@ -147,6 +147,14 @@ def calibration(db, cfg, stamp):
     }
 
 
+def corroborated(issue, verdict, corrections, recurred):
+    return (
+        issue in DEFECTS
+        and verdict != "met"
+        and bool(verdict == "missed" or corrections or recurred)
+    )
+
+
 def panel(db, cfg, stamp):
     since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
     rows = db.execute(
@@ -167,11 +175,11 @@ def panel(db, cfg, stamp):
         human = row["human"]
         linked = bool(row["corrections"] or row["recurred"])
         defect = row["issue"] in DEFECTS
-        corroborated = defect and human != "met" and (human == "missed" or linked)
+        confirmed = corroborated(row["issue"], human, row["corrections"], row["recurred"])
         review = human not in ("met", "missed") and (
             row["issue"] in ("uncertain", "consequential") or (linked and not defect)
         )
-        results.append({**dict(row), "corroborated": corroborated, "review": review})
+        results.append({**dict(row), "corroborated": confirmed, "review": review})
     return {**calibration(db, cfg, stamp), "results": results}
 
 
@@ -236,23 +244,38 @@ def run_one(app, send, now):
         app.active_scan = None
 
 
-def objectives(results):
+def objectives(results, followups):
     # A model flag alone cannot start a study. Trials have their own lifecycle.
     groups = {}
     for row in results:
         if row["corroborated"] and row["release"] is None:
             groups.setdefault((row["operation"], row["issue"]), []).append(row["execution"])
+    reopened = {}
+    for check in followups:
+        if check["phase"] != "active":
+            continue
+        for watch in check.get("watches", []):
+            if watch["examples"]:
+                pair = check["job"], watch["issue"]
+                reopened[pair] = watch["study"]
+                groups[pair] = watch["examples"]
     for (job, issue), ids in groups.items():
+        prior = reopened.get((job, issue))
         yield {
             "key": f"audit-{job}-{issue}",
             "job": job,
             "goal": "quality",
             "title": f"{job.capitalize()} · Investigate {issue} results",
+            "issue": issue,
+            **({"status": "Reopened", "reopens": prior} if prior else {}),
             "examples": ids[:3],
             "sample_size": len(ids),
-            "evidence": "Audit flags with a missed goal, correction or recurrence on "
+            "evidence": (
+                f"The same defect type returned after adopting study #{prior}. " if prior else ""
+            )
+            + "Audit flags with a missed goal, correction or recurrence on "
             + ", ".join(f"#{key}" for key in ids[:3])
             + ". The link does not establish cause.",
             "action": "Check the flagged examples in Progress and compare the operation on synthetic cases.",
-            "criteria": "Improve synthetic quality without regressions, then check for repeat flags in live use.",
+            "criteria": "Pass the failed defect case and its control without regressions, then monitor live audits.",
         }

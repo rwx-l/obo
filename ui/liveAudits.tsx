@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, label } from "./api";
 
-const issues = {
+export const issues = {
   missed: [
     "Missed finding",
     "Look for a reusable improvement that the result omitted.",
