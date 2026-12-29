@@ -55,14 +55,18 @@ flowchart TD
     save --> cards[Group discoveries]
     %% note batch Manual and scheduled scans group exchanges into batches. Each exchange includes the user request, assistant reply and user follow-up.
     %% code batch discovery.py#preview
+    %% Execution batch Take the next group of exchanges. If it still exceeds the limit after trimming history, halve the group and try again. Continue with the remaining exchanges.
+    %% Failures batch If a single exchange is still too large, stop and ask for a narrower selection.
     %% asset prompt ../system-prompts/discovery-scan.md
     %% code prompt discovery.py#request
     %% note prompt Expand the template and resolve its references against the request inputs.
+    %% Data prompt Keep every exchange in the current group. When the request is too large, halve the number of earlier titles until it fits or no titles remain.
     %% note context Each exchange contains a request, reply and follow-up. Earlier titles help match patterns. Menu data describe Obo. Manual scans can also include selected asset names, text or lines to check existing coverage.
     %% sample context scan
     %% code context discovery.py#current_obo
     %% note request Check the request size. Shrink optional history first, then split oversized batches.
     %% code request model.py#request
+    %% Constraints request Check the size of the complete request, including instructions and evidence, before sending. The limit is 64 KiB.
     %% asset request model-requests.md
     %% code codex codex.py#review
     %% code api model.py#send
@@ -71,8 +75,11 @@ flowchart TD
     %% note check Validate the finding and its citations. Check the category in any accompanying assessment. Reopening a protected decision requires a fresh correction.
     %% asset check ../specs/finding.md
     %% code check discovery.py#parse_scan
+    %% Constraints check Accept at most 32 patterns. Each needs at least one citation. Every citation must identify a supplied exchange and occur only once in that pattern.
+    %% Failures check If a check fails, reject the batch before saving its results.
     %% note save Store completed exchanges locally, including negative results. Earlier findings can help match later batches.
     %% code save discovery.py#save_scan
+    %% State save Save findings and negative results together. A recheck replaces only the approved negative results.
     %% note cards Group recurring patterns across conversations. A new skill can qualify from two distinct substantive follow-ups within one conversation.
     %% code cards discovery.py#groups
 ```
@@ -90,6 +97,7 @@ flowchart TD
     %% code assess app.py#discovery_request
     %% asset assess ../system-prompts/discovery-assessment.md
     %% code submit app.py#analyse_discovery
+    %% Constraints submit Recheck the approved evidence before sending the assessment request.
     %% asset submit model-requests.md
     %% asset validate ../specs/assessment.md
     %% code validate discovery.py#validate_assessment
@@ -128,6 +136,7 @@ flowchart TD
     %% asset discuss ../system-prompts/discovery-discussion.md
     %% code discuss discussion.py#prepare
     %% code history discussion.py#recent
+    %% Data history Keep only consecutive turns with matching evidence and provider settings, up to the configured limit.
     %% code ask app.py#send_discussion
     %% asset ask model-requests.md
     %% code saveReply discussion.py#save

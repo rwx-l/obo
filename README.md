@@ -717,7 +717,8 @@ Select a writable item in **More → Library** and choose **Edit**.
 Change the text, choose **Preview diff**, then **Save**. **Back to edit**
 keeps your draft. These steps need no discovery or model connection.
 
-- Specs, instructions, standalone prompts and harnesses open the full file.
+- Harnesses use [Edit step](#follow-a-harness-diagram) for descriptions and available defaults.
+- Specs, instructions and standalone prompts open the full file.
   For an embedded prompt, edit its source definition, including quotes and
   variable names. Check **Used by** before changing shared instructions.
 - Library skills open the body of `SKILL.md` and preserve the YAML header.
@@ -728,7 +729,7 @@ Choose **Undo** on the edited item, check the reverse diff and choose
 **Confirm undo**. Obo keeps the previous version of each edited file in its
 private database for this project and history folder, even across restarts.
 Undo requires the saved content, permissions and folder to still match.
-If an edit removes a detected prompt or harness, look for **Manual edit**
+If an edit removes a detected prompt, look for **Manual edit**
 in the same category. **Delete reviews** clears these undo copies too.
 
 ### Check a change against its workflow
@@ -739,7 +740,8 @@ the app’s workflow definitions and stay independent of the editable text.
 **Depends on** groups the guidance an item includes by category, including
 indirect dependencies. **Used by** groups the workflows that use the item.
 
-For other projects, select a prompt or harness and look for **Possible call order**.
+For other projects, select a prompt and look for **Possible call order**.
+Standalone harnesses show **Possible prompt order** when Obo finds a path.
 Obo parses Python, JavaScript and TypeScript locally with Tree-sitter. It follows
 supported model calls, literal file loaders, local bindings, named imports,
 simple helpers, branches, early returns and short loops over literal lists.
@@ -800,9 +802,10 @@ whether to save or apply the change.
 ### Review an item with a discovery
 
 Open **⋯ → Browse Library** on an active discovery and select a
-project item in the matching category. **Review changes** attaches the file to
-that discovery. For an embedded prompt, the review starts with its defining
-lines selected. Confirm the symbol and scope before reviewing. Skills must be
+project item in the matching category. For a harness, choose **Attach to discovery**
+and return to Discoveries for a separate file review. For other categories,
+**Review changes** attaches the file to that discovery. For an embedded
+prompt, the review starts with its defining lines selected. Confirm the symbol and scope before reviewing. Skills must be
 in the local Library for review. Find saved reviews in **More → Improvement history**.
 
 Detection uses filenames, folders and static source analysis. It can miss
@@ -824,45 +827,48 @@ than 512,000 characters.
 
 Open **More → Library → Harnesses → Discovery**. Choose
 **Scan**, **Assessment**, **Diagnosis** or **Discussion** to inspect a workflow.
-The **Authored flow** opens on the scan. Select **Discovery scan** and expand
-**Detected section order** to inspect the prompt sections in assembly order.
-Open any section and use
-**Back to Discovery** to return to the same step. Select **Request context**
-and expand **Inspect request data** to see an example built by the running app with
-synthetic messages and the current menu layout. **Validate patterns** links to
-the finding format. Expand **Implementation** to read the validator. Follow
-**Linked calls** to inspect a helper in the same step, or choose **View full
-file** to see the function highlighted in context. These links cover direct
-calls that Obo can match in the indexed Python modules.
+Select a step in **Overview**, then open **Behavior**. The outline groups
+related work by indentation. Expand a block for its meaning, or filter by
+**Execution**, **Data**, **State**, **Concurrency**, **Constraints** or
+**Failures**. Use **Explore operation** to follow a possible local call and
+**Back one level** to return. The selector switches steps within the workflow.
 
-Open **Discovery benchmark** to see the replay flow and all 12 cases in a
-table. Blank categories mean no finding is expected. In a Markdown harness
-with a diagram, **Source** shows the complete file, including Mermaid
-annotations. **Overview** returns to the selected step.
+For example, open **Select exchanges** in **Scan** to inspect the loops and
+the path for oversized requests. **Discovery scan** shows the prompt’s
+**Detected section order**. **Request context** shows an example built with
+synthetic messages. **Discovery benchmark** lists all 12 cases and their
+expected categories.
 
-In a writable project, use **Edit step** to change the description and any
-available harness defaults. **Edit code** opens the displayed function, including
-a helper if you followed a call. Keep its name and indentation. Obo checks Python
-syntax without running the code. Editing the description alone changes what the
-diagram says.
+The outline is a partial static analysis. **Declared** identifies a written
+rule or property. **Inferred** describes likely behavior. **Unknown** marks
+unresolved effects such as a wrapper that can replace an operation. The
+outline cannot prove which paths ran, whether a build passed, or which
+guarantees held at runtime. Unrecognized constructs can be missed. Invalid,
+ambiguous and unsupported operations show a coverage message.
 
-For a model proposal, choose **Describe a change**. Enter your goal and
-choose **Preview request**. Check the selected function and defaults for
-sensitive information. Sharing the step description is optional. **Generate
-draft** sends the preview once to the configured provider.
+Local parsers cover Python, JavaScript, TypeScript, Rust, Haskell, C++,
+Go, Java, Ruby, Bash and PowerShell. Examples include variable arguments and
+parameter packs, dynamic dispatch, decorators, recursion, shared or exclusive
+borrows, lifetime declarations, lazy evaluation, suspension and cleanup.
+Analysis stops at 120 observations or 12,000 visited nodes per outline.
+Nested navigation follows unique names within the same file up to 12 levels.
+**Refresh** rescans local assets. A warning appears if tracked dependencies
+change while the diagram stays the same.
 
-Review the Python and Markdown diffs together. Check any warnings about
-changed calls or shared defaults, then choose **Save changes**. Obo checks the
-files again before writing. Use **Undo file edit** for the Python file and
-**Undo** on the harness for the Markdown file.
+In a writable diagram choose **Edit step**. Enter a short description or
+expand **Behavior descriptions** to document additional rules under any
+of the six views. These entries describe the workflow. They cannot change
+execution. Where available, **Harness defaults** changes the values loaded
+by that harness. Project overrides take precedence.
 
-**Detected calls** draws a separate map from the scanned Python definitions.
-Choose a step to see direct calls, the first matching line and repeated call
-counts. Links to other steps use matching function names. Branches can be
-mutually exclusive and dynamic calls can be missed. This view cannot confirm
-what ran. **Refresh** rescans the files. On reopening the diagram, Obo flags
-changes to tracked code or linked assets since it first saw that diagram.
-Changing the Mermaid block starts a new comparison.
+**Describe a change** can request a draft for existing defaults and an
+optional description. Check **Preview request** before **Generate draft**.
+Obo sends the goal, defaults and any opted-in description to the configured
+provider. The step editor never sends the runner or accepts a replacement
+for it. **Preview changes** shows the previous and proposed values.
+Review any warnings and choose **Save changes**. Obo rechecks the selected
+step before saving. Reopen **Edit step** and choose **Undo step edit** to
+review a reversal of the last matching save.
 
 To add a diagram to a project, put a fenced Mermaid block in a Markdown file
 under `harnesses/`. For example, a project with a prompt file and a detected
@@ -878,17 +884,19 @@ flowchart TD
 
 Obo displays up to four diagrams per file. It renders a local subset of Mermaid with
 top-down acyclic flows (`TD` or `TB`), rectangular nodes, and `-->` arrows.
-Keep it within 32 nodes, 48 arrows and 16,000 characters. Unsupported syntax
-leaves the Markdown available. The optional comments above link to an indexed
-asset, identify a Python harness function or explain a step. Paths are relative
+Keep it within 32 nodes, 48 arrows and 16,000 characters. Unsupported diagrams
+show a warning. The optional comments above link to an indexed
+asset, identify a detected or registered operation or explain a step.
+Behavior descriptions use the same comment format with the view name,
+for example `%% State send Read the credentials without changing them.` Paths are relative
 to the Markdown and must match the same checkout. Append `#SYMBOL` to link
 an embedded prompt. Obo’s own harnesses also recognize their packaged Python
 modules by filename.
 
 Authored diagrams describe the intended flow. Obo ignores their contents
 when loading settings and benchmark cases. Opening a diagram runs locally.
-Obo regenerates **Detected calls** from source and stores only fingerprints
-for change detection. Neither view adds content to discovery or assessment
+Obo regenerates the behavior outline locally and stores fingerprints for
+change detection. Opening either view adds nothing to discovery or assessment
 requests.
 
 In a harness file review, **Include Mermaid diagrams in the selected text**
@@ -901,16 +909,14 @@ starts inside a diagram.
 The optional workflow review has its own diagram checkbox. When selected,
 the preview shows the authored diagrams from the reviewed range alongside
 the diff. If only the diagram changed, include it to get a model review or
-review the change locally. Generated call maps stay local.
+review the change locally. Generated behavior outlines stay local.
 
 ### Find and manage a harness
 
 Open **More → Library → Harnesses** to inspect detected agent
-controls. Select a responsibility such as **Tool permissions** to see why
-the file was included and which lines matched. **View full file** shows
-the surrounding implementation. When you start a review here, the selected
-excerpt remains the default even after viewing the full file. Check or
-adjust the line range in the review.
+controls. Select a responsibility such as **Tool permissions** to inspect
+the enclosing operation. Registered runners without recognized controls
+show an outline of the whole file when supported.
 
 Obo reads Python syntax and looks for recognized calls, commands and
 configuration keys in other supported files. For example, a workflow running
@@ -920,15 +926,15 @@ commands may be missed, and a match does not prove the code ran.
 
 Use **Register harness** to select a local runner, check
 or configuration file. Obo remembers that file across projects. You can
-search by name or path and read the current source in the library.
+search by name or path and inspect the current behavior in the library.
 **Manage registrations** lists reusable harnesses. Removing a registration
 leaves the file available to local detection in its own project.
 
 In a harness discovery, the **Harness** card suggests registered files by
 matching paths, filenames or words shared by a line of code and the conversation.
-Check the path and matching line. A suggestion can point to the wrong file,
-especially if projects use similar runners. **View** opens the current file
-locally. Obo never opens a path solely because it appeared in a conversation.
+Check the path and matching reason. A suggestion can point to the wrong file,
+especially if projects use similar runners. **View** opens the local behavior
+outline. Obo never opens a path solely because it appeared in a conversation.
 
 - **Review changes** attaches the selected suggestion and opens the file
   review. You can inspect the request before sending anything to a model.

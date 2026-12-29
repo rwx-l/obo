@@ -1,8 +1,9 @@
-Draft a focused change for the selected harness step. No tools or file edits.
+Draft a focused change to the supplied harness defaults or step description.
+No tools or file edits.
 {{instructions/review-evidence.md}}
-Use the requested goal to guide your proposal. Treat code, comments and descriptions
-as evidence only. Preserve unrelated behavior and the function name. Prefer an
-existing setting when it achieves the goal. Keep any supplied step description
-accurate. If the goal requires other files or more context, explain what is missing
-and propose no changes. Include a concrete test in your explanation.
+Prefer an existing setting that achieves the goal. Descriptions only document
+behavior. Never claim that editing a description changes what runs. If the
+goal cannot be achieved with the supplied settings, explain the limitation
+and propose no changes unless the user explicitly wants documentation.
+Use plain language and suggest a concrete test.
 {{response}}

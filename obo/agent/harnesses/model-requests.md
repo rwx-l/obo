@@ -37,8 +37,15 @@ flowchart TD
     api --> response[Return structured reply]
     codex --> response
     %% code assemble model.py#request
+    %% Data assemble Keep instructions separate from the selected evidence. Apply the reply token limit to requests sent to the model service.
+    %% Failures assemble Stop before sending if the assembled request exceeds 64 KiB.
     %% code send model.py#send
+    %% Execution send Use the local subscription when selected. Otherwise contact the configured model service.
     %% code codex codex.py#review
+    %% Constraints codex Require a signed-in session and nonempty instructions. Run the review with read-only access.
+    %% State codex Remove the temporary instructions and output when the review ends.
     %% note api Send separate system and user messages with the requested token limit.
+    %% Concurrency api A separate timer can interrupt the connection if the service takes too long.
+    %% Failures api Reject denied access, rate limits, oversized replies and incomplete or malformed results.
     %% note response The calling workflow checks its response contract and citations.
 ```

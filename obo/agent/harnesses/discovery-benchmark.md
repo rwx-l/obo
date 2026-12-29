@@ -36,12 +36,15 @@ flowchart TD
     check --> score[Compare results]
     %% code cases benchmark.py#load_cases
     %% note cases Each half includes one case per category and a negative example.
+    %% Constraints cases Require a request, reply and follow-up in each case. Each half must contain exactly one case per category and one negative case.
     %% code replay benchmark.py#run
     %% note replay Run twice in the original order, once in reverse and once in two halves.
+    %% State replay Start each trial without earlier patterns. Carry the findings from one batch into the next within that trial.
     %% asset scan ../system-prompts/discovery-scan.md
     %% note scan Use the normal scan request with synthetic examples and the current menu layout. Keep expected categories local.
     %% asset check discovery.md
     %% note check Parse citation IDs and categories using the discovery validator. Keep benchmark results separate from discoveries.
+    %% Failures check A result that fails the normal validation rules stops the trial.
     %% code score benchmark.py#score
     %% note score Compare cited groups and categories with the local answer key and with other trials.
 ```
