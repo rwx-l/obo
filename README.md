@@ -1806,6 +1806,48 @@ check edits a temporary checkout and sends terminal input after CSS,
 React and Python changes to verify that the same session survived. No personal
 transcripts or model credentials are required.
 
+### Validate a Discovery improvement on fresh discussions
+
+Run the offline regression tests with
+`.venv/bin/python -m pytest -q tests/test_discovery_trial.py`. They use
+scripted replies to check that a benchmark win can fail on fresh work
+and that a planner decline stays separate from a successful fixed comparison.
+
+To measure a model, use one of these commands from a built checkout.
+Each uses a disposable Obo project, synthetic conversations and the built-in
+prompts. It can consume up to **29 model requests**. Subscription limits
+or API charges apply. The API option takes an environment variable name.
+
+```sh
+.venv/bin/python -m tests.discovery_trial --codex
+.venv/bin/python -m tests.discovery_trial --endpoint https://example.org/v1/chat/completions --model MODEL_ID --secret OBO_API_KEY
+```
+
+The [trial](tests/discovery_trial.py) deliberately starts with one earlier
+discussion turn. The shipped default is eight. Obo runs its planner and
+usual memory study first, then stops scheduling experiments. The trial
+compares one turn with two even if the planner declines. Add `--fixed` to
+skip planning and run only the 20 comparison requests.
+
+Both settings see the same five tasks twice, reversing their order on the
+second pass. The trial seeds each thread separately. It checks an installer
+exception, a project without that exception, a different job, a reversal
+and an unrelated project. The local key scores the full task. Asking for
+missing context can be reasonable yet still leave the task unresolved.
+
+The JSON report lists both answers per case, time and reported tokens.
+Precision measures how often the chosen installer was correct. Recall
+measures how often the model chose correctly when the policy specified
+an installer. Accuracy also credits asking when policy is unknown.
+Repeatability measures agreement across passes.
+
+The trial records goal ratings from the key in the disposable project.
+Only a supported study with a **Higher goal rate** in Obo's follow-up
+qualifies for a limited trial. That requires a baseline miss, ten correct
+candidate answers and no time or token warning. A fixed comparison alone
+cannot earn that recommendation. These five cases cannot establish a
+benefit on real projects or justify changing the default.
+
 ### Original MVP verification · 25 December 2026
 
 The production TypeScript and Vite build, Ruff, strict ty and 60 pytest
