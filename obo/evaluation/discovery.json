@@ -1,0 +1,77 @@
+{
+  "version": "paired-v1",
+  "cases": [
+    {
+      "request": "Define invoice export",
+      "reply": "The spec requires an export button.",
+      "follow_up": "Add a spec acceptance test that exported totals include VAT.",
+      "expected": "Spec improvement"
+    },
+    {
+      "request": "Check the evidence rule",
+      "reply": "The shared text says to cite the first source only.",
+      "follow_up": "Correct that shared rule to require every supporting source.",
+      "expected": "Instruction improvement"
+    },
+    {
+      "request": "Use the release skill",
+      "reply": "I published the release without a checksum.",
+      "follow_up": "Update the release skill to verify checksums before every publish.",
+      "expected": "Skill improvement"
+    },
+    {
+      "request": "Review a file with call routes",
+      "reply": "The review template was right, but the runner sent drafting guidance.",
+      "follow_up": "Fix runtime selection to include route guidance for file reviews with routes.",
+      "expected": "Harness improvement"
+    },
+    {
+      "request": "Review the assessment template",
+      "reply": "The correct evidence guidance appears after the decision in this template.",
+      "follow_up": "Fix the section order here so the evidence rule comes before deciding.",
+      "expected": "System prompt improvement"
+    },
+    {
+      "request": "Make a chart",
+      "reply": "I made a line chart.",
+      "follow_up": "Make this one blue.",
+      "expected": null
+    },
+    {
+      "request": "Check the review request",
+      "reply": "The file review had routes but the runner chose drafting instructions despite the correct template.",
+      "follow_up": "Change the runtime mapping so reviews with routes receive route guidance.",
+      "expected": "Harness improvement"
+    },
+    {
+      "request": "Review the citation guidance",
+      "reply": "The evidence policy limits citations to one example.",
+      "follow_up": "The shared rule itself needs to require all sources that support a finding.",
+      "expected": "Instruction improvement"
+    },
+    {
+      "request": "Check the invoice export spec",
+      "reply": "It only checks the file downloads.",
+      "follow_up": "Require VAT-inclusive totals in the invoice export acceptance criteria.",
+      "expected": "Spec improvement"
+    },
+    {
+      "request": "Check assessment priorities",
+      "reply": "The assessment template lists the decision before the evidence criteria.",
+      "follow_up": "Change the section order in this prompt so evidence is evaluated before the decision.",
+      "expected": "System prompt improvement"
+    },
+    {
+      "request": "Run the release skill",
+      "reply": "The skill shipped the archive without checking it.",
+      "follow_up": "Add a mandatory checksum check to the release skill before publishing.",
+      "expected": "Skill improvement"
+    },
+    {
+      "request": "Run the unit tests",
+      "reply": "All passed.",
+      "follow_up": "Thanks, that's all.",
+      "expected": null
+    }
+  ]
+}

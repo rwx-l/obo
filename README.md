@@ -138,6 +138,13 @@ exchanges and expected labels before running. The two examples for each of
 the five improvement categories should form a pair. Two examples should
 produce no finding. Each exchange stands for a different session.
 
+The [benchmark runner](obo/benchmark.py) loads the versioned
+[case dataset](obo/evaluation/discovery.json) from the Obo package.
+Each half contains one example of each category and one `null` label for
+no finding. Obo compares runs only when the dataset version and all ordered
+case values match. The runner uses Discovery’s scan and validation code
+and scores the results locally.
+
 The default batch size uses five manual requests to the configured provider, outside the
 automatic discovery limit. Charges or subscription limits can apply.
 Obo sends the discovery prompt, synthetic examples and built-in context.
@@ -277,8 +284,9 @@ to return to the project session. If Obo itself is the active project,
 **Codex** opens the checkout directly.
 
 - CSS changes update in place. TypeScript and React changes rebuild the
-  interface. Python, Markdown and request limit changes in `obo/` reload the application
-  and bridge actions. Restart to apply native terminal settings.
+  interface. Changes to Python, Markdown, request limits or the benchmark
+  dataset in `obo/` reload the application and bridge actions. Restart to
+  apply native terminal settings.
 - A reload returns to the same tab. Filters and selections can reset.
   **Reload pending** means you may need to finish an action, close a dialog
   or menu, leave a text field or switch away from a page with a text area.
@@ -687,7 +695,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) and [Discovery benchmark cases](obo/agent/harnesses/discovery-benchmark.md) |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md) |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
@@ -817,11 +825,11 @@ editing the surrounding prose. Obo expands only known sections and fills
 its validators. The saved-step prefix applies to file and skill reviews
 only when you include that step.
 
-The harnesses link to their Python implementations. Obo reads Discovery
-settings from its TOML block and cases from the benchmark table. Permission checks,
-validation and execution stay in Python. In an Obo checkout the library
-shows the Markdown harness for each group of modules. You can still register
-a specific implementation file for review.
+Discovery’s Markdown links to its Python implementation and defines its
+settings in a TOML block. Permission checks, validation and execution stay
+in Python. In an Obo checkout, the Library shows Discovery as the built-in
+harness. Open **Metrics → Benchmarks** to evaluate it. You can still
+register a specific implementation file for review.
 
 Installed files are read-only in the Library. When the project
 contains an identical copy of Obo’s guidance, the library shows the project
@@ -953,8 +961,7 @@ related work by indentation. Expand a block for its meaning, or filter by
 For example, open **Select exchanges** in **Scan** to inspect the loops and
 the path for oversized requests. **Discovery scan** shows the prompt’s
 **Detected section order**. **Request context** shows an example built with
-synthetic messages. **Discovery benchmark** lists all 12 cases and their
-expected categories.
+synthetic messages.
 
 The outline is a partial static analysis. **Declared** identifies a written
 rule or property. **Inferred** describes likely behavior. **Unknown** marks
@@ -1007,11 +1014,11 @@ asset, identify a detected or registered operation or explain a step.
 Behavior descriptions use the same comment format with the view name,
 for example `%% State send Read the credentials without changing them.` Paths are relative
 to the Markdown and must match the same checkout. Append `#SYMBOL` to link
-an embedded prompt. Obo’s own harnesses also recognize their packaged Python
-modules by filename.
+an embedded prompt. The Discovery harness also recognizes its packaged
+Python modules by filename.
 
 Authored diagrams describe the intended flow. Obo ignores their contents
-when loading settings and benchmark cases. Opening a diagram runs locally.
+when loading settings. Opening a diagram runs locally.
 Obo regenerates the behavior outline locally and stores fingerprints for
 change detection. Opening either view adds nothing to discovery or assessment
 requests.
