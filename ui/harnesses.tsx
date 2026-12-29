@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { FileCode2, Plus, Workflow } from "lucide-react";
 import {
   call,
+  type Behavior,
   type Discovery,
   type HarnessLibraryData,
   type ReviewFile,
 } from "./api";
 import { Dialog } from "./common";
+import { BehaviorOutline } from "./harnessStep";
 import "./harnesses.css";
 
 type File = ReviewFile & {
@@ -34,14 +36,24 @@ function files(data: HarnessLibraryData, detail?: Discovery): File[] {
 }
 
 // Show enough parent folders to distinguish runners with the same filename.
-function fileLabel(file: File, options: File[]) {
-  const parts = file.absolute.split("/");
-  for (let i = parts.length - 1; i > 0; i--) {
-    const suffix = parts.slice(i).join("/");
-    if (!options.some((f) => f !== file && f.absolute.endsWith("/" + suffix)))
-      return suffix;
+export function harnessLabels<T extends { absolute: string }>(files: T[]) {
+  const labels = new Map<T, string>();
+  let pending = files;
+  for (let depth = 1; pending.length; depth++) {
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const file of pending) {
+      const suffix = file.absolute.split("/").slice(-depth).join("/");
+      labels.set(file, suffix);
+      if (seen.has(suffix)) duplicates.add(suffix);
+      seen.add(suffix);
+    }
+    pending = pending.filter((file) => {
+      const suffix = labels.get(file)!;
+      return suffix !== file.absolute && duplicates.has(suffix);
+    });
   }
-  return file.absolute;
+  return labels;
 }
 
 function useLibrary(detail?: Discovery, enabled = true) {
@@ -69,15 +81,15 @@ function useLibrary(detail?: Discovery, enabled = true) {
   return { data, error, refresh: () => reload((n) => n + 1) };
 }
 
-function Source({ file, pattern }: { file: File; pattern?: string }) {
-  const [text, show] = useState<string>();
+function RunnerBehavior({ file, pattern }: { file: File; pattern?: string }) {
+  const [behavior, show] = useState<Behavior>();
   const [error, warn] = useState("");
-  const focus = useRef<HTMLElement>(null);
+
   useEffect(() => {
     if (file.missing) return;
     let active = true;
     call(
-      "harness_text",
+      "harness_behavior",
       file.id,
       file.sha256,
       file.attached ? pattern : null,
@@ -93,9 +105,6 @@ function Source({ file, pattern }: { file: File; pattern?: string }) {
       active = false;
     };
   }, [file.id, file.sha256, file.missing, pattern]);
-  useEffect(() => {
-    focus.current?.scrollIntoView({ block: "center" });
-  }, [text, file.line]);
   if (file.missing || error)
     return (
       <p className="notice" role="alert">
@@ -103,22 +112,11 @@ function Source({ file, pattern }: { file: File; pattern?: string }) {
           "File unavailable. Check the original location or choose the file again."}
       </p>
     );
-  if (text === undefined) return <p role="status">Reading local file…</p>;
-  if (!text) return <p>This file is empty.</p>;
-  const lines = text.split(/\r\n|[\n\r]/);
-  const i = file.line ? file.line - 1 : -1;
+  if (!behavior) return <p role="status">Reading behavior…</p>;
   return (
-    <pre className="harnessCode" aria-label="Harness source" tabIndex={0}>
-      {i < 0 ? (
-        text
-      ) : (
-        <>
-          {i > 0 && lines.slice(0, i).join("\n") + "\n"}
-          <mark ref={focus}>{lines[i]}</mark>
-          {i + 1 < lines.length && "\n" + lines.slice(i + 1).join("\n")}
-        </>
-      )}
-    </pre>
+    <div className="behaviorPanel scroll">
+      <BehaviorOutline behavior={behavior} />
+    </div>
   );
 }
 
@@ -137,6 +135,7 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
   const [busy, wait] = useState(false);
   const [failure, warn] = useState("");
   const rows = data ? files(data, manage?.detail) : [];
+  const labels = harnessLabels(rows);
   const filtered = rows.filter((f) =>
     f.absolute.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -225,6 +224,7 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
             <button
               className="result"
               key={file.id}
+              title={file.absolute}
               aria-pressed={file === current}
               onClick={() => {
                 select(file.absolute);
@@ -233,9 +233,8 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
               }}
             >
               <b>
-                <FileCode2 /> {file.name}
+                <FileCode2 /> {labels.get(file)}
               </b>
-              <small>{file.absolute}</small>
               <small>
                 {file.missing
                   ? "Unavailable"
@@ -268,7 +267,6 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
                   ? "Attached to this discovery"
                   : current.uses +
                     (current.uses === 1 ? " attachment" : " attachments")}
-                {current.line && " · Matching line " + current.line}
               </small>
               {current.reason && <small>{current.reason}</small>}
               <div className="actions">
@@ -353,7 +351,7 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
                 </div>
               )}
             </div>
-            <Source
+            <RunnerBehavior
               key={current.id + current.sha256}
               file={current}
               pattern={manage?.detail.id}
@@ -371,8 +369,8 @@ export function HarnessLibrary({ manage }: { manage?: Manage }) {
             </h3>
             {data && !rows.length && (
               <p>
-                Register a local file to see its code here and let Obo suggest
-                it in discoveries. Obo never runs it.
+                Register a local file to inspect its behavior and let Obo
+                suggest it in discoveries. Obo never runs it.
               </p>
             )}
           </div>
@@ -406,6 +404,7 @@ export function HarnessCard({
   const options = files(data ?? { items: [], hints: [] }, detail).filter((f) =>
     attached ? f.attached : !archived && f.reason,
   );
+  const labels = harnessLabels(options);
   const file = options.find((f) => f.id === selected) ?? options[0];
   async function start() {
     wait(true);
@@ -460,7 +459,7 @@ export function HarnessCard({
             >
               {options.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {fileLabel(f, options)}
+                  {labels.get(f)}
                 </option>
               ))}
             </select>
@@ -468,11 +467,6 @@ export function HarnessCard({
           <code>{file.absolute}</code>
           {file.reason && (
             <small>{file.reason} Review attaches this file.</small>
-          )}
-          {file.passage && (
-            <pre>
-              <span>L{file.line}</span> {file.passage}
-            </pre>
           )}
           {file.missing && (
             <small>
@@ -524,12 +518,13 @@ export function HarnessCard({
         >
           <div className="harnessHeading">
             <code>{file.absolute}</code>
-            <small>
-              Local file · Read only
-              {file.line && " · Matching line " + file.line}
-            </small>
+            <small>Local file · Read only</small>
           </div>
-          <Source key={file.id + file.sha256} file={file} pattern={detail.id} />
+          <RunnerBehavior
+            key={file.id + file.sha256}
+            file={file}
+            pattern={detail.id}
+          />
         </Dialog>
       )}
       {modal === "manage" && (

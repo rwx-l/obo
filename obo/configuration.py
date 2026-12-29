@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import (
@@ -20,6 +21,7 @@ from . import (
     prompts,
     review_files,
     routes,
+    semantics,
     skills,
     workflow,
 )
@@ -65,7 +67,7 @@ DOCS = {
     ".jinja",
     ".j2",
 }
-RUNNERS = CODE | {
+RUNNERS = set(semantics.LANGUAGES) | {
     ".sh",
     ".bash",
     ".ps1",
@@ -254,7 +256,7 @@ def response_format(text):
 
 
 def harness_blocks(text, *, known=False):
-    """Reading view for diagram documents. Keep the original file for Source and edits."""
+    """Expose prose and recognized settings without raw fences."""
     for language, body in guidance.harness_sections(text):
         if language == "mermaid" or not body:
             continue
@@ -262,7 +264,7 @@ def harness_blocks(text, *, known=False):
             try:
                 defaults, prompts = harness.parse(text)
             except Problem:
-                yield {"kind": "code", "text": body}
+                yield {"kind": "text", "text": "These settings could not be validated."}
             else:
                 yield {
                     "kind": "table",
@@ -280,7 +282,6 @@ def harness_blocks(text, *, known=False):
                 }
             continue
         if language is not None:
-            yield {"kind": "code", "text": body.rstrip("\r\n")}
             continue
         for block in re.split(r"\r?\n[ \t]*\r?\n", body.strip()):
             if not block:
@@ -368,7 +369,7 @@ def checked_edit(app, path, kind, before, after, bounds):
     )
 
 
-def discovery_assets(app, selection):
+def discovery_assets(app, selection, *, integrity=False):
     """Resolve opt-in evidence locally. Never accept file paths or source text from the UI."""
     if selection is None or selection == []:
         return None
@@ -400,6 +401,10 @@ def discovery_assets(app, selection):
             "name": item["name"],
             "origin": item["origin"],
         }
+        if integrity:
+            evidence["id"] = f"A{len(items) + 1}"
+            if item.get("role") and not choice.get("nameOnly"):
+                evidence["scope"] = item["role"]
         items.append(evidence)
         if choice.get("nameOnly"):
             continue
@@ -420,6 +425,14 @@ def discovery_assets(app, selection):
             evidence["text"] = text[start:end]
         remaining -= len(evidence["text"].encode())
         require(remaining >= 0, "Assets exceed 64 KiB. Choose fewer assets or select lines.")
+    if integrity:
+        selected = {choice["id"]: row["id"] for choice, row in zip(selection, items, strict=True)}
+        for choice, row in zip(selection, items, strict=True):
+            row["includes"] = [
+                selected[key]
+                for key in inventory.items[choice["id"]]["includes"]
+                if key in selected
+            ]
     return {
         "inventory_size": len(inventory.items),
         "inventory_limited": bool(inventory.warnings),
@@ -547,6 +560,9 @@ class Configuration:
     def scan(self, app):
         files = {}
         self.modules = {}
+        self.module_identities = {}
+        self.steps = {}
+        self.step_plan = None
         identities = {}
         bundles = self.bundles = {}
         edited = []
@@ -579,6 +595,7 @@ class Configuration:
                     continue
                 if path in implementations and len(text) <= harness_detection.MAX_CHARS:
                     self.modules.setdefault(implementations[path], {})[path.name] = text
+                    self.module_identities[path] = identity
                 if kind:
                     name = (
                         path.relative_to(folder).as_posix() if path.is_relative_to(folder) else ""
@@ -634,6 +651,11 @@ class Configuration:
 
         by_path = {Path(i["absolute"]): k for k, i in self.items.items() if not i["symbol"]}
         for folder in self.bundles:
+            integrity = by_path.get(folder / guidance.INTEGRITY_HARNESS)
+            review = by_path.get(folder / guidance.INTEGRITY)
+            if integrity and review:
+                self.items[integrity]["includes"].append(review)
+                self.items[review]["workflows"].append(integrity)
             owner = by_path.get(folder / harness.DOCUMENT)
             if owner:
                 item = self.items[owner]
@@ -725,13 +747,13 @@ class Configuration:
                 path = folder / name
                 if name not in guidance.LABELS and path not in identities:
                     self.add(path, classify(name), text, None, "Obo built-in")
-                # In Obo checkouts, keep evaluation code out of automatic harness
-                # detection and show the Markdown for each harness implementation.
+                # In Obo checkouts, keep evaluation and prompt validation code
+                # out of automatic detection and show the harness Markdown.
                 # Explicit registrations and attachments still expose code.
                 if path in identities:
                     modules = guidance.HARNESSES.get(name, ())
                     if name == harness.DOCUMENT:
-                        modules = (*modules, "benchmark.py", "comparison.py")
+                        modules = (*modules, "benchmark.py", "comparison.py", "composition.py")
                     for module in modules:
                         key = digest([str(folder.parent / module), HARNESS, ""])
                         self.items.pop(key, None)
@@ -836,6 +858,7 @@ class Configuration:
         self.plan = None
         before, mode = self.current(app, key)
         item = self.items[key]
+        require(item["classification"] != HARNESS, "Use the harness step editor.")
         require(mode is not None, "Installed Obo files are read-only.")
         require(mode & 0o200, "This file is read-only.")
         require(item["sha256"] == sha, "Source changed. Refresh the Library.")
@@ -895,24 +918,10 @@ class Configuration:
             require(check.report == report, "Workflow context changed. Preview the diff again.")
             check.confirm(acknowledgment)
         self.plan = None
-        identity = self.identities[key]
-        source = libraries.Source(key, identity, path.parent, path.name, "file")
-        scope = (*self.context, str(path))
-        sha = digest(after.encode())
-        if not undo:
-            # Record the original before replacement. Only a matching result enables Undo.
-            with app.db:
-                app.db.execute(
-                    "INSERT OR REPLACE INTO configuration_edits VALUES(?,?,?,?,?,?,?,?,?)",
-                    (*scope, sha, identity, mode, key, item["classification"], before),
-                )
-        skills.write(source, before, after, mode)
-        with app.db:
-            app.db.execute(
-                """DELETE FROM configuration_edits
-                   WHERE project=? AND source=? AND path=? AND (sha<>? OR ?)""",
-                (*scope, sha, undo),
-            )
+        edit = Edit(
+            path, self.identities[key], key, item["classification"], mode, before, after, undo
+        )
+        apply_edits(app, self.context, [edit])
 
     def prompt_sections(self, key, part):
         if not part or not part.text or not part.sections:
@@ -974,21 +983,41 @@ class Configuration:
             if item["origin"] == "Obo built-in"
             else route_view(app, Path(item["absolute"]), item["classification"], item["lines"])
         )
+        is_harness = item["classification"] == HARNESS
         flows = architecture.diagrams(self, app, item, text)
+        behavior = []
+        if is_harness and path.suffix.lower() != ".md":
+            behavior = [
+                semantics.analyse(path, text, line=c["line"] if c else None)
+                for c in item.get("controls") or [None]
+            ]
         diagram = flows[0] if flows else None
+        paths = view.paths if view else None
+        if is_harness and paths:
+            # Keep runner expressions and locations out of the operator view.
+            paths = [
+                {
+                    "steps": [
+                        {"name": s["name"], "confidence": s["confidence"]} for s in route["steps"]
+                    ]
+                }
+                for route in paths
+            ]
         return {
             "diagram": diagram,
+            "behavior": behavior,
             "responseFormat": response_format(reading or part.text)
             if item["classification"] == SPEC and item.get("role") and part and part.text
             else None,
             "otherDiagrams": flows[1:],
             "harnessBlocks": list(harness_blocks(text, known=bool(item.get("role"))))
-            if diagram
+            if is_harness and path.suffix.lower() == ".md"
             else [],
-            "routes": view.paths if view else None,
+            "routes": None if is_harness else paths,
+            "promptPaths": paths if is_harness else None,
             "partialRoutes": bool(view and view.limited),
-            "source": part.source if part else text,
-            "writable": bool(mode and mode & 0o200),
+            "source": "" if is_harness else part.source if part else text,
+            "writable": bool(mode and mode & 0o200 and (not is_harness or diagram)),
             "skillBody": body,
             "undo": self.undoable(item, mode),
             "rendered": part.text if part else None,
@@ -1021,3 +1050,61 @@ class Configuration:
             Path(item["absolute"]),
             expected=(self.identities[asset], item["sha256"]),
         )
+
+
+@dataclass
+class Edit:
+    path: Path
+    identity: str
+    key: str
+    kind: str
+    mode: int
+    before: str
+    after: str
+    undo: bool = False
+
+    def write(self, reverse=False):
+        source = libraries.Source(self.key, self.identity, self.path.parent, self.path.name, "file")
+        before, after = (self.after, self.before) if reverse else (self.before, self.after)
+        skills.write(source, before, after, self.mode)
+
+
+def apply_edits(app, context, edits):
+    # A crash leaves an undo copy only usable against the exact resulting bytes.
+    with app.db:
+        for edit in edits:
+            if not edit.undo:
+                app.db.execute(
+                    "INSERT OR REPLACE INTO configuration_edits VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        *context,
+                        str(edit.path),
+                        digest(edit.after.encode()),
+                        edit.identity,
+                        edit.mode,
+                        edit.key,
+                        edit.kind,
+                        edit.before,
+                    ),
+                )
+    written = []
+    try:
+        for edit in edits:
+            edit.write()
+            written.append(edit)
+    except (Problem, OSError, UnicodeError):
+        try:
+            for edit in reversed(written):
+                edit.write(reverse=True)
+        except (Problem, OSError, UnicodeError) as exc:
+            raise Problem(
+                "Could not restore all files. Check the working files before retrying."
+            ) from exc
+        raise
+    with app.db:
+        for edit in edits:
+            app.db.execute(
+                """DELETE FROM configuration_edits
+                   WHERE project=? AND source=? AND path=? AND (sha<>? OR ?)""",
+                (*context, str(edit.path), digest(edit.after.encode()), edit.undo),
+            )

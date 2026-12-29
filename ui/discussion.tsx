@@ -89,6 +89,8 @@ function Context({
               <Fold title="Current Obo navigation">
                 <p>
                   Obo opens {current_obo.navigation.home}.{" "}
+                  {current_obo.navigation.discoveries &&
+                    `${current_obo.navigation.discoveries} shows individual findings. `}
                   {current_obo.navigation.terminal &&
                     `${current_obo.navigation.terminal} is a separate tab. `}
                   {current_obo.navigation.metrics &&

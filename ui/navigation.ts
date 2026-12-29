@@ -1,5 +1,6 @@
 export const navigation = {
-  home: "Discoveries",
+  home: "Overview",
+  discoveries: "Discoveries",
   terminal: "Codex",
   metrics: "Metrics",
   more: [

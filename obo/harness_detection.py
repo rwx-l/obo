@@ -118,6 +118,7 @@ def python_evidence(text):
         agent_run = None
         scoring = None
         outputs = set()
+        expected_dicts = set()
         while pending:
             node = pending.pop()
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -140,7 +141,7 @@ def python_evidence(text):
                             node.lineno,
                             node.end_lineno,
                         )
-            elif isinstance(node, ast.Dict):
+            elif isinstance(node, ast.Dict) and node not in expected_dicts:
                 fields = {
                     k.value: v
                     for k, v in zip(node.keys, node.values, strict=True)
@@ -172,6 +173,14 @@ def python_evidence(text):
                         node.test.end_lineno,
                     )
             elif isinstance(node, ast.Assert):
+                # Expected messages in assertions don't configure a request.
+                # Still visit calls and check agent outputs in the assertion.
+                if isinstance(node.test, ast.Compare):
+                    for value in (node.test.left, *node.test.comparators):
+                        if isinstance(value, (ast.List, ast.Tuple)):
+                            expected_dicts.update(value.elts)
+                        elif isinstance(value, ast.Dict):
+                            expected_dicts.add(value)
                 names = {n.id for n in ast.walk(node.test) if isinstance(n, ast.Name)}
                 if names & outputs or names & {
                     "agent_output",

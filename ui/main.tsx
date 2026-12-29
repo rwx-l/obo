@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  LayoutDashboard,
   Workflow,
   ChartColumn,
   CircleHelp,
@@ -41,6 +42,7 @@ import { Deployments } from "./deployments";
 import { useDiscoverySchedule } from "./automatic";
 import { useVerification } from "./verification";
 import { Discoveries, type DiscoveryFolder } from "./discoveries";
+import { Overview } from "./overview";
 import { Metrics } from "./metrics";
 import { useSubscription } from "./subscription";
 import { navigation } from "./navigation";
@@ -64,6 +66,7 @@ const icons = {
 type Tab =
   | "Skills"
   | typeof navigation.home
+  | typeof navigation.discoveries
   | typeof navigation.terminal
   | typeof navigation.metrics
   | (typeof navigation.more)[number];
@@ -144,7 +147,7 @@ function App() {
   function openDiscoveries(folder: DiscoveryFolder = "inbox", pattern = "") {
     focusPattern(pattern);
     setDiscoveryFolder(folder);
-    select(navigation.home);
+    select(navigation.discoveries);
   }
   const [editingObo, editObo] = useState(resume === "obo");
   const [more, expand] = useState(false);
@@ -190,7 +193,9 @@ function App() {
   useEffect(() => {
     if (
       info.schedule_scope ||
-      (tab !== navigation.home && tab !== navigation.metrics) ||
+      (tab !== navigation.home &&
+        tab !== navigation.discoveries &&
+        tab !== navigation.metrics) ||
       !stats ||
       settings ||
       busy
@@ -219,6 +224,7 @@ function App() {
       if (!resume || !data.report) await refresh();
       if (resume === "obo" || resume === navigation.terminal)
         select(navigation.terminal);
+      else if (resume === navigation.discoveries) openDiscoveries();
       else if (resume === navigation.metrics) select(navigation.metrics);
       else if (resume === "Conversations") await conversations();
       else if (resume === "Skills") await browse();
@@ -284,7 +290,8 @@ function App() {
     history([]);
     if (tab === "Deployments") deployments(origin);
     else if (tab === "Library") bump((n) => n + 1);
-    else if (tab !== navigation.metrics && tab !== "About") openDiscoveries();
+    else if (tab !== navigation.metrics && tab !== "About")
+      select(navigation.home);
     warn("");
   }
   async function conversations() {
@@ -359,7 +366,16 @@ function App() {
         </div>
         <button
           disabled={!project}
-          aria-label={navigation.home}
+          aria-label="Project overview"
+          className={tab === navigation.home ? "current" : ""}
+          aria-pressed={tab === navigation.home}
+          onClick={() => select(navigation.home)}
+        >
+          <LayoutDashboard /> {navigation.home}
+        </button>
+        <button
+          disabled={!project}
+          aria-label={navigation.discoveries}
           className={tab === "Discoveries" ? "current" : ""}
           onClick={() => openDiscoveries()}
         >
@@ -486,6 +502,22 @@ function App() {
             setConfigurationStart(undefined);
             select("Library");
           }}
+        />
+      )}
+      {tab === navigation.home && project && stats && (
+        <Overview
+          key={JSON.stringify([
+            project,
+            info.config.source,
+            info.config.worktrees,
+          ])}
+          info={info}
+          running={!!schedule.activity}
+          resume={schedule.resume}
+          open={(id) => openDiscoveries("inbox", id)}
+          conversation={open}
+          metrics={() => select(navigation.metrics)}
+          settings={options}
         />
       )}
       {tab === navigation.metrics && project && stats && (

@@ -15,15 +15,18 @@ export function CurrentAssets({
   selected,
   change,
   busy,
+  inventory,
 }: {
+  inventory?: { items: AgentAsset[]; warnings: string[] };
   selected: AssetChoice[];
   change: (choices: AssetChoice[]) => void;
   busy?: boolean;
 }) {
-  const [catalog, set] = useState<{
+  const [loaded, set] = useState<{
     items: AgentAsset[];
     warnings: string[];
   }>();
+  const catalog = inventory ?? loaded;
   const [error, warn] = useState("");
   const [query, search] = useState("");
   const [loading, load] = useState(false);
@@ -60,10 +63,10 @@ export function CurrentAssets({
           ` · ${count} with text · ${selected.length - count} names only`}
       </summary>
       <small>
-        Optional. Share snapshots from the Library with this request. Local
-        paths stay out of the asset list. Check the text for secrets and paths
-        before sending. Harness diagrams are omitted. If the request exceeds 64
-        KiB, narrow the selection or choose lines.
+        Share snapshots from the Library with this request. Local paths stay out
+        of the asset list. Check the text for secrets and paths before sending.
+        Harness diagrams are omitted. If the request exceeds 64 KiB, narrow the
+        selection or choose lines.
       </small>
       {error && <small role="alert">{error}</small>}
       {loading && <small role="status">Reading local assets…</small>}
@@ -92,14 +95,16 @@ export function CurrentAssets({
           <button disabled={!selected.length} onClick={() => change([])}>
             Clear assets
           </button>
-          <button
-            onClick={() => {
-              change([]);
-              void refresh();
-            }}
-          >
-            Reset and refresh
-          </button>
+          {!inventory && (
+            <button
+              onClick={() => {
+                change([]);
+                void refresh();
+              }}
+            >
+              Reset and refresh
+            </button>
+          )}
         </div>
         {catalog && (
           <>

@@ -52,6 +52,25 @@
 .configuration .result small {
   line-height: 1.5;
 }
+.harnessResults .result {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 15px 18px;
+}
+.harnessResults .result b {
+  flex: auto;
+}
+.harnessResults .result small {
+  margin: 0;
+  white-space: normal;
+  color: #506078;
+}
+.harnessResults .result .controlLabel {
+  width: 100%;
+  font-size: 13px;
+}
 .configTarget {
   display: flex;
   align-items: center;
@@ -146,6 +165,34 @@
 }
 .configView button[aria-pressed="true"] {
   border-color: #93b4f9;
+}
+.harnessViews {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.harnessViews .configTools {
+  margin: 0 0 6px;
+}
+.harnessViews .configView {
+  margin: 0;
+  gap: 16px;
+}
+.harnessViews .configView button {
+  font-size: 14px;
+  color: #506078;
+  border: none;
+  border-radius: 0;
+  padding: 8px 3px;
+}
+.harnessViews .configView button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--blue);
+  box-shadow: inset 0 -2px var(--blue);
 }
 .configReview {
   margin: 12px 0;
@@ -317,6 +364,10 @@
 :is(.responseFormat, .harnessText) thead {
   background: var(--soft);
 }
+.harnessText p {
+  max-width: 78ch;
+  margin-block: 14px;
+}
 .harnessText th {
   position: sticky;
   top: calc(-1 * var(--body-padding));
@@ -353,42 +404,6 @@
   color: var(--blue);
   white-space: normal;
 }
-.controlEvidence .row {
-  font-size: 13px;
-}
-.controlEvidence .configCode {
-  padding: 10px 0;
-  max-height: 340px;
-  overflow: auto;
-}
-.controlEvidence .configCode:has(> span) {
-  white-space: pre;
-}
-.controlEvidence .configCode > span {
-  display: block;
-  min-height: 1.65em;
-  padding: 0 12px;
-  width: max-content;
-  min-width: 100%;
-}
-.controlEvidence .configCode > span::before {
-  content: attr(data-line);
-  display: inline-block;
-  min-width: 3ch;
-  margin-right: 16px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--dim);
-  user-select: none;
-}
-.controlEvidence .configCode .matched {
-  background: #e6efff;
-  box-shadow: inset 3px 0 var(--blue);
-}
-.controlEvidence .configCode:not(:has(> span)) {
-  padding-inline: 12px;
-}
-
 .configCard code {
   display: block;
   overflow-wrap: anywhere;

@@ -217,6 +217,7 @@ def test_select_and_preview_asset_in_window(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Review 2 pending exchanges")
         page.locator(".currentAssets summary").click()
         page.get_by_label("Filter current assets").fill("AGENTS.md")

@@ -1,0 +1,50 @@
+.integrityReport .row,
+.integrityReport .configView {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.integrityReport h2,
+.integrityFinding strong {
+  margin-right: auto;
+}
+.integrityReport small {
+  display: block;
+  margin: 6px 0;
+  line-height: 1.5;
+}
+.integrityReport .configCard p {
+  margin: 8px 0;
+  line-height: 1.5;
+}
+.integrityFinding [data-status] {
+  font-size: 13px;
+  color: #506078;
+}
+.integrityFinding [data-status="Confirmed"] {
+  color: #a42321;
+}
+.integrityFinding [data-status="Suspected"] {
+  color: #86500e;
+}
+.integrityFinding .link {
+  white-space: normal;
+  text-align: left;
+  margin-right: 12px;
+  max-width: 100%;
+}
+.integrityModel {
+  background: #f7f9fc;
+}
+.integrityModel .currentAssets {
+  margin: 10px 0;
+}
+.integrityReport .configView {
+  margin: 12px 0;
+}
+
+.integrityReport .integrityScope {
+  justify-content: flex-start;
+}
+.integrityModel > summary {
+  font-weight: 600;
+}

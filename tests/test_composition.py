@@ -320,7 +320,16 @@ def test_preflight_exercises_all_dependents_and_conditional_variants(workspace):
                 "Discovery discussion": 1,
             },
         ),
-        ("Review evidence", {"File review": 4, "Skill review": 2, "Workflow review": 2}),
+        (
+            "Review evidence",
+            {
+                "File review": 4,
+                "Skill review": 2,
+                "Workflow review": 2,
+                "Harness change": 1,
+                "Asset integrity review": 1,
+            },
+        ),
         (
             "Limits of setup evidence",
             {

@@ -36,7 +36,24 @@ Only for "edit" add strings "old" (unique exact nonempty passage) and "replaceme
 Escape line breaks in JSON."""
 
 # These blocks belong only to the named workflow. A template cannot select another format.
+INTEGRITY_CHECKS = (
+    "Completeness",
+    "Scope",
+    "Redundancy",
+    "Consistency",
+    "Grounding",
+    "Compatibility",
+    "Drift",
+    "Necessity",
+)
 FORMATS = {
+    "system-prompts/integrity-review.md": """Return only a JSON object with "limits" (a nonempty string)
+and "findings" (up to eight objects, empty if none). Each finding must contain exactly
+"asset" (supplied id such as A1), "quote" (exact contiguous text from that asset),
+"reason", "action" and "check" (one of """
+    + ", ".join(INTEGRITY_CHECKS)
+    + """).
+Use nonempty strings up to 600 characters. Do not include secrets or private paths.""",
     "system-prompts/discovery-scan.md": f"""Earlier categories are in `{HISTORY}`. Each exchange's user follow-up is `{FOLLOW_UP}`.
 Return ONLY a JSON object with a "patterns" array. Return {{"patterns":[]}} when nothing qualifies.
 Every pattern requires "observation", "expected_behavior", "citations" and either "title" or "match".
@@ -71,6 +88,10 @@ When unsupported, return only "citations" and a null "skill_draft".
 Otherwise return "citations" and one nonempty string.
 - "skill_draft" is a complete SKILL.md without code fences. Start with YAML frontmatter
   between --- lines, including a lowercase hyphenated name and a description. Escape line breaks.""",
+    "system-prompts/harness-change.md": """Return ONLY a JSON object with a nonempty "reason" string
+and a "changes" object (empty if unsupported). Include only changed fields present in the input.
+For "note", supply one line of plain text up to 500 characters. For "settings", supply only changed
+keys with integer values. Never return filenames or additional fields.""",
     "system-prompts/workflow-review.md": """Return ONLY a JSON object with "risks" (an array of up to five short strings, empty
 if none are supported) and "check" (one nonempty string describing a regression test
 and any limits of the available context). Each string must be at most 600 characters.""",

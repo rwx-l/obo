@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ChevronRight,
-  FileCode2,
+  Workflow,
   GitBranch,
   MessagesSquare,
   Braces,
@@ -15,6 +15,7 @@ import {
   type HarnessDiagram,
   type HarnessNode,
 } from "./api";
+import { StepTools, StepBehavior } from "./harnessStep";
 import "./harnessFlow.css";
 
 function Connections({
@@ -104,11 +105,13 @@ function PromptSteps({
   if (!detail) return <small>Reading prompt…</small>;
   const variant = detail.variants[choice];
   const parts = variant?.sections ?? detail.sections;
-  if (!parts.length)
-    return <small>Section order unavailable. Inspect the prompt source.</small>;
+  if (!parts.length) return <small>Section order unavailable.</small>;
   return (
-    <>
-      <div className="flowCaption">Detected section order</div>
+    <details>
+      <summary>
+        <ChevronRight />
+        Detected section order ({parts.length})
+      </summary>
       {detail.variants.length > 1 && (
         <select
           aria-label="Prompt variant"
@@ -139,21 +142,25 @@ function PromptSteps({
           );
         })}
       </ol>
-    </>
+    </details>
   );
 }
 
 function NodeInfo({
+  editable,
+  done,
   node,
   items,
   open,
 }: {
+  editable: boolean;
+  done: (undo: boolean) => void;
   node: HarnessNode;
   items: Map<string, AgentAsset>;
   open: (item: AgentAsset) => void;
 }) {
   const asset = node.assetId ? items.get(node.assetId) : undefined;
-  const fn = node.definition;
+
   return (
     <div className="flowInfo" aria-live="polite">
       <strong>{node.label}</strong>
@@ -170,7 +177,7 @@ function NodeInfo({
         </>
       )}
       {node.missingAsset && (
-        <small role="alert">Asset unavailable here · {node.missingAsset}</small>
+        <small role="alert">Linked asset unavailable here</small>
       )}
       {node.context && (
         <>
@@ -186,110 +193,31 @@ function NodeInfo({
         </>
       )}
       {node.sampleError && <small role="alert">{node.sampleError}</small>}
-      {node.code && (
-        <details>
-          <summary>
-            <ChevronRight /> Implementation
-          </summary>
-          <code>{node.code.replace("#", " · ")}</code>
-          {fn ? (
-            <>
-              <small>
-                Lines {fn.line}–{fn.end}
-              </small>
-            </>
-          ) : (
-            <small role="alert">
-              No unique definition found in the scanned code.
-            </small>
-          )}
-        </details>
-      )}
+      <StepTools node={node} editable={editable} done={done} />
       {!node.note &&
         !node.assetId &&
-        !node.code &&
+        !node.linked &&
         !node.context &&
         !node.missingAsset && <small>Authored step · No linked asset</small>}
     </div>
   );
 }
 
-function CallMap({
-  diagram,
-  active,
-  choose,
-}: {
-  diagram: HarnessDiagram;
-  active: HarnessNode;
-  choose: (id: string) => void;
-}) {
-  const options = diagram.nodes.filter((n) => n.definition);
-  const fn = active.definition!;
-  const module = active.code!.split("#")[0];
-  const calls = new Map<string, number[]>();
-  for (const { name, line } of fn.calls) {
-    const lines = calls.get(name) ?? [];
-    lines.push(line);
-    calls.set(name, lines);
-  }
-  return (
-    <div className="callMap">
-      <select
-        aria-label="Function to trace"
-        value={active.id}
-        onChange={(e) => choose(e.target.value)}
-      >
-        {options.map((n) => (
-          <option key={n.id} value={n.id}>
-            {n.label}
-          </option>
-        ))}
-      </select>
-      <small>
-        Direct calls in the scanned source. Branches may run separately.
-      </small>
-      <code className="callRoot">{active.code!.replace("#", " · ")}</code>
-      <ul className="flowCalls">
-        {[...calls].map(([name, lines]) => {
-          const ref = name.includes(".")
-            ? name.replace(".", ".py#")
-            : module + "#" + name;
-          const target = options.find((n) => n.code === ref && n !== active);
-          return (
-            <li key={name}>
-              {target ? (
-                <button
-                  className="link"
-                  title={"Inspect " + target.label}
-                  onClick={() => choose(target.id)}
-                >
-                  <code>{name}</code>
-                  <ArrowUpRight />
-                </button>
-              ) : (
-                <code>{name}</code>
-              )}
-              <small>
-                L{lines[0]}
-                {lines.length > 1 ? " × " + lines.length : ""}
-              </small>
-            </li>
-          );
-        })}
-      </ul>
-      {!calls.size && <small>No direct calls found.</small>}
-      {fn.limited && <small>Showing the first 40 calls.</small>}
-    </div>
-  );
-}
-
 export function HarnessFlow({
+  diagramIndex,
+  operations,
+  editable,
+  done,
   diagram,
   items,
   selected,
   choose,
   open,
 }: {
+  operations: React.ReactNode;
+  diagramIndex: number;
+  editable: boolean;
+  done: (undo: boolean) => void;
   diagram: HarnessDiagram;
   items: Map<string, AgentAsset>;
   selected?: string;
@@ -307,46 +235,47 @@ export function HarnessFlow({
     diagram.nodes[0];
   const board = useRef<HTMLDivElement>(null);
   const [detected, toggle] = useState(false);
-  const firstCode = diagram.nodes.find((n) => n.definition);
-  const showCalls = detected && !!active.definition;
+  useLayoutEffect(() => toggle(false), [diagram]);
   return (
     <section className="harnessFlow" aria-label="Harness flow">
       <div className="flowTitle">
-        <GitBranch aria-hidden="true" />
-        {firstCode ? (
-          <>
-            <button aria-pressed={!showCalls} onClick={() => toggle(false)}>
-              Authored flow
-            </button>
-            <button
-              aria-pressed={showCalls}
-              onClick={() => {
-                if (!active.definition) choose(firstCode.id);
-                toggle(true);
-              }}
-            >
-              Detected calls
-            </button>
-          </>
-        ) : (
-          "Authored flow"
+        {operations || (
+          <span>
+            <GitBranch aria-hidden="true" />
+            {diagram.title || "Workflow"}
+          </span>
         )}
-        <small>{diagram.title ?? (showCalls ? "Python" : "Mermaid")}</small>
+        <div className="flowMode" role="group" aria-label="Flow view">
+          <button aria-pressed={!detected} onClick={() => toggle(false)}>
+            Overview
+          </button>
+          <button aria-pressed={detected} onClick={() => toggle(true)}>
+            Behavior
+          </button>
+        </div>
       </div>
-      <small className="flowScope">
-        {showCalls
-          ? "Generated locally from source. This map stays in the reviewer."
-          : "This diagram documents the intended flow. Obo only sends it when you include it in a review."}
-      </small>
       {diagram.changed && (
         <p className="notice" role="alert">
-          Review this diagram. Code or linked assets have changed since this
-          version was first opened.
+          Review this diagram. The underlying behavior or linked assets have
+          changed since this version was first opened.
         </p>
       )}
-      <div className="flowLayout">
-        {showCalls ? (
-          <CallMap diagram={diagram} active={active} choose={choose} />
+      <div className="flowLayout" key={diagramIndex}>
+        {detected ? (
+          <div className="behaviorPanel">
+            <select
+              aria-label="Operation"
+              value={active.id}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {diagram.nodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.label}
+                </option>
+              ))}
+            </select>
+            <StepBehavior key={active.step} node={active} />
+          </div>
         ) : (
           <div className="flowScroll">
             <div className="flowBoard" ref={board}>
@@ -362,7 +291,7 @@ export function HarnessFlow({
                         ? MessagesSquare
                         : asset
                           ? FileText
-                          : FileCode2;
+                          : Workflow;
                     const next = diagram.edges
                       .filter(([from]) => from === id)
                       .map(([, to]) => nodes.get(to)!.label);
@@ -379,10 +308,8 @@ export function HarnessFlow({
                         onClick={() => choose(id)}
                         title={
                           node.missingAsset
-                            ? "Missing asset · " + node.missingAsset
-                            : node.code && !node.definition
-                              ? "Definition unavailable · " + node.code
-                              : undefined
+                            ? "Linked asset unavailable"
+                            : undefined
                         }
                       >
                         <Icon aria-hidden="true" />
@@ -396,12 +323,19 @@ export function HarnessFlow({
           </div>
         )}
         <NodeInfo
-          key={active.id}
+          key={active.step}
+          editable={editable}
+          done={done}
           node={active}
           items={items}
           open={(asset) => open(asset, active.id)}
         />
       </div>
+      <small className="flowScope">
+        {detected
+          ? "Local analysis only. A declared rule describes intent. Inferred behavior can vary when the harness runs."
+          : "Select a step and open Behavior to inspect its decisions, constraints and side effects."}
+      </small>
     </section>
   );
 }

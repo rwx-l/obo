@@ -150,6 +150,18 @@ LABELS = {
         "When you submit a discovery for review against a file.",
         "Stay within the selected text. Approval and application are separate steps.",
     ),
+    "system-prompts/harness-change.md": (
+        "Harness change",
+        "Drafts an edit to a step description or harness defaults.",
+        "When you describe a change in a harness and approve the request.",
+        "Review the proposed values before saving. Descriptions only document behavior.",
+    ),
+    "system-prompts/integrity-review.md": (
+        "Asset integrity review",
+        "Checks selected assets for gaps, overlap and unsupported assumptions.",
+        "When you approve a review in Asset integrity.",
+        "A verified quotation can still be misinterpreted. Review each suggestion separately.",
+    ),
     "system-prompts/workflow-review.md": (
         "Workflow review",
         "Checks a proposed change for misplaced responsibilities and broken dependencies.",
@@ -159,7 +171,10 @@ LABELS = {
 }
 # Include shared provider code in Discovery's diagram links and version checks.
 MODEL_MODULES = ("model.py", "codex.py", "contracts.py")
+INTEGRITY = "system-prompts/integrity-review.md"
+INTEGRITY_HARNESS = "harnesses/integrity.md"
 HARNESSES = {
+    INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
         "app.py",
         "discovery.py",
@@ -195,6 +210,7 @@ REVIEW = "instructions/review-evidence.md"
 FILE = "system-prompts/file-review.md"
 SKILL = "system-prompts/skill-review.md"
 WORKFLOW = "system-prompts/workflow-review.md"
+HARNESS_CHANGE = "system-prompts/harness-change.md"
 # Only trusted JSON paths may enter a prompt. Keep request values in the user message.
 SETUP = "current_obo"
 MENU = "navigation"

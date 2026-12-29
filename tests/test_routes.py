@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from obo import configuration
 from obo.common import Problem
 from obo.desktop import Bridge, document
 
@@ -45,7 +46,8 @@ def project(f):
 
 def routes(f, name):
     key = asset(f.app, name)["id"]
-    return f.app.configuration_detail(key)["routes"]
+    detail = f.app.configuration_detail(key)
+    return detail["promptPaths"] if name == "run.py" else detail["routes"]
 
 
 def names(paths):
@@ -235,9 +237,11 @@ def test_reordered_harness_shows_draft_and_requires_confirmation(workspace):
     item = asset(f.app, "run.py")
     proposal = 'agent.run(load_prompt("prompts/assess.md"))\nagent.run(A_PROMPT)\n'
     draft = RUNNER.split("def pipeline")[0] + proposal
-    plan = f.app.preview_configuration(item["id"], item["sha256"], draft)
-    assert names(plan["workflow"]["routes"]) == [["Assess", "Discover"]]
-    assert "call order" in plan["workflow"]["warnings"][0]
+    check = configuration.checked_edit(f.app, runner, configuration.HARNESS, RUNNER, draft, None)
+    assert names(check.report["routes"]) == [["Assess", "Discover"]]
+    assert "call order" in check.report["warnings"][0]
     with pytest.raises(Problem, match="warnings"):
-        f.app.save_configuration(plan["token"])
+        check.confirm("")
+    with pytest.raises(Problem, match="step editor"):
+        f.app.preview_configuration(item["id"], item["sha256"], draft)
     assert runner.read_text() == RUNNER

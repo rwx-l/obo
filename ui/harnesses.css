@@ -7,6 +7,14 @@
 }
 .harnessLibrary .result b {
   overflow-wrap: anywhere;
+  white-space: normal;
+}
+.harnessLibrary .result {
+  padding: 12px 18px;
+}
+.harnessLibrary .result small {
+  margin-top: 3px;
+  color: #506078;
 }
 .harnessLibrary main {
   overflow: auto;
@@ -39,18 +47,6 @@
 .harnessHeading .notice {
   margin-top: 10px;
 }
-.harnessCode {
-  flex: 1;
-  min-height: 80px;
-  max-height: none;
-  margin: 0;
-  overflow: auto;
-  tab-size: 4;
-  font-size: 13px;
-}
-.harnessCode mark {
-  background: #ffedaf;
-}
 .dialog.manageHarnesses {
   width: min(1080px, 96vw);
   height: min(760px, 92vh);
@@ -65,7 +61,7 @@
 .harnessViewer .harnessHeading {
   padding: 14px 24px;
 }
-.harnessViewer .harnessCode {
+.harnessViewer .behaviorPanel {
   border-radius: 0;
   border-inline: 0;
   padding: 18px 24px;
@@ -95,14 +91,4 @@
 }
 .harnessCard > small {
   margin-top: 6px;
-}
-.harnessCard > pre {
-  padding: 10px 12px;
-  margin: 10px 0 0;
-  border: 0;
-  font-size: 13px;
-}
-.harnessCard > pre span {
-  color: var(--dim);
-  user-select: none;
 }

@@ -57,15 +57,18 @@ def test_all_operations_link_to_code_and_prompts(workspace):
     for job, d in zip(harness.OPERATIONS, diagrams, strict=True):
         for node in d["nodes"]:
             assert "missingAsset" not in node
-            if "code" in node:
-                assert node["definition"], node
+            assert "code" not in node
+            if "linked" in node:
+                assert node["linked"] and app.harness_step(node["step"], [])["behavior"]["rows"], (
+                    node
+                )
         item = next(i for i in items.values() if i["absolute"].endswith(harness.PROMPTS[job]))
         assert item["id"] in asset["includes"]
         assert asset["id"] in item["workflows"]
         assert any(node.get("assetId") == item["id"] for node in d["nodes"])
-    assert harness.parse(detail["source"]) == (harness.DEFAULTS, harness.PROMPTS)
+    assert harness.parse(guidance.read(harness.DOCUMENT)) == (harness.DEFAULTS, harness.PROMPTS)
     with pytest.raises(Problem, match="corresponding"):
-        harness.parse(detail["source"].replace(guidance.SCAN, guidance.DISCUSS))
+        harness.parse(guidance.read(harness.DOCUMENT).replace(guidance.SCAN, guidance.DISCUSS))
     assert not workspace.calls
 
 
@@ -209,7 +212,13 @@ def test_harness_comparison_in_window(workspace):
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         for operation in ("Assessment", "Diagnosis", "Discussion", "Scan"):
             click(operation)
-            pw.expect(page.get_by_role("region", name="Harness flow")).to_contain_text(operation)
+            flow = page.get_by_role("region", name="Harness flow")
+            active = flow.get_by_role("button", name=operation, exact=True)
+            pw.expect(active).to_be_focused()
+            pw.expect(active).to_have_attribute("aria-pressed", "true")
+            pw.expect(flow.locator(".flowInfo strong")).to_have_text(
+                "Discovery " + operation.lower()
+            )
         click("Settings and evaluation")
         page.get_by_label("Discussion turns kept").fill("0")
         click("Review changes")

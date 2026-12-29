@@ -162,6 +162,7 @@ def test_project_settings_to_approval_and_model_archive(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Set up automatic review")
         mode = page.get_by_label("Confirmed improvements", exact=True)
         assert mode.input_value() == "off" and not f.calls

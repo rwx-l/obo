@@ -533,7 +533,7 @@ def implementation(scope):
         if scope["navigation"] in (field, "both"):
             facts[field] = (NAVIGATION or {}).get(field)
     if "home" in facts and NAVIGATION:
-        for tab in ("terminal", "metrics"):
+        for tab in ("discoveries", "terminal", "metrics"):
             if tab in NAVIGATION:
                 facts[tab] = NAVIGATION[tab]
     return facts
@@ -921,7 +921,7 @@ def _check_resolution(saved, current, report, rows):
             )
         baseline = json.loads(saved["basis"])
         facts = implementation(baseline["scope"])
-        for field in ("home", "terminal", "metrics", "more"):
+        for field in ("home", "discoveries", "terminal", "metrics", "more"):
             if facts.get(field) != baseline["facts"].get(field):
                 return "verify", "Obo’s navigation changed. Check the current interface.", None
         if any(k == "policy" or k.startswith("source:") for k in baseline["facts"]):

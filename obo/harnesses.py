@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS harnesses(
 # Only show a suggested filename when it occurs in the historical exchange.
 FILE = re.compile(
     r"(?<![\w./-])(?:[\w./-]*/)?(?:Makefile|Dockerfile|[\w.-]+\.(?:py|[cm]?[jt]s|tsx|sh|bash|rb|go|rs|"
-    r"md|ps1|toml|ya?ml|jsonc?|ini|cfg|conf|java|cs))\b",
+    r"md|ps1|toml|ya?ml|jsonc?|ini|cfg|conf|java|cs|hs|cpp|cc|cxx|hpp))\b",
     re.IGNORECASE,
 )
 
@@ -77,7 +77,6 @@ def match(path, text, hints, tokens):
     else:
         return {}
     return {
-        **snippet,
         "reason": reason,
         "score": (100 if named and exact else 50 if named else 0) + min(len(words), 10),
     }

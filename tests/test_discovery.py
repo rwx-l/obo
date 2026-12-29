@@ -674,6 +674,7 @@ def test_recheck_and_review_skill_draft_in_window(local, tmp_path, monkeypatch):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Discovery options")
         click("Recheck unmatched exchanges")
         assert page.get_by_role("button", name="Preview discovery").is_disabled()
@@ -835,6 +836,7 @@ def test_unclassified_finding_shows_evidence_before_review_in_window(local):
         page.set_content(document())
         page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
                         dispatchEvent(new Event("pywebviewready"))}""")
+        page.get_by_role("button", name="Discoveries", exact=True).click()
         page.get_by_role("button", name="Problems encountered", exact=True).click()
         page.get_by_text("Category undetermined", exact=True).wait_for()
         finding = page.get_by_role("region", name="Scan finding")
@@ -2042,6 +2044,7 @@ def test_reassessment_outcome_survives_reload_and_allows_manual_decision(local, 
             page.set_content(document())
             page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
                             dispatchEvent(new Event("pywebviewready"))}""")
+            click("Discoveries")
             click("Problems encountered")
 
         open_card()

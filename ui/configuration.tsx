@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  ListChecks,
   ClipboardList,
   ChevronRight,
   FileText,
@@ -15,6 +16,7 @@ import {
 import {
   call,
   type AgentAsset,
+  type LibraryScan,
   type WorkflowReport,
   type ConfigurationDetail,
   type Discovery,
@@ -29,11 +31,13 @@ import {
   WorkflowScope,
 } from "./review";
 import { Diff } from "./diff";
-import { HarnessLibrary } from "./harnesses";
+import { harnessLabels, HarnessLibrary } from "./harnesses";
 import { DiscoveryHarness } from "./discoveryHarness";
+import { BehaviorOutline } from "./harnessStep";
 import { HarnessFlow } from "./harnessFlow";
 import { DiscoveryReview } from "./discoveryReview";
 import "./configuration.css";
+import { IntegrityReport } from "./integrity";
 
 const categories = [
   ["Spec improvement", "Specs", ClipboardList],
@@ -54,7 +58,8 @@ type Props = {
 };
 
 export function AgentConfiguration(props: Props) {
-  const [data, set] = useState<{ items: AgentAsset[]; warnings: string[] }>();
+  const [data, set] = useState<LibraryScan>();
+  const [auditing, audit] = useState(false);
   const [category, filter] = useState<string>(
     props.initial?.classification ?? "System prompt improvement",
   );
@@ -64,6 +69,7 @@ export function AgentConfiguration(props: Props) {
   const [trail, setTrail] = useState<{ id: string; node?: string }[]>([]);
   const [node, selectNode] = useState<string>();
   function resetFlow() {
+    audit(false);
     setTrail([]);
     selectNode(undefined);
   }
@@ -105,6 +111,7 @@ export function AgentConfiguration(props: Props) {
   }, [props.revision, reload]);
   const items = data?.items ?? [];
   const term = query.trim().toLowerCase();
+  const browsingHarnesses = category === "Harness improvement" && !term;
   const matches = items.filter((i) =>
     term
       ? [
@@ -130,6 +137,11 @@ export function AgentConfiguration(props: Props) {
   const current =
     matches.find((i) => i.id === asset || i.harness === asset) ??
     (!target || matches.length === 1 ? matches[0] : undefined);
+  const labels = harnessLabels(
+    matches.filter(
+      (i) => i.classification === "Harness improvement" && !i.role,
+    ),
+  );
   function go(item: AgentAsset) {
     setTarget(null);
     search("");
@@ -169,11 +181,20 @@ export function AgentConfiguration(props: Props) {
               search(e.target.value);
             }}
           />
+          <button
+            aria-label="Integrity report"
+            aria-pressed={auditing}
+            disabled={!data}
+            onClick={() => audit(!auditing)}
+          >
+            <ListChecks /> Integrity report{" "}
+            <span>{data?.integrity.findings.length ?? "…"}</span>
+          </button>
           {categories.map(([id, label, Icon]) => (
             <button
               key={id}
               aria-label={label}
-              aria-pressed={!term && id === category}
+              aria-pressed={!auditing && !term && id === category}
               onClick={() => {
                 resetFlow();
                 setTarget(null);
@@ -199,7 +220,7 @@ export function AgentConfiguration(props: Props) {
               </button>
             </div>
           )}
-          {category === "Harness improvement" && !term && (
+          {browsingHarnesses && (
             <div className="configTools">
               <button disabled={busy} onClick={register}>
                 <Plus /> Register harness
@@ -218,7 +239,7 @@ export function AgentConfiguration(props: Props) {
             </details>
           ) : null}
         </div>
-        <div className="scroll">
+        <div className={browsingHarnesses ? "scroll harnessResults" : "scroll"}>
           {matches.map((item) => (
             <button
               className={"result" + (item === current ? " active" : "")}
@@ -232,6 +253,7 @@ export function AgentConfiguration(props: Props) {
             >
               <b>
                 {item.role?.title ??
+                  labels.get(item) ??
                   (item.symbol ? <code>{item.symbol}</code> : item.name)}
               </b>
               <small>
@@ -259,6 +281,17 @@ export function AgentConfiguration(props: Props) {
             {failure}
           </p>
         </main>
+      ) : auditing && data ? (
+        <IntegrityReport
+          data={data}
+          current={current}
+          rescan={rescan}
+          subscription={props.info.config.connection?.provider === "codex"}
+          open={(item) => {
+            resetFlow();
+            go(item);
+          }}
+        />
       ) : current && data ? (
         <Asset
           key={current.id}
@@ -366,19 +399,11 @@ function Asset({
     variant?.sections ||
     detail?.sections ||
     [];
+  const harness = item.classification === "Harness improvement";
   const spec = item.classification === "Spec improvement" && !!item.role;
   const sourceButton = useRef<HTMLButtonElement>(null);
   const [controlIndex, selectControl] = useState(0);
   const control = item.controls?.[controlIndex];
-  const lines =
-    control && detail
-      ? detail.source.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)
-      : [];
-  if (lines.at(-1) === "") lines.pop();
-  const excerpt: [number, number] | undefined =
-    control && lines.length
-      ? [Math.max(1, control.line - 2), Math.min(lines.length, control.end + 2)]
-      : undefined;
   const [review, launch] = useState<{ detail: Discovery; id: string }>();
   const [busy, wait] = useState(false);
   useEffect(() => {
@@ -407,6 +432,37 @@ function Asset({
     diagrams.find((d) => "nodes" in d && d.nodes.some((n) => n.id === node)) ??
     diagrams[flowIndex] ??
     diagrams[0];
+  const operations = diagrams.length > 1 && (
+    <div
+      className="flowOperations"
+      role="group"
+      aria-label="Discovery operation"
+    >
+      {diagrams.map((d, i) => (
+        <button
+          key={i}
+          aria-pressed={flow === d}
+          onClick={() => {
+            switchFlow(i);
+            selectNode(
+              "nodes" in d
+                ? (
+                    d.nodes.find(
+                      (n) =>
+                        n.assetId &&
+                        byId.get(n.assetId)?.classification ===
+                          "System prompt improvement",
+                    ) ?? d.nodes[0]
+                  ).id
+                : "",
+            );
+          }}
+        >
+          {("title" in d && d.title) || "Flow " + (i + 1)}
+        </button>
+      ))}
+    </div>
+  );
   const parts = new Set(item.includes);
   for (const id of parts)
     for (const child of byId.get(id)!.includes) parts.add(child);
@@ -449,6 +505,7 @@ function Asset({
     );
   }
   const match = props.initial;
+  const [attached, markAttached] = useState(false);
   const canReview =
     match?.classification === item.classification &&
     (match.bucket === "inbox" || match.bucket === "verify") &&
@@ -469,7 +526,8 @@ function Asset({
         (!item.skill && file?.sha256 !== item.sha256)
       )
         throw Error("The discovery or file changed. Refresh the Library.");
-      launch({ detail: discovery, id });
+      if (harness) markAttached(true);
+      else launch({ detail: discovery, id });
     } catch (e) {
       warn(e instanceof Error ? e.message : "Unable to open this review.");
     } finally {
@@ -518,9 +576,16 @@ function Asset({
         <div className="row configTitle">
           <h2>
             {item.role?.title ??
-              (item.symbol ? <code>{item.symbol}</code> : item.name)}
+              (control ? (
+                item.purpose
+              ) : item.symbol ? (
+                <code>{item.symbol}</code>
+              ) : (
+                item.name
+              ))}
           </h2>
-          {detail?.writable &&
+          {!harness &&
+            detail?.writable &&
             (item.classification !== "Skill improvement" ||
               detail.skillBody !== null) && (
               <ConfigurationEditor item={item} detail={detail} done={done} />
@@ -546,58 +611,34 @@ function Asset({
             </>
           )
         )}
-        {item.discoveryHarness && <DiscoveryHarness update={props.update} />}
-        {flow && (
-          <>
-            {views("Overview")}
-            <div hidden={raw}>
-              {diagrams.length > 1 && (
-                <div
-                  className="configView"
-                  role="group"
-                  aria-label="Discovery operation"
-                >
-                  {diagrams.map((d, i) => (
-                    <button
-                      key={i}
-                      aria-pressed={flow === d}
-                      onClick={() => {
-                        switchFlow(i);
-                        selectNode(
-                          "nodes" in d
-                            ? (
-                                d.nodes.find(
-                                  (n) =>
-                                    n.assetId &&
-                                    byId.get(n.assetId)?.classification ===
-                                      "System prompt improvement",
-                                ) ?? d.nodes[0]
-                              ).id
-                            : "",
-                        );
-                      }}
-                    >
-                      {("title" in d && d.title) || "Flow " + (i + 1)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {"error" in flow ? (
-                <small role="alert">{flow.error}</small>
-              ) : (
-                <HarnessFlow
-                  key={diagrams.indexOf(flow)}
-                  diagram={flow}
-                  items={byId}
-                  selected={node}
-                  choose={selectNode}
-                  open={go}
-                />
-              )}
-            </div>
-          </>
+        {item.discoveryHarness && (
+          <div className="harnessViews">
+            <DiscoveryHarness update={props.update} />
+          </div>
         )}
-        {detail && (
+        {flow && (
+          <div hidden={raw}>
+            {"error" in flow ? (
+              <>
+                {operations}
+                <small role="alert">{flow.error}</small>
+              </>
+            ) : (
+              <HarnessFlow
+                diagramIndex={diagrams.indexOf(flow)}
+                editable={!!detail?.writable}
+                done={done}
+                operations={operations}
+                diagram={flow}
+                items={byId}
+                selected={node}
+                choose={selectNode}
+                open={go}
+              />
+            )}
+          </div>
+        )}
+        {detail && !harness && (
           <WorkflowRoutes
             data={detail}
             jump={(id) => {
@@ -627,46 +668,32 @@ function Asset({
                 </button>
               ))}
             </div>
-            <p>{control.reason}</p>
-            {detail && (
-              <section className="controlEvidence">
-                <div className="row">
-                  <strong>
-                    {raw ? "Full file" : "Relevant code"} · L{control.line}
-                    {control.end !== control.line && "–" + control.end}
-                  </strong>
-                  <button className="link" onClick={() => setRaw(!raw)}>
-                    {raw ? "Show relevant code" : "View full file"}
-                  </button>
-                </div>
-                <pre
-                  className="configCode"
-                  tabIndex={0}
-                  aria-label="Harness source"
-                >
-                  {excerpt && !raw
-                    ? lines.slice(excerpt[0] - 1, excerpt[1]).map((line, i) => {
-                        const number = excerpt[0] + i;
-                        return (
-                          <span
-                            key={number}
-                            className={
-                              number >= control.line && number <= control.end
-                                ? "matched"
-                                : ""
-                            }
-                            data-line={number}
-                          >
-                            {line}
-                            {"\n"}
-                          </span>
-                        );
-                      })
-                    : detail.source}
-                </pre>
-              </section>
-            )}
           </>
+        ) : null}
+        {detail?.behavior[controlIndex] && (
+          <BehaviorOutline
+            key={controlIndex}
+            behavior={detail.behavior[controlIndex]}
+          />
+        )}
+        {detail?.promptPaths?.length ? (
+          <details>
+            <summary>
+              <ChevronRight />
+              Possible prompt order
+            </summary>
+            <small>
+              Each sequence is a possible path. Actual selection depends on the
+              inputs.
+            </small>
+            {detail.promptPaths.map((path, i) => (
+              <p key={i}>
+                {path.steps
+                  .map((s) => s.name + " (" + s.confidence + ")")
+                  .join(" → ")}
+              </p>
+            ))}
+          </details>
         ) : null}
         {item.skill ? (
           <button onClick={() => props.skill(item.skill!, item.sha256)}>
@@ -679,10 +706,7 @@ function Asset({
           )
         )}
         {item.origin === "Obo built-in" && (
-          <small>
-            Installed Obo file · Read only. Open the Obo source project to
-            review changes.
-          </small>
+          <small>Installed Obo asset · Read only.</small>
         )}
         {detail && !detail.writable && item.origin !== "Obo built-in" && (
           <small>This file is read-only.</small>
@@ -692,8 +716,8 @@ function Asset({
             Fix the skill’s YAML name and description before editing its body.
           </small>
         )}
-        {links("Depends on", parts)}
-        {!spec && links("Used by", item.workflows)}
+        {!flow && links("Depends on", parts)}
+        {!spec && !flow && links("Used by", item.workflows)}
         {failure && (
           <div className="notice" role="alert">
             {failure}
@@ -707,24 +731,28 @@ function Asset({
                   <strong>{match.title}</strong>
                   {!item.skill && (
                     <small>
-                      Review attaches this file to the discovery.
-                      {excerpt &&
-                        " The request starts with lines " +
-                          excerpt[0] +
-                          "–" +
-                          excerpt[1] +
-                          "."}
+                      {harness
+                        ? "Review this attachment separately in Discoveries."
+                        : "Review attaches this file to the discovery."}
                       {item.lines &&
                         " The request starts with just the selected definition."}
                     </small>
                   )}
                 </div>
-                <button className="primary" disabled={busy} onClick={start}>
-                  Review changes
+                <button
+                  className="primary"
+                  disabled={busy || attached}
+                  onClick={start}
+                >
+                  {harness
+                    ? attached
+                      ? "Attached"
+                      : "Attach to discovery"
+                    : "Review changes"}
                 </button>
               </div>
             )}
-            {detail.rendered !== null ? (
+            {!harness && detail.rendered !== null ? (
               views(
                 spec
                   ? "Response format"
@@ -761,7 +789,7 @@ function Asset({
                 )}
               </>
             )}
-            {detail.diagram && !raw ? (
+            {harness ? (
               <HarnessText
                 detail={detail}
                 title={item.role?.title ?? item.name}
@@ -836,18 +864,15 @@ function Asset({
                 <pre
                   className="configCode"
                   tabIndex={0}
-                  aria-label={
-                    item.classification === "Harness improvement"
-                      ? "Harness source"
-                      : "Asset contents"
-                  }
+                  aria-label="Asset contents"
                 >
                   {raw ? detail.source : (detail.rendered ?? detail.source)}
                 </pre>
               )
             )}
-            {spec && links("Used by", item.workflows)}
-            {!!detail.versions.length && (
+            {flow && links("Depends on", parts)}
+            {(spec || flow) && links("Used by", item.workflows)}
+            {!harness && !!detail.versions.length && (
               <details className="promptAssembly">
                 <summary>
                   <ChevronRight /> Version history · {detail.versions.length}
@@ -877,7 +902,7 @@ function Asset({
       </div>
       {review && (
         <DiscoveryReview
-          start={{ target: review.id, lines: item.lines ?? excerpt }}
+          start={{ target: review.id, lines: item.lines ?? undefined }}
           detail={review.detail}
           step={match?.action ?? undefined}
           turns={Array.from(new Map(turns.map((t) => [t.ref, t])).values())}
@@ -959,8 +984,7 @@ function HarnessText({
               flowTitles.includes(block.text) ? null : (
               <h3 key={i}>{block.text}</h3>
             );
-          case "code":
-            return <pre key={i}>{block.text}</pre>;
+
           case "table":
             return (
               <table key={i} aria-label={title}>
@@ -992,14 +1016,10 @@ function HarnessText({
                   .map((part, j) => {
                     if (j % 2 === 0) return part;
                     if (part.startsWith("`"))
-                      return <code key={j}>{part.slice(1, -1)}</code>;
+                      return <span key={j}>[technical detail omitted]</span>;
                     // Project links are local references, never navigation targets.
                     const split = part.indexOf("](");
-                    return (
-                      <span key={j} title={part.slice(split + 2, -1)}>
-                        {part.slice(1, split)}
-                      </span>
-                    );
+                    return <span key={j}>{part.slice(1, split)}</span>;
                   })}
               </p>
             );

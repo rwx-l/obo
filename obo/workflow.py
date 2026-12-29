@@ -12,11 +12,17 @@ from . import composition, folders, guidance, libraries, model, review_files, ro
 from .common import Problem, digest, directory, require
 
 HARNESS_ROLES = {
+    guidance.INTEGRITY_HARNESS: (
+        "Asset integrity",
+        "Audits Library assets, dependencies and prompt contracts.",
+        "On Library scans and separately approved semantic reviews.",
+        "Reports evidence and suggested checks. Never edits or removes assets.",
+    ),
     "harnesses/discovery.md": (
         "Discovery",
         "Selects evidence and prompts for scans, assessments, diagnoses and discussions.",
         "When scanning conversations or reviewing an existing discovery.",
-        "Python checks approvals, evidence, citations and results. Diagrams document the flow.",
+        "Obo checks approvals, evidence, citations and results. Diagrams document the flow.",
     ),
     "skills/evaluate-discovery/SKILL.md": (
         "Evaluate discovery changes",
@@ -211,7 +217,7 @@ def check(app, path, before, after, bounds=None, view=None, *, harness=False):
         candidate = {**sources, name: after}
         try:
             evaluations, errors = composition.evaluate(
-                candidate, name, before, show_prompt=not bounds
+                candidate, name, before, show_prompt=not bounds, warnings=warnings
             )
         except Problem as exc:
             errors = [str(exc)]

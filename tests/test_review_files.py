@@ -174,6 +174,7 @@ def test_harness_review_in_discoveries(workspace, inbox):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Problems encountered")
         page.get_by_role("button", name="Choose harness file").wait_for()
         assert not page.get_by_role("region", name="Review files").count()
@@ -212,7 +213,8 @@ def test_harness_review_in_discoveries(workspace, inbox):
         card.get_by_text(str(path), exact=True).wait_for()
         click("View")
         dialog = page.get_by_role("dialog", name="runner.py")
-        playwright.expect(dialog.locator("pre")).to_contain_text("pip install pytest")
+        playwright.expect(dialog.get_by_label("Operation behavior")).to_be_visible()
+        playwright.expect(dialog).not_to_contain_text("pip install pytest")
         click("Close")
         click("Manage")
         click("Add to library")
@@ -403,7 +405,8 @@ def test_harness_suggestions_are_local_and_require_registration(workspace):
     assert "reason" not in unrelated
     assert f.app.discovery(card["id"])["files"] == []
     sha = suggested["sha256"]
-    assert f.app.harness_text(key, sha) == runner.read_text()
+    assert "private contents" not in str(f.app.harness_behavior(key, sha))
+    assert "passage" not in suggested
     with pytest.raises(Problem, match="discovery changed"):
         f.app.attach_harness(card["id"], "old", key, sha)
     spec = cards["Spec improvement"]
@@ -411,19 +414,19 @@ def test_harness_suggestions_are_local_and_require_registration(workspace):
         f.app.attach_harness(spec["id"], spec["version"], key, sha)
     runner.write_text("print('changed')")
     with pytest.raises(Problem, match="Harness changed"):
-        f.app.harness_text(key, sha)
+        f.app.harness_behavior(key, sha)
     with pytest.raises(Problem, match="Harness changed"):
         f.app.attach_harness(*args, key, sha)
     assert f.app.discovery(card["id"])["files"] == []
     sha = f.app.harness_library(*args)["items"][0]["sha256"]
     attached = f.app.attach_harness(*args, key, sha)
     with pytest.raises(Problem, match="attached"):
-        f.app.harness_text(attached, sha, spec["id"])
+        f.app.harness_behavior(attached, sha, spec["id"])
     assert f.app.harness_library(*args)["items"][0]["uses"] == 1
     f.app.unregister_harness(key)
     with pytest.raises(Problem, match="no longer registered"):
-        f.app.harness_text(key, sha)
-    assert f.app.harness_text(attached, sha, card["id"]) == runner.read_text()
+        f.app.harness_behavior(key, sha)
+    assert "changed" not in str(f.app.harness_behavior(attached, sha, card["id"]))
     alternate = f.project / "other"
     alternate.mkdir()
     f.app.choose("project", alternate)
@@ -431,7 +434,7 @@ def test_harness_suggestions_are_local_and_require_registration(workspace):
     f.app.configure(CONNECTION)
     assert f.app.harness_library()["items"][0]["absolute"] == str(other)
     with pytest.raises(Problem, match="attached"):
-        f.app.harness_text(attached, sha, card["id"])
+        f.app.harness_behavior(attached, sha, card["id"])
     other.unlink()
     assert f.app.harness_library()["items"][0]["missing"]
 
@@ -468,29 +471,20 @@ def test_manage_suggested_harness_in_window(workspace):
         click("More")
         click("Library")
         click("Harnesses")
-        source = page.get_by_label("Harness source")
-        playwright.expect(source).to_contain_text("Private runner")
-        playwright.expect(source.locator(".matched")).to_contain_text("agent.run(install")
-        playwright.expect(source).not_to_contain_text("Other code")
+        source = page.get_by_label("Operation behavior")
+        playwright.expect(source).to_contain_text("Request an agent response")
+        playwright.expect(source).not_to_contain_text("Private runner")
         click("Tool permissions")
-        page.get_by_text("Sets the tools or permissions available to the agent.").wait_for()
-        click("View full file")
-        playwright.expect(source).to_contain_text("Other code")
-        click("Show relevant code")
-        playwright.expect(source).not_to_contain_text("Other code")
+        playwright.expect(source).not_to_contain_text("agent.run")
+        assert not page.get_by_role("button", name="View full file").count()
         assert not f.app.harness_library()["items"]
         click("Discoveries")
         click("Problems encountered")
         click("Browse harnesses")
-        page.get_by_role("button", name="Review changes", exact=True).wait_for()
-        click("View full file")
-        click("Review changes")
-        assert page.get_by_label("Send only selected lines", exact=False).is_checked()
-        assert page.get_by_role("dialog").locator('input[type="number"]').last.input_value() == "5"
-        click("Close")
+        click("Attach to discovery")
         click("Register harness")
         page.locator(".configuration .result.active").filter(has_text="Registered").wait_for()
-        playwright.expect(source).to_contain_text("Private runner")
+        playwright.expect(source).to_contain_text("Request an agent response")
         capture("library")
         registered = f.app.harness_library()["items"][0]["id"]
         duplicate = f.project / "legacy" / "runner.py"
@@ -515,11 +509,11 @@ def test_manage_suggested_harness_in_window(workspace):
         selector.select_option(registered)
         playwright.expect(harness.locator("code")).to_have_text(str(path))
         playwright.expect(harness).to_contain_text("Terms shared")
-        playwright.expect(harness.locator("pre")).to_contain_text("pip install pytest")
+        playwright.expect(harness).not_to_contain_text("pip install pytest")
         harness.scroll_into_view_if_needed()
         capture("suggested")
         click("View")
-        playwright.expect(source.locator("mark")).to_have_text("install = 'pip install pytest'")
+        playwright.expect(source).to_contain_text("Request an agent response")
         click("Close")
         assert not f.app.discovery(card["id"])["files"]
         click("Review changes")
@@ -531,7 +525,10 @@ def test_manage_suggested_harness_in_window(workspace):
         assert "Private runner" not in json.dumps(f.app.discussion(card["id"], refs))
         assert "Private runner" not in json.dumps(f.app.preview_discovery(card["id"], refs))
         click("Manage")
-        playwright.expect(source).to_contain_text("Private runner")
+        playwright.expect(source).to_contain_text("Request an agent response")
+        playwright.expect(page.locator(".harnessLibrary .result b")).to_have_text(
+            ["project/runner.py", "legacy/runner.py"]
+        )
         capture("manage")
         click("Detach")
         harness.get_by_text("Suggested", exact=True).wait_for()

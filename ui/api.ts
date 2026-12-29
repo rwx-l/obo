@@ -268,6 +268,7 @@ export type Assembly = {
   skipped: { name: string; reason: string }[];
 };
 export type Preview = {
+  harnessDraft?: boolean;
   diagram?: boolean;
   composition?: Assembly | null;
   assessment?: boolean;
@@ -486,6 +487,7 @@ export type Discussion = {
     current_obo: {
       navigation: {
         home: string;
+        discoveries?: string;
         terminal?: string;
         metrics?: string;
         more: string[];
@@ -577,6 +579,22 @@ export type ScanProgress = {
   phase: "checking" | "waiting" | "saving";
   completed: number;
 };
+export type IntegrityFinding = {
+  asset: string;
+  related: string | null;
+  check: string;
+  evidence: string;
+  reason?: string;
+  action: string;
+  cases: string[];
+  status: "Confirmed" | "Suspected" | "Unknown";
+};
+export type IntegrityReview = { findings: IntegrityFinding[]; limits: string };
+export type LibraryScan = {
+  items: AgentAsset[];
+  warnings: string[];
+  integrity: { findings: IntegrityFinding[]; variants: number };
+};
 export type AgentAsset = {
   discoveryHarness?: boolean;
   role?: WorkflowRole;
@@ -595,21 +613,47 @@ export type AgentAsset = {
   skill?: string;
   harness?: string;
 };
+export type Behavior = {
+  gap: string;
+  rows: {
+    depth: number;
+    title: string;
+    detail: string;
+    view: string;
+    evidence: string;
+    expand?: boolean;
+  }[];
+};
+export type StepChanges = {
+  declarations?: Record<string, string>;
+  note?: string;
+  settings?: Record<string, number>;
+  undo?: boolean;
+};
+export type StepDetail = {
+  limits: Record<string, [string, number, number]>;
+  version: string;
+  writable: boolean;
+  settings: Record<string, number>;
+  behavior: Behavior;
+  undo: boolean;
+};
+export type StepDiff = {
+  token: string;
+  warnings: string[];
+  changes: { label: string; before: string; after: string }[];
+};
 export type HarnessNode = {
+  step: string;
   id: string;
   label: string;
   note?: string;
-  code?: string;
+  declarations: Record<string, string>;
+  linked?: boolean;
   assetId?: string;
-  missingAsset?: string;
+  missingAsset?: boolean;
   context?: Record<string, unknown>;
   sampleError?: string;
-  definition?: {
-    line: number;
-    end: number;
-    calls: { name: string; line: number }[];
-    limited: boolean;
-  };
 };
 export type HarnessDiagram = {
   title?: string;
@@ -626,8 +670,10 @@ export type ConfigurationDetail = RouteEvidence & {
   } | null;
   otherDiagrams: (HarnessDiagram | { error: string })[];
   diagram: HarnessDiagram | { error: string } | null;
+  promptPaths: { steps: { name: string; confidence: string }[] }[] | null;
+  behavior: Behavior[];
   harnessBlocks: (
-    | { kind: "text" | "heading" | "code"; text: string }
+    | { kind: "text" | "heading"; text: string }
     | { kind: "table"; header: string[]; rows: string[][] }
   )[];
   versions: {
@@ -724,8 +770,15 @@ type Results = {
   compare_harness: HarnessComparison;
   adopt_harness: Info;
   selection_experiment: SelectionResult;
-  agent_configuration: { items: AgentAsset[]; warnings: string[] };
+  agent_configuration: LibraryScan;
+  preview_integrity: Preview | { cached: IntegrityReview };
+  analyse_integrity: IntegrityReview;
   configuration_detail: ConfigurationDetail;
+  harness_step: StepDetail;
+  preview_step_request: Preview;
+  propose_step: { reason: string; changes: StepChanges; preview?: StepDiff };
+  preview_step: StepDiff;
+  save_step: void;
   preview_configuration: {
     token: string;
     diff: string;
@@ -735,6 +788,10 @@ type Results = {
   analyse_workflow: WorkflowResult;
   save_configuration: void;
   attach_configuration: string;
+  overview: import("./overview").Dashboard;
+  rate_execution: import("./overview").Dashboard;
+  evaluate_pilot: import("./overview").Dashboard;
+  delegate_pilot: import("./overview").Dashboard;
   metrics: ProjectMetrics;
   preview_benchmark: BenchmarkPreview;
   run_benchmark: BenchmarkResult[];
@@ -760,7 +817,7 @@ type Results = {
   attach_file: string | null;
   detach_file: void;
   harness_library: HarnessLibraryData;
-  harness_text: string;
+  harness_behavior: Behavior;
   attach_harness: string;
   register_harness: string | null;
   save_harness: string;

@@ -163,6 +163,7 @@ FORMAT = "specs/assessment.md"
 FINDING = "specs/finding.md"
 # Required components and minimum response vocabulary for each provider request.
 CONTRACTS = {
+    guidance.INTEGRITY: ((guidance.REVIEW,), ("findings", "limits", "quote", "action")),
     SCAN: (
         (*DISCOVERY_RULES, FINDING, FORMAT, RULES),
         ("patterns", "citations", "assessment", "observation", "expected_behavior"),
@@ -173,8 +174,47 @@ CONTRACTS = {
     DRAFT: ((), ("skill_draft", "citations")),
     guidance.SKILL: ((guidance.REVIEW,), ("decision", "citations", "needs_context", "no_change")),
     guidance.FILE: ((guidance.REVIEW,), ("decision", "citations", "needs_context", "no_change")),
+    guidance.HARNESS_CHANGE: ((guidance.REVIEW,), ("reason", "changes", "settings")),
     guidance.WORKFLOW: ((guidance.REVIEW,), ("risks", "check")),
 }
+
+
+# The headings express the model-facing fields in the Library's vocabulary.
+SPEC_TOPICS = {
+    FORMAT: (
+        "Category",
+        "Existing asset",
+        "Status",
+        "Proposed action",
+        "Recommendation",
+        "Reasoning",
+        "Exceptions",
+        "Next step",
+    ),
+    FINDING: ("Title", "Observation", "Expected behavior", "Evidence"),
+}
+
+
+def spec_gaps(name, source):
+    if name in SPEC_TOPICS:
+        labels = re.findall(r"(?m)^\*\*([^*\n]+)\*\*[ \t]*\r?$", source)
+        for title in SPEC_TOPICS[name]:
+            if labels.count(title) != 1:
+                yield f"Expected one “{title}” topic, found {labels.count(title)}."
+
+
+def extra_sections(job, includes):
+    required, _ = CONTRACTS[job]
+    expected = {job, *required}
+    expected.update(ref for ref, jobs, _ in guidance.CONDITIONS.values() if job in jobs)
+    pending = [job]
+    seen = set()
+    while pending:
+        ref = pending.pop()
+        if ref not in seen:
+            seen.add(ref)
+            pending.extend(includes.get(ref, []))
+    return seen - expected
 
 
 def dependents(name, includes):
@@ -221,7 +261,13 @@ def exercise(job, variant, sources):
             yield f"Incorrect inclusion of {label}."
     if "untrusted" not in prompt.lower():
         yield "Missing the untrusted evidence rule."
-    if job in (guidance.FILE, guidance.SKILL, guidance.WORKFLOW):
+    if job in (
+        guidance.FILE,
+        guidance.SKILL,
+        guidance.WORKFLOW,
+        guidance.HARNESS_CHANGE,
+        guidance.INTEGRITY,
+    ):
         if "no tools" not in prompt.lower():
             yield "Missing review restriction on tool use."
         if (
@@ -255,16 +301,20 @@ def exercise(job, variant, sources):
         yield str(exc)
 
 
-def evaluate(sources, name, before, *, show_prompt=False):
+def evaluate(sources, name, before, *, show_prompt=False, warnings=None):
     """Test the exact candidate locally. Never send checkout text to a provider."""
     _, includes = guidance.render(sources)
     previous = {**sources, name: before}
     try:
-        guidance.render(previous)
+        _, old_includes = guidance.render(previous)
     except Problem:
+        old_includes = {}
         previous = {}  # A broken original must remain repairable.
     results = []
     errors = validate(sources)
+    if warnings is not None:
+        existing = set(spec_gaps(name, before))
+        warnings.extend(issue for issue in spec_gaps(name, sources[name]) if issue not in existing)
     for job in dependents(name, includes):
         title = guidance.LABELS[job][0]
         if job not in sources:
@@ -273,6 +323,11 @@ def evaluate(sources, name, before, *, show_prompt=False):
         for flag, (_ref, jobs, label) in guidance.CONDITIONS.items():
             if job in jobs and not guidance.has_condition(sources[job], flag):
                 errors.append(f"{title} · Missing condition for {label}.")
+        if warnings is not None:
+            for ref in sorted(extra_sections(job, includes) - extra_sections(job, old_includes)):
+                warnings.append(
+                    f"Additional responsibility · {title} now includes {guidance.LABELS[ref][0]}. Check its scope."
+                )
         old = {}
         if job in previous:
             for v in variants(previous, job):

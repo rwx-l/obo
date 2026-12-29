@@ -104,20 +104,16 @@ def test_manual_edits_protect_installed_prompts_and_skill_metadata(workspace):
     assert not f.calls
 
 
-def test_undo_after_removing_detected_control(workspace):
+def test_runner_cannot_be_overwritten_from_configuration(workspace):
     f = workspace
     path = f.project / "runner.py"
     original = "agent.run(task)\n"
     path.write_text(original)
     item = asset(f.app, path.name)
-    plan = f.app.preview_configuration(item["id"], item["sha256"], "print(task)\n")
-    f.app.save_configuration(plan["token"])
-    item = asset(f.app, path.name)
-    assert item["origin"] == "Manual edit"
-    reverse = f.app.preview_configuration(item["id"], item["sha256"], None)
-    f.app.save_configuration(reverse["token"])
+    for draft in ("print(task)\n", None):
+        with pytest.raises(Problem, match="step editor"):
+            f.app.preview_configuration(item["id"], item["sha256"], draft)
     assert path.read_text() == original
-    assert asset(f.app, path.name)["origin"] == "Project"
 
 
 def test_prompt_edit_keeps_surrounding_lines_and_latest_undo(workspace):
@@ -430,6 +426,7 @@ def test_discovery_target_opens_only_an_exact_local_match(workspace, kind, targe
     bridge = Bridge(f.app, lambda *args: None)
     with pw.sync_playwright() as runtime:
         browser, page = configuration_page(runtime, bridge.invoke)
+        page.get_by_role("button", name="Discoveries", exact=True).click()
         page.get_by_role("button", name="Problems encountered", exact=True).click()
         link = page.get_by_role("button", name="Target · " + target, exact=True)
         link.wait_for()
@@ -484,6 +481,7 @@ def test_plan_new_asset_in_window(workspace, kind):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Problems encountered")
         page.get_by_role("heading", name="New " + noun).wait_for()
         assert not page.get_by_role("button", name="Draft skill…").count()
@@ -587,8 +585,9 @@ def test_project_configuration_typography(workspace):
                 assert typography('[aria-label="Asset contents"] code') == body
             else:
                 if category == "Harnesses":
-                    click("Source")
-                assert typography("pre") == body
+                    assert not page.get_by_role("button", name="Source", exact=True).count()
+                else:
+                    assert typography("pre") == body
         assert all(pair == headings[0] for pair in headings)
         browser.close()
 
@@ -955,7 +954,7 @@ def test_configuration_window(workspace):
         capture("after-review")
         pw.expect(
             page.get_by_role("button", name="System prompts", exact=True).locator("span")
-        ).to_have_text("9")
+        ).to_have_text("11")
         pw.expect(body.get_by_text("Related discoveries", exact=False)).to_have_count(0)
         pw.expect(body.get_by_role("button", name="Review changes")).to_be_visible()
         browser.close()
@@ -968,6 +967,7 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
         "comments.js": "/* quoted example\nclient.responses.create(opts)\n*/",
         "tests/test_window.py": "def test_app():\n    assert window.visible\n",
         "tests/test_models.py": 'example = "agent.run(task)"\n# codex exec\n',
+        "tests/test_messages.py": 'assert messages == [{"role": "system", "content": prompt}]',
         "runner.py": "subprocess.run(['pytest'])\n",
         "hooks/setup.sh": "echo 'codex exec'\n",
         "tests/test_api.ts": '// agent.run(task)\nconst hint = "llm.invoke(prompt)"',
@@ -988,6 +988,7 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
         "settings.json": ("Tool permissions", '{"allowedTools":["read"]}'),
         "policy.py": ("Guardrails", "if tool_name not in allowed_tools:\n    raise ValueError()"),
         "tests/test_answers.py": ("Agent evaluation", "assert agent_output == expected"),
+        "tests/test_runner.py": ("Agent execution", "assert agent.run(task) == expected"),
         ".github/workflows/agent.yml": (
             "Agent execution",
             "steps:\n  - run: |\n      codex exec task\n",
@@ -1009,14 +1010,15 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
         item = rows[name]
         match = next(m for m in item["controls"] if m["role"] == role)
         assert match["reason"] and 1 <= match["line"] <= match["end"] <= len(code.splitlines())
-        assert f.app.configuration_detail(item["id"])["source"] == code
+        detail = f.app.configuration_detail(item["id"])
+        assert detail["behavior"] and not detail["source"]
     assert not f.calls
     key = f.app.register_harness(f.project / "runner.py")
     item = next(i for i in f.app.agent_configuration()["items"] if i.get("harness") == key)
     assert item["origin"] == "Registered" and not item["controls"]
 
 
-def test_only_discovery_is_a_builtin_harness(workspace):
+def test_discovery_and_integrity_are_builtin_harnesses(workspace):
     def harnesses():
         return {
             Path(item["absolute"]).name
@@ -1024,7 +1026,7 @@ def test_only_discovery_is_a_builtin_harness(workspace):
             if item["classification"] == configuration.HARNESS
         }
 
-    expected = {"discovery.md"}
+    expected = {"discovery.md", "integrity.md"}
     assert harnesses() == expected
     checkout = workspace.project / "obo"
     shutil.copytree(guidance.ROOT, checkout / "agent")
@@ -1036,9 +1038,12 @@ def test_only_discovery_is_a_builtin_harness(workspace):
         "contracts.py",
         "benchmark.py",
         "comparison.py",
+        "composition.py",
     ):
         shutil.copyfile(guidance.ROOT.parent / module, checkout / module)
     assert harnesses() == expected
+    workspace.app.register_harness(checkout / "composition.py")
+    assert harnesses() == expected | {"composition.py"}
 
 
 def test_obo_agent_controls(workspace):
@@ -1067,7 +1072,8 @@ def test_obo_agent_controls(workspace):
     controls = {m["role"]: m for m in item["controls"]}
     assert set(controls) == {"Tool permissions", "Agent execution"}
     match = controls["Tool permissions"]
-    lines = f.app.configuration_detail(item["id"])["source"].splitlines()
+    assert not f.app.configuration_detail(item["id"])["source"]
+    lines = (f.project / "obo/codex.py").read_text().splitlines()
     assert "--sandbox" in "\n".join(lines[match["line"] - 1 : match["end"]])
 
 

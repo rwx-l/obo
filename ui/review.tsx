@@ -889,13 +889,15 @@ export function ModelPreview({
               {preview.data.model} ·{" "}
               {discovery
                 ? "Semantic discovery"
-                : preview.skillDraft
-                  ? "New skill draft"
-                  : preview.assessment
-                    ? "Discovery assessment"
-                    : preview.allowed
-                      ? "Edit permitted"
-                      : "Diagnosis only"}
+                : preview.harnessDraft
+                  ? "Harness change · Draft only"
+                  : preview.skillDraft
+                    ? "New skill draft"
+                    : preview.assessment
+                      ? "Discovery assessment"
+                      : preview.allowed
+                        ? "Edit permitted"
+                        : "Diagnosis only"}
             </b>
             <code>{preview.endpoint}</code>
             {preview.selection && (
@@ -922,14 +924,19 @@ export function ModelPreview({
               </div>
             ) : (
               <p className="notice">
-                {preview.skillDraft
-                  ? "Generate draft sends the selected examples once and saves the draft locally for review. Installation requires separate approval. " +
+                {preview.harnessDraft
+                  ? "Generate draft sends the material below once for a proposed edit. Review and save separately. " +
                     (subscription
                       ? "Your ChatGPT plan’s usage limits apply."
                       : "API use may be billable.")
-                  : subscription
-                    ? "Analyse sends the material below to Codex for a read-only review using your ChatGPT plan."
-                    : "Analyse sends this material once. API use may be billable."}{" "}
+                  : preview.skillDraft
+                    ? "Generate draft sends the selected examples once and saves the draft locally for review. Installation requires separate approval. " +
+                      (subscription
+                        ? "Your ChatGPT plan’s usage limits apply."
+                        : "API use may be billable.")
+                    : subscription
+                      ? "Analyse sends the material below to Codex for a read-only review using your ChatGPT plan."
+                      : "Analyse sends this material once. API use may be billable."}{" "}
                 {privacy
                   ? "Use Privacy exclusions to omit sensitive messages."
                   : "Go back to remove sensitive excerpts."}
@@ -1000,7 +1007,9 @@ export function ModelPreview({
           Back
         </button>
         <button className="primary" disabled={!preview} onClick={analyse}>
-          {preview?.skillDraft ? "Generate draft" : "Analyse"}
+          {preview?.skillDraft || preview?.harnessDraft
+            ? "Generate draft"
+            : "Analyse"}
         </button>
       </footer>
     </Dialog>

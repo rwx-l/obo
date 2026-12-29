@@ -19,7 +19,7 @@ def local(tmp_path):
         f.app.close()
 
 
-def perfect(_, data):
+def perfect(_, data, cases=benchmark.CASES):
     context = json.loads(data["messages"][1]["content"])
     assert data["messages"][0]["content"] == discovery.SCAN_PROMPT
     assert context["current_obo"].keys() == {"navigation"}
@@ -28,14 +28,13 @@ def perfect(_, data):
         ids = [
             e["id"]
             for e in context["exchanges"]
-            if any(
-                e["request"] == request and kind == category
-                for request, _, _, kind in benchmark.CASES
-            )
+            if any(e["request"] == request and kind == category for request, _, _, kind in cases)
         ]
         if ids:
             prior = {v: k for k, v in context["previous"].items()}
-            name = {"match": prior[category]} if category in prior else {"title": category}
+            name: dict[str, object] = (
+                {"match": prior[category]} if category in prior else {"title": category}
+            )
             if "match" in name or len(ids) >= 2:
                 name["assessment"] = {**PACKAGE_ASSESSMENT, "classification": category}
             patterns.append(
@@ -247,6 +246,7 @@ def test_metrics_views_and_benchmark_preview(local):
             if folder := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=f"{folder}/{view}.png")
 
+        click("Discoveries")
         click("Problems encountered")
         page.get_by_role("region", name="Discovery assessment").wait_for()
         assert not page.get_by_label("Discovery quality", exact=True).count()

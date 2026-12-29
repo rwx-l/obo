@@ -365,6 +365,7 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             page.get_by_role("heading", name="Discoveries", exact=True).wait_for()
             nav = page.get_by_role("navigation")
             assert nav.get_by_role("button", name="Conversations").count() == 0
@@ -618,6 +619,7 @@ def test_discovery_selection_spans_pages_and_one_approval_runs_the_queue(tmp_pat
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             click("Review 15 pending exchanges")
             page.get_by_text("15 of 15 selected").wait_for()
             click("Clear selection")
@@ -734,13 +736,14 @@ def test_discuss_fix_keeps_context_and_draft_after_failure(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             click("Review discoveries")
             click("Discuss fix")
             dialog = page.get_by_role("dialog", name="Discuss fix")
             dialog.get_by_text("What can we verify from the current setup?").wait_for()
             assert "compatibility jobs" not in dialog.inner_text()
             dialog.get_by_text("Current Obo navigation").click()
-            dialog.get_by_text("Obo opens Discoveries.", exact=False).wait_for()
+            dialog.get_by_text("Obo opens Overview.", exact=False).wait_for()
             draft = dialog.get_by_role("textbox", name="Message")
             draft.fill("How about the fallback job?")
             click("Preview request")
@@ -829,6 +832,7 @@ def test_discovery_review_and_verification(tmp_path, resolved):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             click("Problems encountered")
             click("Still an issue")
             click("Move to Suggested Improvements")
@@ -954,6 +958,7 @@ def test_one_conversation_stays_private_until_feedback_recurs(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             click("Review 2 pending exchanges")
             # Identical follow-ups can be distinguished and selected by the preceding reply.
             items = page.get_by_role("checkbox", name="Use uv instead of pip.")
@@ -1015,6 +1020,7 @@ def test_schedule_notifies_then_analyses_across_tabs(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
+            click("Discoveries")
             page.get_by_role("button", name="Review 1 pending exchange").wait_for()
             click("Settings")
             mode = page.get_by_label("Automatic discovery", exact=True)

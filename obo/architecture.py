@@ -5,9 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from tree_sitter import Parser
-
-from . import contracts, discovery, folders, guidance, harness_detection, routes
+from . import contracts, discovery, guidance, semantics
 from . import discovery_harness as harness
 from .common import Problem, digest, require
 
@@ -19,8 +17,10 @@ CREATE TABLE IF NOT EXISTS diagram_baselines(
 
 IDENT = r"[A-Za-z_][a-zA-Z_0-9-]{0,63}"
 NODE = re.compile(rf'({IDENT})(?:\[(?:"([^"]{{1,100}})"|([^\[\]"]{{1,100}}))\])?')
-META = re.compile(rf"%%\s+(asset|note|code|sample)\s+({IDENT})\s+(.{{1,500}})")
-UNSUPPORTED = "Use a small top-down Mermaid flowchart with rectangular nodes and --> arrows."
+META = re.compile(
+    rf"%%\s+(asset|note|code|sample|{'|'.join(semantics.VIEWS)})\s+({IDENT})\s+(.{{1,500}})"
+)
+UNSUPPORTED = "This diagram uses an unsupported layout."
 
 
 def parse(block):
@@ -62,50 +62,17 @@ def parse(block):
     for kind, key, value in metadata:
         require(key in nodes and kind not in nodes[key], "Check the diagram’s node references.")
         nodes[key][kind] = value
+    for node in nodes.values():
+        node["declarations"] = {view: node.pop(view) for view in semantics.VIEWS if view in node}
     rows = []
     remaining = set(nodes)
     while remaining:
         blocked = {b for a, b in edges if a in remaining}
         row = [key for key in nodes if key in remaining and key not in blocked]
-        require(row, "This diagram contains a cycle. Open the Markdown to follow its arrows.")
+        require(row, "This diagram contains a cycle. The order cannot be determined.")
         rows.append(row)
         remaining.difference_update(row)
     return {"title": title, "nodes": list(nodes.values()), "rows": rows, "edges": edges}
-
-
-def functions(source):
-    """Index unambiguous Python definitions and direct call expressions in source order."""
-    root = Parser(routes.PYTHON).parse(source.encode()).root_node
-    if root.has_error:
-        return {}
-    result = {}
-    for node in routes.nodes(root):
-        if node.type != "function_definition":
-            continue
-        name = routes.text(routes.child(node, "name"))
-        if name in result:
-            result[name] = None
-            continue
-        calls = []
-        pending = [routes.child(node, "body")]
-        while pending and len(calls) < 41:
-            item = pending.pop()
-            if item.type in ("function_definition", "class_definition", "lambda"):
-                continue
-            if item.type == "call":
-                callee = routes.child(item, "function")
-                if callee.end_byte - callee.start_byte <= 90:
-                    label = routes.text(callee)
-                    if re.fullmatch(r"[a-zA-Z_]\w*(?:\.\w+)*", label):
-                        calls.append({"name": label, "line": item.start_point.row + 1})
-            pending.extend(reversed(item.named_children))
-        result[name] = {
-            "line": node.start_point.row + 1,
-            "end": node.end_point.row + 1,
-            "calls": calls[:40],
-            "limited": len(calls) > 40,
-        }
-    return result
 
 
 def scan_sample():
@@ -127,19 +94,18 @@ def diagrams(config, app, item, text):
     if path.suffix.lower() != ".md" or item["classification"] != "Harness improvement":
         return []
     flows = []
-    index = {}
     for kind, block in guidance.harness_sections(text):
         if kind == "mermaid":
             if block is None:
                 flows.append({"error": "Close the Mermaid block to preview the diagram."})
             else:
-                flows.append(describe(config, app, item, path, block, len(flows), index))
+                flows.append(describe(config, app, item, path, block, len(flows)))
             if len(flows) == 4:
                 break
     return flows
 
 
-def describe(config, app, item, path, block, position, index):
+def describe(config, app, item, path, block, position):
     try:
         flow = parse(block)
     except Problem as exc:
@@ -173,6 +139,8 @@ def describe(config, app, item, path, block, position, index):
         installed or (root and path == root / "obo/agent" / harness.DOCUMENT)
     )
     observed = {name: digest(source.encode()) for name, source in modules.items()}
+    # Keep trusted inventory references local. The UI only gets an opaque step ID.
+    targets = {name: (path.parents[2] / name, observed[name]) for name in modules}
     pending = []
     for node in flow["nodes"]:
         if ref := node.pop("asset", None):
@@ -180,30 +148,23 @@ def describe(config, app, item, path, block, position, index):
                 node["assetId"] = asset["id"]
                 pending.append(asset["id"])
             else:
-                node["missingAsset"] = ref
-        if code := node.get("code"):
+                node["missingAsset"] = True
+        link = None
+        if code := node.pop("code", None):
             module, _, symbol = code.partition("#")
-            if module not in index:
-                source = modules.get(module)
-                # Ordinary projects can refer to a Python harness already in
-                # their inventory. Never use a diagram path for a filesystem read.
-                if (
-                    source is None
-                    and module.endswith(".py")
-                    and (runner := resolve(module))
-                    and runner["classification"] == "Harness improvement"
-                ):
-                    pending.append(runner["id"])
-                    try:
-                        source, _ = config.read_item(app, runner["id"])
-                    except folders.UNAVAILABLE:
-                        source = None
-                index[module] = (
-                    functions(source)
-                    if source and len(source) <= harness_detection.MAX_CHARS
-                    else {}
-                )
-            node["definition"] = index[module].get(symbol)
+            if (
+                module not in targets
+                and (runner := resolve(module))
+                and runner["classification"] == "Harness improvement"
+            ):
+                observed[runner["id"]] = runner["sha256"]
+                targets[module] = runner["id"]
+            if module in targets and symbol:
+                link = (targets[module], symbol)
+            node["linked"] = bool(link)
+        step = digest([item["id"], item["sha256"], position, node["id"], observed])
+        node["step"] = step
+        config.steps[step] = (item["id"], position, node, link)
         if node.pop("sample", None) == "scan" and builtin_discovery:
             try:
                 node["context"] = scan_sample()

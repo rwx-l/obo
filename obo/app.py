@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    assurance,
     auto_review,
     automatic,
     benchmark,
@@ -25,11 +26,16 @@ from . import (
     drafts,
     folders,
     guidance,
+    harness_steps,
     harnesses,
+    integrity,
     inventory,
     libraries,
     model,
+    outcomes,
+    pilot,
     review_files,
+    semantics,
     skills,
     subscription,
     verification,
@@ -102,6 +108,8 @@ class App:
             + verification.SCHEMA
             + auto_review.SCHEMA
             + automatic.SCHEMA
+            + outcomes.SCHEMA
+            + pilot.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
             + subscription.SCHEMA
@@ -145,7 +153,10 @@ class App:
             tuple[str, str, list[str], str, bool, list[dict[str, object]] | None] | None
         ) = None
         self.skill_draft_plan: tuple[str, str, list[str], str] | None = None
+        self.step_request = None
         self.workflow_plan = None
+        self.integrity_plan = None
+        self.integrity_cache = {}
         self.report = None
         self.sender = sender
         self.cancel = threading.Event()
@@ -296,6 +307,7 @@ class App:
         return self.activate(self.profiles[project])
 
     def activate(self, cfg):
+        self.integrity_cache.clear()
         self.configuration = None
         profiles = {**self.profiles, cfg["project"]: cfg}
         with self.db:
@@ -306,6 +318,7 @@ class App:
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
         self.config = cfg
+        pilot.maintain(self.db, cfg, now())
         self.profiles = profiles
         self.draft = dict(cfg)
         self.discard()
@@ -333,6 +346,52 @@ class App:
     def refresh(self, rebuild=False):
         self._index(rebuild)
         return self.info()
+
+    def overview(self):
+        require(self.report, "Refresh project history first.")
+        stamp = now()
+        return {
+            **outcomes.dashboard(self, stamp),
+            "pilot": pilot.panel(self.db, self.config, stamp),
+        }
+
+    def rate_execution(self, key, verdict):
+        outcomes.rate(self.db, self.config, now(), key, verdict)
+        return self.overview()
+
+    def evaluate_pilot(self, signature):
+        cfg = self.config
+        plan = pilot.proposal(self.db, cfg, now())
+        current = pilot.current(self.db, cfg, now())
+        require(
+            plan
+            and plan["signature"] == signature
+            and (not current or current["state"] not in pilot.ACTIVE),
+            pilot.STALE,
+        )
+        self.stop_scan.clear()
+        completed = 0
+
+        def send(settings, data):
+            nonlocal completed
+            require(not self.stop_scan.is_set(), "Evaluation stopped. No release created.")
+            self.active_scan = (signature, "waiting", completed)
+            reply = self._send(settings, data)
+            completed += 1
+            require(not self.stop_scan.is_set(), "Evaluation stopped. No release created.")
+            return reply
+
+        try:
+            report = assurance.audit(cfg, pilot.candidate(cfg), send)
+            require(self.config == cfg and completed == plan["requests"], pilot.STALE)
+            pilot.save(self.db, cfg, plan, report, now())
+            return self.overview()
+        finally:
+            self.active_scan = None
+
+    def delegate_pilot(self, key, enable):
+        pilot.decide(self.db, self.config, key, enable, now())
+        return self.overview()
 
     def metrics(self):
         require(self.report, "Refresh project history first.")
@@ -498,20 +557,37 @@ class App:
                 if cfg["schedule"].get("review", "off") != "off":
                     auto_review.run_one(self, send, now)
                 return self.info()
+            release = pilot.current(self.db, cfg, now())
+            if (
+                not release
+                or release["state"] not in pilot.ACTIVE
+                or len(refs) <= discovery.batch_size(cfg)
+            ):
+                release = None
+            runtime = pilot.candidate(cfg) if release is not None else cfg
+            trial = release and release["state"] == "trial"
             plan, _ = discovery.preview(
                 self.db,
-                cfg,
+                runtime,
                 self.history,
                 refs,
                 True,
                 "automatic",
                 self.scan_scope(),
-                max_parts=status["remaining"],
+                max_parts=1 if trial else status["remaining"],
             )
             self.automatic_total = sum(len(part.refs) for part in plan.parts)
             # Keep the last pending ref until saved, so a short remainder can resume
             # even if it no longer meets the threshold that started the batch.
-            self._run_scan(plan, send, status["reason"], refs[-1])
+            self._run_scan(
+                plan,
+                send,
+                status["reason"],
+                refs[-1],
+                runtime=runtime,
+                release=release,
+                queued=len(refs),
+            )
             if self.stop_scan.is_set():
                 with self.db:
                     automatic.pause(self.db, project, "Stopped after this request.")
@@ -601,7 +677,10 @@ class App:
             raise Problem("Preview expired. Review the request again.")
         self._run_scan(plan, self.sender)
 
-    def _run_scan(self, plan, send, reason=None, deferred=None):
+    def _run_scan(
+        self, plan, send, reason=None, deferred=None, *, runtime=None, release=None, queued=None
+    ):
+        runtime = runtime or self.config
         token = plan.token
         total = sum(len(part.refs) for part in plan.parts)
         run = discovery.start_run(self.db, self.config, now(), total, reason)
@@ -617,7 +696,7 @@ class App:
                 require(self.scan_scope() == plan.scope, "Settings changed. Preview again.")
                 data, context, rows, matches = discovery.prepare_part(
                     self.db,
-                    self.config,
+                    runtime,
                     self.history,
                     part,
                     found | {k: v for k, v in plan.previous.items() if k not in found},
@@ -634,35 +713,55 @@ class App:
                             break
                     automatic.reserve(self.db, self.config, now())
                 self.active_scan = (token, "waiting", completed)
-                result = self._send(self.config["connection"], data, send)
-                self.active_scan = (token, "saving", completed)
-                saved = completed + len(rows)
-                with self.db:
-                    discovery.count_request(self.db, run, result)
-                    labels = discovery.save_scan(
-                        self.db,
-                        self.config,
-                        context,
-                        rows,
-                        matches,
-                        result,
-                        now(),
-                        recheck=part.recheck,
-                    )
-                    if reason:
-                        self.db.execute(
-                            "UPDATE discovery_schedule SET paused=NULL,deferred=? WHERE project=?",
-                            (None if deferred in part.refs else deferred, self.config["project"]),
+                with outcomes.execution(
+                    self.db,
+                    runtime,
+                    now(),
+                    "scan",
+                    data,
+                    len(rows),
+                    automatic=bool(reason),
+                    release=release["id"] if release else None,
+                    overflow=(queued or total) > completed + len(rows),
+                ) as record:
+                    result = self._send(runtime["connection"], data, send)
+                    self.active_scan = (token, "saving", completed)
+                    saved = completed + len(rows)
+                    with self.db:
+                        discovery.count_request(self.db, run, result)
+                        labels = discovery.save_scan(
+                            self.db,
+                            runtime,
+                            context,
+                            rows,
+                            matches,
+                            result,
+                            now(),
+                            recheck=part.recheck,
                         )
-                    combined = {**found, **labels}
-                    discovery.update_run(
-                        self.db,
-                        run,
-                        "complete" if saved == total else "running",
-                        saved,
-                        len(combined),
-                    )
-                completed, found = saved, combined
+                        if reason:
+                            self.db.execute(
+                                "UPDATE discovery_schedule SET paused=NULL,deferred=? WHERE project=?",
+                                (
+                                    None if deferred in part.refs else deferred,
+                                    self.config["project"],
+                                ),
+                            )
+                        combined = {**found, **labels}
+                        discovery.update_run(
+                            self.db,
+                            run,
+                            "complete" if saved == total else "running",
+                            saved,
+                            len(combined),
+                        )
+                    completed, found = saved, combined
+                    record["refs"] = part.refs
+                    outcomes.result(record, result, f"{len(labels)} findings", labels)
+                if release:
+                    pilot.maintain(self.db, self.config, now())
+                    if pilot.history(self.db, self.config)[0]["state"] not in pilot.ACTIVE:
+                        break
             if completed < total:
                 with self.db:
                     discovery.update_run(self.db, run, "stopped", completed, len(found))
@@ -670,6 +769,8 @@ class App:
             reason = str(exc) if isinstance(exc, Problem) else "Scan failed. Refresh and try again."
             with self.db:
                 discovery.update_run(self.db, run, "failed", completed, len(found), reason)
+            if release:
+                pilot.maintain(self.db, self.config, now())
             if not isinstance(exc, Problem):
                 raise Problem(reason) from exc
             raise
@@ -878,12 +979,110 @@ class App:
     def agent_configuration(self):
         require(self.config, "Choose a project.")
         self.configuration = configuration.Configuration(self)
-        return self.configuration.listing()
+        return {
+            **self.configuration.listing(),
+            "integrity": integrity.audit(self.configuration, self),
+        }
+
+    def preview_integrity(self, selection):
+        self.integrity_plan = None
+        data, context = integrity.request(self, selection)
+        settings = dict(self.config["connection"])
+        signature = digest([selection, settings, data])
+        if signature in self.integrity_cache:
+            return {"cached": self.integrity_cache[signature]}
+        token = secrets.token_hex(24)
+        self.integrity_plan = token, selection, settings, signature, context
+        return {"token": token, "endpoint": settings["endpoint"], "data": data, "allowed": False}
+
+    def analyse_integrity(self, token):
+        plan, self.integrity_plan = self.integrity_plan, None
+        if not plan or plan[0] != token or plan[2] != self.config.get("connection"):
+            raise Problem("Preview the integrity review again.")
+        _, selection, settings, signature, context = plan
+
+        def current():
+            data, _ = integrity.request(self, selection)
+            require(
+                digest([selection, settings, data]) == signature, "Evidence changed. Preview again."
+            )
+            return data
+
+        result = integrity.validate(self._send(settings, current()), context, selection)
+        current()
+        if len(self.integrity_cache) >= 32:
+            self.integrity_cache.pop(next(iter(self.integrity_cache)))
+        self.integrity_cache[signature] = result
+        return result
 
     def configuration_detail(self, asset):
         if self.configuration is None:
             raise Problem("Refresh the Library.")
         return self.configuration.detail(self, asset)
+
+    def harness_step(self, step, trail):
+        return harness_steps.Step(self, step, trail).detail()
+
+    def preview_step_request(self, step, trail, version, goal, note=False):
+        self.step_request = None
+        current = harness_steps.Step(self, step, trail)
+        require(current.version == version, harness_steps.REFRESH)
+        data, context = current.request(goal, note)
+        token = secrets.token_hex(24)
+        settings = dict(self.config["connection"])
+        self.step_request = token, step, trail, version, settings, data, context
+        return {
+            "token": token,
+            "endpoint": settings["endpoint"],
+            "data": data,
+            "allowed": True,
+            "harnessDraft": True,
+        }
+
+    def propose_step(self, token):
+        plan, self.step_request = self.step_request, None
+        if not plan or plan[0] != token or plan[4] != self.config.get("connection"):
+            raise Problem("Preview the harness request again.")
+        _, step, trail, version, settings, data, context = plan
+        require(harness_steps.Step(self, step, trail).version == version, harness_steps.REFRESH)
+        result = self._send(settings, data)
+        current = harness_steps.Step(self, step, trail)
+        require(current.version == version, harness_steps.REFRESH)
+        proposal = current.proposal(result, context)
+        if changes := proposal["changes"]:
+            proposal["preview"] = self.preview_step(step, trail, version, changes)
+        return proposal
+
+    def preview_step(self, step, trail, version, changes):
+        current = harness_steps.Step(self, step, trail)
+        current.config.step_plan = None
+        require(current.version == version, harness_steps.REFRESH)
+        edits, warnings = current.edits(changes)
+        token = secrets.token_hex(24)
+        current.config.step_plan = token, step, trail, version, changes, edits, warnings
+        return {
+            "token": token,
+            "warnings": warnings,
+            "changes": current.comparison,
+        }
+
+    def save_step(self, token, acknowledged=False):
+        config = self.configuration
+        if not config or not config.step_plan or config.step_plan[0] != token:
+            raise Problem("Preview the step changes again.")
+        _, step, trail, version, changes, edits, warnings = config.step_plan
+        require(
+            not warnings or acknowledged is True, "Review the impact on this harness before saving."
+        )
+        config.step_plan = None
+        current = harness_steps.Step(self, step, trail)
+        require(
+            current.version == version and current.edits(changes) == (edits, warnings),
+            harness_steps.REFRESH,
+        )
+        configuration.apply_edits(self, config.context, edits)
+        self.configuration = None
+        self.discard()
 
     def preview_configuration(self, asset, sha256, draft):
         if self.configuration is None:
@@ -929,7 +1128,7 @@ class App:
         with self.db:
             self.db.execute("DELETE FROM harnesses WHERE id=?", (harness_id,))
 
-    def harness_text(self, file_id, sha256, pattern=None):
+    def harness_behavior(self, file_id, sha256, pattern=None):
         source = (
             review_files.resolve(
                 self.db, self.home, self.config, file_id, pattern, harnesses.CATEGORY
@@ -939,7 +1138,7 @@ class App:
         )
         data = review_files.read(source)
         require(data["sha256"] == sha256, "Harness changed. Refresh before viewing it.")
-        return data["text"]
+        return semantics.analyse(source.path, data["text"])
 
     def attach_harness(self, key, version, harness_id, sha256):
         self._harness_detail(key, version)
@@ -991,15 +1190,19 @@ class App:
                 (self.config["project"], self.config["source"], key, dismissed),
             )
 
+        outcomes.action(self, now(), "Dismissed" if dismissed else "Restored", key)
+
     def confirm_discovery(self, key, version, action, expected=None):
         require(
             isinstance(action, str) and 0 < len(action.strip()) <= 2000,
             "Enter a next step of up to 2,000 characters.",
         )
         self._save_decision(key, version, False, action.strip(), expected)
+        outcomes.action(self, now(), "Edited step" if expected is not None else "Confirmed", key)
 
     def verify_discovery_fix(self, key, fix_id, outcome, note):
         verification.verify(self, key, fix_id, outcome, note)
+        outcomes.action(self, now(), outcome, key)
 
     def resolve_discovery(self, key, version, resolved):
         require(type(resolved) is bool, "Choose a resolution.")
@@ -1012,6 +1215,7 @@ class App:
             )
             raise Problem("A detected fix and successful verification are required.")
         self._save_decision(key, version, False, None)
+        outcomes.action(self, now(), "Reopened", key)
         if (
             not resolved
             and (fixes := verification.history(self, key))
@@ -1126,8 +1330,12 @@ class App:
         data = model.request(
             settings, discussion.payload(state["context"], question), state["prompt"]
         )
-        result = self._send(settings, data)
-        discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+        with outcomes.execution(
+            self.db, self.config, now(), "discussion", data, len(refs), pattern=key
+        ) as record:
+            result = self._send(settings, data)
+            discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+            outcomes.result(record, result, "Reply saved")
         return self.prepare_discussion(key, refs, context, plan.asset_selection)
 
     def clear_discussion(self, token):
@@ -1189,36 +1397,48 @@ class App:
         category = (detail["assessment"] or {}).get("classification")
         if assess:
             try:
-                response = self._send(settings, data)
-                return self._assess_discovery(key, refs, detail, context, response)
+                with outcomes.execution(
+                    self.db, self.config, now(), "assessment", data, len(refs), pattern=key
+                ) as record:
+                    response = self._send(settings, data)
+                    report = self._assess_discovery(key, refs, detail, context, response)
+                    outcomes.result(
+                        record, response, "Assessed" if report else "Insufficient evidence"
+                    )
+                    return report
             except Problem as exc:
                 discovery.record_attempt(
                     self.db, self.config, key, detail["version"], now(), str(exc)
                 )
                 raise
-        response = self._send(settings, data)
-        result = discovery.validate(response, refs)
-        if result is None:
-            return None
-        require(
-            category not in discovery.CLASSES or result["classification"] == category,
-            "Analysis changed the target category. Review the examples.",
-        )
-        diagnosis = {
-            **result,
-            "model": settings["model"],
-            "created": now(),
-            "version": detail["version"],
-        }
-        if context.get("current_assets"):
-            diagnosis["asset_context"] = digest(context["current_assets"])
-        with self.db:
-            self.db.execute(
-                """INSERT INTO discovery_feedback(project,source,pattern,diagnosis) VALUES(?,?,?,?)
-                   ON CONFLICT(project,source,pattern) DO UPDATE SET diagnosis=excluded.diagnosis""",
-                (self.config["project"], self.config["source"], key, json.dumps(diagnosis)),
+        with outcomes.execution(
+            self.db, self.config, now(), "diagnosis", data, len(refs), pattern=key
+        ) as record:
+            response = self._send(settings, data)
+            result = discovery.validate(response, refs)
+            if result is None:
+                outcomes.result(record, response, "No finding")
+                return None
+            require(
+                category not in discovery.CLASSES or result["classification"] == category,
+                "Analysis changed the target category. Review the examples.",
             )
-        return diagnosis
+            diagnosis = {
+                **result,
+                "model": settings["model"],
+                "created": now(),
+                "version": detail["version"],
+            }
+            if context.get("current_assets"):
+                diagnosis["asset_context"] = digest(context["current_assets"])
+            with self.db:
+                self.db.execute(
+                    """INSERT INTO discovery_feedback(project,source,pattern,diagnosis) VALUES(?,?,?,?)
+                       ON CONFLICT(project,source,pattern) DO UPDATE SET diagnosis=excluded.diagnosis""",
+                    (self.config["project"], self.config["source"], key, json.dumps(diagnosis)),
+                )
+            outcomes.result(record, response, "Diagnosed")
+            return diagnosis
 
     def _assess_discovery(self, key, refs, detail, context, response):
         category = (detail["assessment"] or {}).get("classification")
@@ -1606,6 +1826,8 @@ class App:
         }
 
     def discard(self):
+        self.integrity_plan = None
+        self.step_request = None
         self.workflow_plan = None
         self.install_plan = None
         self.previewed = None
@@ -1725,6 +1947,8 @@ class App:
         else:
             raise Problem("Invalid decision.")
         self.save(r)
+        if r.get("pattern"):
+            outcomes.action(self, now(), action, r["pattern"])
 
     def change(self, rid, undo=False):
         r = self.get(rid)
@@ -1780,6 +2004,9 @@ class App:
             "Write could not be verified. Inspect the working file.",
         )
 
+        if r.get("pattern"):
+            outcomes.action(self, now(), r["status"], r["pattern"])
+
     def reconcile(self, r):
         undo = r["status"] == "undoing"
         try:
@@ -1834,6 +2061,7 @@ class App:
                 "The fix changed. Review the current discovery.",
             )
             verification.verify(self, r["pattern"], fixes[0]["id"], outcome, note, ref, rid)
+            outcomes.action(self, now(), outcome, r["pattern"])
         self.save({**r, "outcome": outcome, "note": note, "follow_ref": ref})
 
     def delete(self, confirmation):
@@ -1841,6 +2069,7 @@ class App:
             confirmation == "DELETE", "Type DELETE to erase reviews and undo data for this project."
         )
         self.configuration = None
+        self.integrity_cache.clear()
         with self.db:
             self.db.execute(
                 "DELETE FROM configuration_versions WHERE project=?", (self.config["project"],)
@@ -1879,6 +2108,15 @@ class App:
             )
             self.db.execute("DELETE FROM discussions WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM discovery_runs WHERE project=?", (self.config["project"],))
+            self.db.execute(
+                "DELETE FROM discovery_executions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_actions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_pilots WHERE project=?", (self.config["project"],)
+            )
             self.db.execute(
                 "DELETE FROM harness_versions WHERE project=?", (self.config["project"],)
             )

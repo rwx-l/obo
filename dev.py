@@ -21,7 +21,7 @@ TITLE = "Obo · Development"
 READY = """(() => {
   if (document.querySelector('[role="dialog"], textarea, input:focus, nav [aria-expanded="true"]'))
     return null;
-  return document.querySelector('.app')?.dataset.resume || document.body.dataset.resume || 'Discoveries';
+  return document.querySelector('.app')?.dataset.resume || document.body.dataset.resume || 'Overview';
 })()"""
 
 

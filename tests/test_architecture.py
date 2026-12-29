@@ -1,10 +1,11 @@
 import json
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
-from obo import architecture, benchmark, discovery, guidance
+from obo import architecture, benchmark, configuration, discovery, guidance
 from obo import discovery_harness as harness
 from obo.common import Problem
 from obo.desktop import Bridge
@@ -39,8 +40,8 @@ def test_only_explicit_harness_review_includes_the_selected_diagram(workspace):
     (f.project / "runner.py").write_text("def execute():\n    agent.run(local_only_call())\n")
     item = next(i for i in f.app.agent_configuration()["items"] if i["absolute"] == str(path))
     detail = f.app.configuration_detail(item["id"])
-    assert marker in detail["source"]
-    assert "local_only_call" in json.dumps(detail["diagram"])
+    assert marker in str(detail["diagram"]) and not detail["source"]
+    assert "local_only_call" not in json.dumps(detail)
     assert (
         "local_only_call"
         not in f.app.db.execute(
@@ -149,13 +150,16 @@ def test_diagram_only_diff_requires_consent(workspace, action):
     path.write_text("# Flow\n" + before)
     app = workspace.app
     item = next(i for i in app.agent_configuration()["items"] if i["absolute"] == str(path))
-    draft = app.preview_configuration(item["id"], item["sha256"], "# Flow\n" + after)
-    assert draft["workflow"]["diagramOnly"]
-    args = ("manual", draft["token"], draft["workflow"]["signature"])
+    with pytest.raises(Problem, match="step editor"):
+        app.preview_configuration(item["id"], item["sha256"], "# Flow\n" + after)
+    check = configuration.checked_edit(
+        app, path, configuration.HARNESS, path.read_text(), "# Flow\n" + after, None
+    )
+    assert check.report["diagramOnly"]
     with pytest.raises(Problem, match="Only diagram"):
-        app.preview_workflow(*args)
-    shared = app.preview_workflow(*args, diagram=True)
-    diagrams = json.loads(shared["data"]["messages"][1]["content"])["authored_diagrams"]
+        check.request(app.config["connection"], False, "", False)
+    shared = check.request(app.config["connection"], False, "", True)
+    diagrams = json.loads(shared["messages"][1]["content"])["authored_diagrams"]
     assert "".join(diagrams["original"]) == before
     assert "".join(diagrams["proposed"]) == after
     assert not workspace.calls
@@ -171,15 +175,17 @@ def test_builtin_diagrams_are_local_and_linked(workspace):
             flows[item["name"]] = {n["id"]: n for n in flow["nodes"]}
             for node in flow["nodes"]:
                 assert "missingAsset" not in node
-                if "code" in node:
-                    assert node["definition"]["line"] > 0
+                assert "code" not in node and "definition" not in node
+                if "linked" in node:
+                    assert node["linked"]
+                    assert f.app.harness_step(node["step"], [])["behavior"]["rows"]
                 if "assetId" in node:
                     assert assets[node["assetId"]]["origin"] == "Obo built-in"
     assert set(flows) == {Path(name).name for name in guidance.HARNESSES}
     scan = flows["discovery.md"]
     assert assets[scan["prompt"]["assetId"]]["name"] == "Discovery scan"
     assert assets[scan["check"]["assetId"]]["name"] == "Discovery finding format"
-    assert "check_assessment" in {c["name"] for c in scan["check"]["definition"]["calls"]}
+    assert "check_assessment" not in str(scan)
     context = scan["context"]["context"]
     assert context[guidance.SETUP].keys() == {"navigation"}
     assert context["exchanges"][0]["request"] == "Run tests"
@@ -204,7 +210,7 @@ def test_diagrams_stay_in_checkout_and_flag_changes(workspace):
     first = diagram()
     assert not first.get("changed")
     prompt = next(n for n in first["nodes"] if n["id"] == "prompt")
-    assert prompt["definition"]["calls"] == [{"name": "assemble", "line": 2}]
+    assert prompt["linked"] and "assemble" not in str(prompt.get("definition"))
     module.write_text("def request():\n    send()\n")
     assert diagram()["changed"] and diagram()["changed"]
     path.write_text(path.read_text().replace("Select exchanges", "Collect examples"))
@@ -232,7 +238,7 @@ def test_project_diagram_links_only_to_inventory(workspace):
     ids = {Path(a["absolute"]): a["id"] for a in items}
     a, b = f.app.configuration_detail(ids[path])["diagram"]["nodes"]
     assert a["assetId"] == ids[f.project / "AGENTS.md"]
-    assert a["definition"]["calls"] == [{"name": "agent.run", "line": 2}]
+    assert a["linked"] and "Request an agent response" in str(f.app.harness_step(a["step"], []))
     assert "assetId" not in b and "missingAsset" in b
     assert not f.calls
 
@@ -267,13 +273,12 @@ def test_project_harness_overview_uses_local_text_and_respects_fences(workspace)
     assert detail["harnessBlocks"] == [
         {"kind": "heading", "text": "Local"},
         {"kind": "table", "header": ["Case", "Result"], "rows": [["Run", ""]]},
-        {"kind": "code", "text": "count = 1"},
         {"kind": "text", "text": "More context."},
     ]
-    assert detail["source"] == path.read_text()
+    assert not detail["source"] and "count = 1" not in str(detail)
 
 
-def test_discovery_defaults_and_source(workspace):
+def test_discovery_defaults_and_behavior(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     bridge = Bridge(workspace.app, lambda *args: None)
     with pw.sync_playwright() as runtime:
@@ -301,13 +306,11 @@ def test_discovery_defaults_and_source(workspace):
             page.set_viewport_size({"width": width, "height": 660})
             assert page.locator(".configBody").evaluate("el => el.scrollWidth <= el.clientWidth")
         click("Select exchanges")
-        click("Source")
-        pw.expect(view).to_be_hidden()
-        pw.expect(table).to_be_hidden()
-        source = page.get_by_label("Harness source")
-        assert source.text_content() == guidance.read(harness.DOCUMENT)
+        assert not page.get_by_role("button", name="Source", exact=True).count()
+        click("Behavior")
+        pw.expect(view.get_by_label("Operation behavior")).to_be_visible()
+        pw.expect(view).not_to_contain_text("discovery.py")
         click("Overview")
-        pw.expect(source).to_have_count(0)
         pw.expect(table).to_be_visible()
         pw.expect(view.get_by_role("button", name="Select exchanges")).to_have_attribute(
             "aria-pressed", "true"
@@ -330,13 +333,21 @@ def test_flow_navigation(workspace):
         click("Harnesses")
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         view = page.get_by_role("region", name="Harness flow")
-        view.get_by_text("Detected section order").wait_for()
+        sections = view.get_by_text("Detected section order")
+        sections.wait_for()
+        pw.expect(view.get_by_role("list")).to_be_hidden()
+        for width in (800, 940, 1280):
+            page.set_viewport_size({"width": width, "height": 660})
+            for selector in (".configBody", ".flowScroll"):
+                assert page.locator(selector).evaluate("el => el.scrollWidth <= el.clientWidth")
         pw.expect(view.locator(".flowEdges path")).to_have_count(10)
-        click("Detected calls")
-        click("model.request")
+        click("Behavior")
+        view.get_by_label("Operation", exact=True).select_option(label="Assemble request")
         pw.expect(view.locator(".flowInfo strong")).to_have_text("Assemble request")
-        click("Authored flow")
+        click("Overview")
         click("Discovery scan")
+        sections.click()
+        pw.expect(view.get_by_role("list")).to_be_visible()
         click("Checks what’s still needed")
         page.get_by_role("heading", name="Checks what’s still needed").wait_for()
         click("Back to Discovery")
@@ -344,9 +355,15 @@ def test_flow_navigation(workspace):
         view.get_by_text("Inspect request data").click()
         pw.expect(view.locator("pre")).to_contain_text("previous_classifications")
         click("Validate patterns")
-        click("Detected calls")
-        pw.expect(view.locator(".flowCalls")).to_contain_text("check_assessment")
-        click("Authored flow")
+        click("Behavior")
+        pw.expect(view.locator(".behaviorRows")).to_contain_text("Return")
+        pw.expect(view).not_to_contain_text("check_assessment")
+        click("Failures")
+        pw.expect(view.locator(".behaviorRows")).not_to_contain_text("Return")
+        click("All")
+        if folder := os.getenv("OBO_TEST_CAPTURE", ""):
+            view.screenshot(path=Path(folder) / "behavior.png")
+        click("Overview")
         click("Open Discovery finding format")
         page.get_by_role("heading", name="Discovery finding format").wait_for()
         click("Back to Discovery")
@@ -374,9 +391,13 @@ def test_harness_review_diagram_checkbox_rebuilds_preview(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Discoveries")
         click("Problems encountered")
         click("Browse harnesses")
         page.get_by_label("Search Library").fill("sample.md")
+        click("Attach to discovery")
+        click("Discoveries")
+        click("Problems encountered")
         click("Review changes")
         checkbox = page.get_by_label("Include Mermaid diagrams", exact=False)
         pw.expect(checkbox).not_to_be_checked()
@@ -395,7 +416,7 @@ def test_harness_review_diagram_checkbox_rebuilds_preview(workspace):
         browser.close()
 
 
-def test_workflow_review_diagram_checkbox(workspace):
+def test_description_preview_hides_diagram_syntax(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     folder = workspace.project / "harnesses"
     folder.mkdir()
@@ -411,19 +432,11 @@ def test_workflow_review_diagram_checkbox(workspace):
         click("More")
         click("Library")
         page.get_by_label("Search Library").fill("example.md")
-        click("Edit")
-        page.get_by_label("Configuration source").fill(path.read_text().replace("once", "twice"))
-        click("Preview diff")
-        page.get_by_text("Optional model review", exact=True).click()
-        checkbox = page.get_by_label("Include Mermaid diagrams", exact=False)
-        pw.expect(checkbox).not_to_be_checked()
-        click("Preview workflow review")
-        preview = page.get_by_role("dialog", name="Review model request")
+        click("Edit step")
+        page.get_by_label("Step description", exact=True).fill("Run twice.")
+        click("Preview changes")
+        preview = page.get_by_role("dialog", name="Review step changes")
         pw.expect(preview).to_contain_text("Run twice.")
-        pw.expect(preview).not_to_contain_text("Diagram-only text")
-        click("Back")
-        checkbox.check()
-        click("Preview workflow review")
-        pw.expect(preview).to_contain_text("Diagram-only text")
+        pw.expect(preview).not_to_contain_text("graph TD")
         assert not workspace.calls
         browser.close()
