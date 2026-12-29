@@ -11,7 +11,10 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
 2. Compare the two sets of scores. Count lost measurements, additional false
    positives and regressions. Treat unchanged inputs, ties and missing
    comparisons as insufficient support. A larger input alone proves only
-   that more context fits.
+   that more context fits. For an audit study, verify that the targeted
+   case changed from Fail to Pass and that the candidate passed the control.
+   The synthetic case tests a decision associated with the defect type.
+   It cannot verify the original conversation or every claim in the reply.
 3. For a batch trial, inspect all four replays in Overview. Check exact
    grouping, requests saved and elapsed time. Check whether scheduled scans
    met their goals and whether a later rating reversed the rollout.
@@ -19,7 +22,10 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
    setting and adoption time. Compare goals, corrections, recurrences, time
    and token use with the baseline. Check the workload and sample sizes.
    Keep unrated requests and missing usage unknown. Use **History → Live
-   changes** to see the evidence when the status changed.
+   changes** to see the evidence when the status changed. For an adopted
+   audit study, check its number and the later flagged requests. Follow a
+   reopened investigation in Direction. Without later audits, recurrence
+   remains unknown.
 
 Report the strongest evidence for and against the change, the remaining
 uncertainty and one next action. Preserve the current mandate and approvals.

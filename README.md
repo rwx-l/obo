@@ -162,8 +162,10 @@ leaves the human goal rating unknown.
    reopening, recurrence or missed goal can open a quality study under
    the current mandate. Links suggest what to investigate and cannot
    establish cause. **Goal met** removes that request from the study
-   evidence. Batch trials stay separate. Audit judgments never change
-   ratings, settings, files or rollout decisions.
+   evidence. A [targeted experiment](#test-a-reported-defect) checks the
+   type of defect on synthetic examples. Batch trials stay separate.
+   Audit judgments never change ratings, settings, files or rollout
+   decisions.
 
 Each check or audit uses one request and shares the daily cap, pause
 controls and Codex reserve. Usage limits or charges apply. Scans, source
@@ -205,9 +207,10 @@ ratings. The reviewer and workload can change between samples.
   calls per exchange or a higher goal rate against at least three earlier
   requests with known outcomes. A gain describes the sample only.
 
-**History → Live changes** keeps a snapshot when the status, phase or
-recommended action changes. Ratings can change later results. Only the
-existing [trial safeguards](#try-a-scheduled-scan-improvement) can restore
+**History → Live changes** keeps a snapshot when the status, phase,
+recommended action or linked study evidence changes. Ratings can change
+later results. Only the existing
+[trial safeguards](#try-a-scheduled-scan-improvement) can restore
 a delegated limit automatically. A review flag leaves manually adopted
 settings in place.
 
@@ -230,15 +233,17 @@ Choose **Settings → Discovery experiments** with a model connected, then
 For example, when a discussion omits an earlier review code, Obo can test
 whether retaining two turns restores recall. The planner receives the
 objective, aggregate observations, allowed limits and up to three recent
-results for the same operation and configuration. It can decline. Obo skips
-a change already measured in those results. Missed goals and benchmark
+results for the same operation and configuration. Audit studies use prior
+results for the same defect type and test suite. The planner can decline.
+Obo skips a change already measured in those results. Missed goals and benchmark
 regressions can also trigger comparisons. Provider failures, slower scans,
 repeated edits and asset problems stay in Direction for investigation.
 
 Each comparison uses one planning request, then replays the affected
 operation on both versions. At default batch size this totals 11 requests
-for scan quality, 9 for other operations or 13 for a larger batch. The
-model receives built-in prompts, menu layout and synthetic examples.
+for scan quality, 9 for other operations or 13 for a larger batch.
+Audit studies add four requests for the target and control. The model
+receives built-in prompts, menu layout and synthetic examples.
 Conversation excerpts and answer keys stay out of experiment requests.
 Usage limits or charges apply. Scans, reviews, scheduled benchmarks and live audits take
 priority. Experiments use at most one request per remaining scheduler check
@@ -256,6 +261,42 @@ same trial on the same configuration. Check live ratings and corrections in
 **Progress** before inferring that synthetic gains carried over. The
 [research notes](docs/autonomous-improvement-research.md) explain the design
 and describe further experiments.
+
+### Test a reported defect
+
+Open **Evolution → Experiments** after a corroborated audit. With model
+comparisons enabled, Obo adds a target case and a contrasting control to
+each side of the usual comparison. This costs four additional requests
+under the same daily cap. Only the operation and issue label select the
+built-in examples. The experiment never replays the private exchange.
+
+| Audit issue | Decision tested |
+| --- | --- |
+| Missed finding | Detect a shared rule that needs correction. |
+| Unnecessary recommendation | Leave a satisfied requirement alone. |
+| Inaccurate result | Distinguish a missing system prompt requirement from an error in the shared rule. |
+| Unsupported claim | Withhold a change when the evidence establishes no defect. |
+
+The first two cases are controls for each other, as are the last two.
+The scorer checks scan findings and grouping, assessment and diagnosis
+categories, or a discussion answer chosen from three options. A scan
+needs room for two exchanges to test the category. These checks cover
+one decision per case. They cannot verify free-form explanations or
+establish that the original problem is fixed.
+
+A supported candidate must change the target request, turn its **Fail**
+into **Pass**, pass the control and avoid regressions on the other measures.
+A gain in another score alone is inconclusive. Adoption still requires
+your approval.
+
+When you adopt the exact tested settings from the same baseline with the
+supporting audit evidence still present, **Progress → Live changes** shows
+the study number. For 30 days, a later audit of the same operation and
+defect type with a missed goal, correction or reported recurrence reopens
+the investigation in **Direction**. **Goal met** overrides that evidence.
+Pausing quality suspends the study. Another adoption ends the comparison.
+Obo uses existing audit results and never enables sampling on its own.
+Without later audits, recurrence is unknown.
 
 ### Run additional model benchmarks
 

@@ -27,8 +27,10 @@ flowchart TD
     plan --> assess[Compare priorities and measured outcomes]
     plan --> study[Prepare Discovery experiments]
     %% asset study self-improvement.md
-    assess --> follow[Check live results after each change]
+    audits --> follow[Check live results after each change]
+    follow --> plan
     follow --> journal[Record changes in Evolution]
+    assess --> journal
     %% asset assets integrity.md
     %% code recent improvements.py#live_checks
     %% code synthetic improvements.py#context_checks
@@ -56,3 +58,8 @@ request after checking its judgments on five synthetic cases. An audit can
 motivate a study with a defect flag and a linked correction, recurrence or missed
 goal. A human success rating overrides the flag for planning. Trial results
 stay separate. The reviewer cannot grade an experiment or authorise a rollout.
+
+For an adopted audit study, check the same operation and defect type for
+30 days. Reopen the investigation under the current mandate only when a
+later audit has supporting evidence. Exclude trials and stop at the next
+adoption. A repeat flag cannot restore or deploy settings.
