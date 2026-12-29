@@ -1,11 +1,9 @@
 # Interactive Codex
 
 Start the local Codex CLI in the selected project directory. In development,
-also allow the trusted Obo checkout. Start each directory in **Read-only**
-unless the user selects **Workspace write**. Remember the selected profile
-for that directory until Obo closes.
+also allow the trusted Obo checkout. Reuse one terminal per directory.
 
-Set the working directory, sandbox and on-request approvals explicitly.
+Set the working directory, workspace-write sandbox and on-request approvals.
 Route approvals to the user. Keep the user's CLI sign-in and model settings.
 Run without the shared daemon or alternate screen. Keep terminal input and
 output inside the native terminal. Ask before closing the window while
@@ -27,15 +25,15 @@ flowchart TD
     run --> ended[Session ended]
     ended --> restart[Offer manual restart]
     %% code select terminal.py#select
-    %% note select Choose the last launch profile for the folder or default to read-only.
-    %% Failures select Reject unknown profiles and missing terminal support.
+    %% note select Open the active project or the trusted development checkout.
+    %% Failures select Reject other folders, extra launch arguments and missing terminal support.
     %% code session terminal.py#_show
-    %% note session Look up the terminal by directory and launch profile.
-    %% State session Switching profiles leaves the other terminal and its permissions unchanged.
+    %% note session Look up the terminal by directory.
+    %% State session Switching directories leaves the other terminal running.
     %% note reuse Show the existing terminal, including its history and any restart button.
     %% code start terminal.py#launch_args
-    %% note start Check the directory and locate Codex on every launch. Set the selected sandbox and on-request approvals.
+    %% note start Check the directory and locate Codex on every launch. Set workspace write access and on-request approvals.
     %% Concurrency run Start asynchronously with the configured startup timeout.
     %% Failures ended On failure or exit, disable input.
-    %% note restart Recheck the directory and CLI before opening a fresh session with the same profile.
+    %% note restart Recheck the directory and CLI before opening a fresh session in the same directory.
 ```
