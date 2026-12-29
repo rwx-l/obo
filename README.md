@@ -824,8 +824,9 @@ than 512,000 characters.
 
 Open **More → Library → Harnesses → Discovery**. Choose
 **Scan**, **Assessment**, **Diagnosis** or **Discussion** to inspect a workflow.
-The **Authored flow** opens on the scan. Select **Discovery scan** to
-inspect the prompt sections in assembly order. Open any section and use
+The **Authored flow** opens on the scan. Select **Discovery scan** and expand
+**Detected section order** to inspect the prompt sections in assembly order.
+Open any section and use
 **Back to Discovery** to return to the same step. Select **Request context**
 and expand **Inspect request data** to see an example built by the running app with
 synthetic messages and the current menu layout. **Validate patterns** links to
