@@ -9,10 +9,10 @@ State the decision and baseline. Record the provider, model, prompt version,
 sample size and time window. Set the acceptable loss of useful discoveries
 before comparing speed or cost. Flag any threshold the user hasn't set.
 
-1. Check **Metrics → Performance** for throughput, median and p95 duration,
-   estimated backlog time, quota failures and reported tokens per exchange.
-   Report the coverage of token data. A MiniLM threshold is a reason to run
-   a comparison, never evidence that a switch will help.
+1. Check **Evolution → Progress** for outcomes, request failures and scan
+   time per exchange. Inspect **History → Evidence** for individual requests.
+   Report the coverage of token data. A slowdown warrants investigation
+   before changing the model or adding a filter.
 2. Compare both versions on the same labelled exchanges. Include cases with
    no expected finding, related requests in one conversation and similar
    requests that should stay separate. Keep the answer key out of the prompt.

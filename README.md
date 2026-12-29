@@ -1,65 +1,49 @@
 # Obo
 
-Obo helps you measure and improve AI agents. The first agent it manages is
-its own Discovery harness, which looks for recurring problems in your Codex
-history. **Overview** opens with the active project's results, time spent on
-requests, and decisions that need your attention.
+Obo opens **Codex** in the active project. Work in the interactive CLI and
+switch to **Evolution** to review what Obo has learned from your corrections.
+Switching tabs preserves the terminal session. The project selector and
+**Settings** are available from either tab.
 
-In **Discoveries**, compare the agent’s replies with your corrections, discuss
-a fix, review a change to one file at a time and record whether it worked.
-Open **More** for Conversations, Library, Improvement history and Deployments.
-In **More → About**, explore how the history indexer, scheduler and Discovery
-harness work together. **Agent engineering** walks through choosing and
-verifying a change when an agent repeatedly misses a requirement.
+### Review improvements in Evolution
 
-Open **Codex** beside Discoveries to run the interactive CLI in a full-width
-tab. Closing Obo leaves any coding agents you started outside Obo running.
+- **Direction** brings project findings and Obo's own Discovery objectives
+  together. Open a finding under **Needs attention** to inspect evidence,
+  discuss a fix, or review a proposed edit. **Awaiting verification** lists
+  applied changes that need a fresh test. A dot on the Evolution tab flags
+  work to review.
+- **Progress** shows fix outcomes, recurring issues, human decisions,
+  request failures, time per exchange and experiment usage. Goal rates use
+  rated requests. Only conclusive fix checks count toward fix success.
+  A model judgment stays separate from a user verification.
+- **History** lets you search findings and file changes, reopen a finding,
+  inspect a saved review or undo an applied change. Expand **Analysis history**
+  for recent scans. The Evolution journal tracks priorities, objectives,
+  experiments and rollouts.
 
-Open **Metrics** to see the active project's conversation activity over the
-last 7 or 30 days. Select a bar to open that day's turns in Conversations.
-The period only changes the chart. Analysis coverage and discovery counts
-use the full indexed history. Fix outcomes include all currently applied
-changes in the project's improvement history. Viewing metrics uses local
-data and requires no model connection.
+Select **Edit priorities** to change the order of Discovery goals. Open a
+study from an objective or choose **Experiments** in Direction or Progress
+to inspect trials, run a benchmark or restore a delegated scan limit.
+Model requests, automation and rollout permissions remain separate.
 
-### Read the Discovery overview
+Under **History → Evidence → Live requests**, expand a request to inspect
+settings, model, input fingerprint, component versions and linked findings.
+Scan requests also link to source exchanges. Use **Did this request meet
+its goal?** to record the result. Decisions link to the latest completed
+operation for a finding. A link alone cannot establish causation.
 
-**Needs attention** opens the selected finding in Discoveries. For a
-resolved finding, check whether a person verified the fix or a model judged
-the requirement satisfied. You can inspect the evidence and reopen the
-finding from there.
-
-Overview shows scores for today and the preceding six UTC days. It adds
-the previous seven days when that period has activity. Expand **How scores
-are calculated** for definitions. The current day can be incomplete.
-Scores without a sample in either week stay hidden. New requests and decisions
-start counting when you install this version. Existing findings retain their
-recorded state. The numbers cover this project and history folder, including
-changes of model or settings within the period.
-
-| Measure | How to read it |
-| --- | --- |
-| Goals met | Requests marked **Goal met** out of requests rated met or missed, grouped by request date. The latest rating counts. Unknown results stay out of the denominator. |
-| Successful fix checks | Reported successes out of successes and recurrences recorded during the period. A model judgment, an inconclusive check and a completed request cannot establish success. |
-| Human decisions | Recorded actions including ratings, dismissals, next steps, review decisions, application, undo and verification. Each action counts once regardless of time spent. |
-| Time per exchange | Total scan request time, including failed attempts, divided by exchanges in completed requests. Time by operation includes validation and saving. |
-| Failed or interrupted | Failed and interrupted live requests out of attempts. A valid response with no finding counts as completed. |
-
-In **Evidence → Live requests**, expand a request to inspect its settings,
-input fingerprint, model label, component versions and associated findings.
-Scan requests also link to the source exchanges. Use **Did this request
-meet its goal?** to record the result. A decision links to the latest
-completed operation involving that finding. This association alone cannot
-establish which change caused the outcome.
+Open a citation for surrounding messages. For manual reviews, choose
+**Direction → Find evidence**. Use **Settings → Agent files** to inspect
+instructions, register harnesses or check integrity. Settings includes
+guides to indexing, scheduling, Discovery and agent engineering.
 
 ### Continuous improvement
 
 Obo looks for improvements to Discovery by default. It checks the active
-project at startup, on project switches, when you open **Overview** or
-**Evolution** and every five minutes while Obo is open. A dialog defers
-the periodic check. This works offline and with manual conversation scans.
+project at startup, on project switches, when you open **Evolution** and
+every five minutes while Obo is open. A dialog defers the periodic check. This works offline and with manual conversation scans.
 
-**Overview** shows the last check time. Open **Harness checks → Suggested
+**Evolution** shows the last check time. Open **Experiments → Harness checks → Suggested
 improvements** when it appears to see the evidence and the next step.
 Each check replaces the suggestions, so corrected ratings and changes to
 the active configuration can clear a recommendation.
@@ -92,9 +76,9 @@ the local check without using a model.
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
 | Progress | Sampled audits, live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
-| Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Open Overview to inspect or restore a rollout. |
+| Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
-| Mandate | Reorder or pause the five standing priorities, then **Save mandate**. Keep at least one active. Each revision applies to this project and history folder. |
+| Edit priorities | Reorder or pause the five standing priorities, then **Save priorities**. Keep at least one active. Each revision applies to this project and history folder. |
 
 The planner starts with accuracy and reliability, followed by human effort,
 capabilities, computation and speed. It combines suggestions with confirmed
@@ -172,7 +156,7 @@ leaves the human goal rating unknown.
 Each check or audit uses one request and shares the daily cap, pause
 controls and Codex reserve. Usage limits or charges apply. Scans, source
 reviews and scheduled benchmarks run first. Audits precede experiments.
-A request error pauses scheduled work. Check the message in Overview
+A request error pauses scheduled work. Check the message in Evolution → Direction
 before resuming. Failed live samples are discarded. **Delete reviews**
 removes the project's saved checks and audits.
 
@@ -219,9 +203,9 @@ settings in place.
 ### Let Self-Improvement test a change
 
 Open **Evolution → Experiments** to see which Discovery setting Obo is
-testing and why. Use **Mandate** to reorder or pause priorities. Active
+testing and why. Use **Edit priorities** to reorder or pause priorities. Active
 studies resume before new ones. Pausing a priority suspends its studies.
-To end a running batch trial, use **Restore original limit** in Overview.
+To end a running batch trial, use **Restore original limit** in Evolution → Experiments.
 
 Choose **Settings → Discovery experiments** with a model connected, then
 **Save and index**. Benchmark permission is separate.
@@ -229,7 +213,7 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Setting | What Obo can do |
 | --- | --- |
 | Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
-| Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Overview. |
+| Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Evolution → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
 **Evolution → Experiments → Discussion history** appears when there are
@@ -278,7 +262,7 @@ Usage limits or charges apply. Scans, reviews, scheduled benchmarks and live aud
 priority. Experiments use at most one request per remaining scheduler check
 while Obo is open and share the daily cap. Obo saves validated synthetic
 replies locally to resume across restarts. An error or stop pauses scheduled
-requests. Review the reason and resume in Overview.
+requests. Review the reason and resume in Evolution → Direction.
 
 Local scoring requires a gain with no regression. A tie or unchanged
 requests cannot support a recommendation. The batch test separately
@@ -416,7 +400,7 @@ gets local integrity checks and affects model evaluations only if loaded
 as part of the running app. A new connection or suite starts a separate
 baseline for this project and history folder.
 
-Open **Overview → Harness checks → Discovery evaluations** for progress
+Open **Evolution → Experiments → Harness checks → Discovery evaluations** for progress
 and scores. Expand an operation to compare its last two completed versions.
 The scan repeats the same cases, reverses them and splits the batch. Other
 operations repeat a positive and a negative case twice. A pass requires
@@ -428,19 +412,19 @@ Evaluations never adopt settings or change project files.
 
 Obo saves validated synthetic replies locally until the operation finishes
 so it can continue across restarts and daily limits. An error, interruption
-or manual stop pauses scheduled requests. Check the reason in Overview and
+or manual stop pauses scheduled requests. Check the reason in Evolution → Direction and
 choose **Resume scheduled requests** to continue. Uncheck the option in
 Settings to stop evaluations. **Delete reviews** clears saved scores and
 unfinished evaluations for the project.
 
 ### Try a scheduled scan improvement
 
-**Scheduled scan improvements** appears in Overview when Obo has a proposal
+**Scheduled scan improvements** appears in Evolution → Experiments when Obo has a proposal
 or a past evaluation. The pilot aims to use fewer requests without losing
 correctly grouped findings.
 Delegation starts off. You can run the evaluation without approving a rollout.
 
-1. **Measure the bottleneck.** Overview looks at up to 20 completed scans
+1. **Measure the bottleneck.** Obo looks at up to 20 completed scans
    at the configured batch limit in the last 30 days, matching the project,
    history folder, worktrees, connection and harness version. It needs two
    full requests and at least one with exchanges left in the queue. For
@@ -478,32 +462,8 @@ and action records, evaluation history and delegation.
 
 ### Evaluate discovery
 
-Open **Metrics → Performance** to see whether discovery is keeping
-up. Obo checks the last seven UTC calendar days within the 20 attempts
-retained for this project and history folder. It filters by provider
-(Codex or API) when connected. Only completed scans contribute to timings.
-
-**Benchmark MiniLM** appears when any of these suggested thresholds is met.
-
-- Completed scans that started on one UTC day took at least five minutes in total.
-- Clearing pending exchanges would take at least five minutes at the measured
-  rate (total exchanges divided by total scan time, after five completed scans).
-- At least two scans failed because of provider quota or rate limits.
-
-The estimate assumes similar batches and excludes waiting for a daily reset.
-The minimum request count assumes full batches of 12 where possible.
-Obo's automatic request allowance is separate from provider quota and charges.
-The flag suggests comparing speed, request volume and
-missed discoveries on the same exchanges before adopting a local filter.
-It never changes how Obo analyses exchanges.
-
-P95 uses the nearest rank among completed scans. Request counts and token
-totals start with new scans. Older attempts still contribute to timings.
-The panel shows how many exchanges have request counts and how many requests
-reported token usage. Missing usage stays unknown. Tokens can include cached
-input and do not establish cost.
-
-**Metrics → Quality** shows review and fix outcomes. Use **Benchmarks** to
+Open **Evolution → Progress** for review and fix outcomes. Expand
+**Experiments → Benchmarks** to
 compare discoveries against labelled examples. **Earlier ratings** keeps
 historical model and manual ratings separate while the evidence still matches.
 
@@ -519,7 +479,7 @@ resolution for currently resolved discoveries with both timestamps.
 
 ### Benchmark a model or prompt
 
-Open **Metrics → Benchmarks → Preview benchmark**. Check the 12 synthetic
+Open **Evolution → Experiments → Benchmarks → Preview benchmark**. Check the 12 synthetic
 exchanges and expected labels before running. The two examples for each of
 the five improvement categories should form a pair. Two examples should
 produce no finding. Each exchange stands for a different session.
@@ -565,7 +525,7 @@ including missed findings, request counts and elapsed time.
 
 ### Compare Discovery settings
 
-Open **More → Library → Harnesses → Discovery → Settings and evaluation**.
+Open **Settings → Agent files → Harnesses → Discovery → Settings and evaluation**.
 Change a setting and choose **Review changes**. Obo shows the active and
 proposed values and how many manual model requests an evaluation would use.
 Previewing and adopting settings are local actions. An evaluation uses the
@@ -614,7 +574,7 @@ clears these histories and preserves the active settings.
 
 ### Test optional instructions offline
 
-Open **Metrics → Benchmarks → Instruction selection experiment**. Choose
+Open **Evolution → Experiments → Benchmarks → Instruction selection experiment**. Choose
 one workflow and one optional section. Use cases where Obo normally includes
 that section. Score the same case with and without it, keeping the provider,
 model, prompt version, settings and success criteria fixed. Choose a context
@@ -687,7 +647,8 @@ to return to the project session. If Obo itself is the active project,
 
 ## Use Codex inside Obo
 
-With `codex` on your PATH, select **Codex** to open the active project.
+With `codex` on your PATH, Obo starts the CLI in the active project after
+setup and on launch. If the CLI is unavailable, you can still use Evolution.
 The interactive CLI starts with workspace write access and on-request
 approvals. It can edit project files independently of Obo’s review and undo
 workflow. Obo sends approval requests to you.
@@ -742,7 +703,7 @@ may undercount when tracking first starts and can differ from billing.
 reserve of 1–99% to check limits before each automatic discovery request.
 Obo pauses when any Codex window reaches the reserve or limits are unavailable.
 Requests already underway can cross the threshold. Manual requests are
-unaffected. Use **Resume automatic discovery** in Discoveries to retry.
+unaffected. Use **Resume automatic discovery** in Evolution → Direction to retry.
 Saving 0 disables protection.
 
 ## Folder settings
@@ -770,7 +731,7 @@ Obo keeps one Library across projects. **Settings → Local Library** shows
 its path, normally `$XDG_STATE_HOME/obo/skills` or `~/.local/state/obo/skills`.
 Each skill has its own folder containing `SKILL.md` with a YAML name and
 description. To bring in an existing skill, copy its folder here, including
-supporting files, then refresh **More → Library → Skills**.
+supporting files, then refresh **Settings → Agent files → Skills**.
 
 Obo reviews and edits only its local copy. Saving a skill does not install
 it into a project or make it available to a running agent. Skills found in
@@ -781,17 +742,13 @@ Existing external checkouts and their files stay on disk after an upgrade.
 Obo no longer uses those checkouts as writable skill sources. Back up the
 Library with your other local files. **Delete reviews** leaves skills intact.
 
-### Compare project installations
-
-**More → Deployments** shows the skills found in saved projects, including
-their worktrees and previously observed working directories. Search by name
-or path. Select a row to inspect the file location or find related turns in
-the active project. Duplicate names and different file contents are flagged.
-A partial scan means some folders could not be checked. The view is read-only.
+When you review a proposed skill change, Obo checks saved projects for
+duplicate skill names and different versions. Check the target path before
+applying a change. Obo reports folders it could not check.
 
 ## Discover improvements
 
-**Overview** opens after setup. Choose **Settings → Model connection**,
+**Codex** opens after setup. Choose **Settings → Model connection**,
 select **Codex subscription** or a **Chat Completions API**, then **Save and
 index**. With the model off, you can still search conversations and inspect
 saved discoveries. Only the model identifies patterns.
@@ -834,9 +791,9 @@ support an [evaluation skill](obo/agent/skills/evaluate-discovery/SKILL.md). A r
 for a metrics tab alone is insufficient. Changes to existing skills still
 need two conversations.
 
-Open **Problems encountered** to review the proposal and its evidence.
+Open the finding marked **Investigate** to review the proposal and its evidence.
 Check whether an existing skill already covers the workflow. You can choose
-**Plan this skill** and **Move to Suggested Improvements** without drafting it.
+**Plan this skill** and **Confirm improvement** without drafting it.
 
 To create a draft, choose **Draft skill…** and review the examples in the
 request preview. **Generate draft** sends the selected evidence to the model
@@ -879,7 +836,7 @@ changes. **Ctrl+F** or **Cmd+F** searches displayed lines. Press **Enter** or
 
 Obo indexes existing and new history locally. With Manual mode and no
 scheduled evaluations, Obo checks for changes at startup, on refresh and
-every five minutes while Overview, Discoveries or Metrics is visible
+every five minutes while Evolution is visible
 with no dialog open. Every user follow-up
 immediately after a Codex reply is eligible when there is an earlier user
 request in the same conversation. There is no keyword or language filter.
@@ -892,7 +849,7 @@ Choose **Settings → Automatic discovery** after connecting a model, then
 
 - **Manual** is the default. Review and approve each selection.
 - **Notify** shows a prompt in the status bar when a batch is ready. Open
-  Discoveries to review, adjust and approve the pending exchanges.
+  Evolution → Direction to review, adjust and approve the pending exchanges.
 - **Automatic** authorises Obo to send **existing and future pending
   exchanges** to the selected model without another preview. Requests include
   shortened requests, replies and follow-ups, earlier pattern titles (up to 64 by default)
@@ -921,9 +878,9 @@ fires, automatic analysis processes pending exchanges oldest first, up to
 Settings. Each attempt counts, including failed and interrupted requests.
 Manual requests are separate. Unfinished batches carry over to the next day.
 
-The status bar shows progress and **Stop after this request**. **Metrics → Overview**
+The status bar shows progress and **Stop after this request**. **Evolution → Progress**
 shows trigger counts, time to idle, the last run and requests left today. Open
-**Discoveries → ⋯ → Analysis history** to see what triggered each automatic run. A provider
+**Evolution → History → Analysis history** to see what triggered each automatic run. A provider
 error, interrupted request, manual stop or deletion of reviews pauses automatic
 analysis. Check the pending history and choose **Resume automatic discovery**
 to continue. A provider may have counted an interrupted request.
@@ -934,8 +891,8 @@ In **Settings**, set **Automatic discovery** to **Automatic**. Choose a mode
 under **Confirmed improvements**, then select **Save and index**.
 
 - **Manual review** is the default, including for projects with automatic scans.
-- **Diagnose and propose edits** asks the model to check existing and future
-  **Suggested Improvements** against the current file. Open **Review proposal**
+- **Diagnose and propose edits** asks the model to check confirmed
+  improvements against the current file. Open **Review proposal**
   to inspect the diff. **Accept** records approval. Only **Apply** writes the file.
 - **Propose edits and auto-resolve** also lets the model close an item when
   the file already meets the saved requirement. After an approved edit is
@@ -959,12 +916,12 @@ Automatic closure requires a model explanation, citations to the conversation
 examples and a quote Obo can match in the current file. Missing context leaves
 the item open. A model can misread the code. **Fix history** in **Archived
 discoveries** shows the judgment and quote separately from test results.
-Obo runs no project tests. Choose **Reopen** to return to **Problems encountered**.
+Obo runs no project tests. Choose **Reopen** to return to **Investigate**.
 Obo also reopens the item if the reviewed file changes or disappears.
 
 ### Review pending exchanges manually
 
-1. Choose **Review pending exchanges** in the sidebar. The button shows how
+1. Choose **Review pending exchanges** in Evolution → Direction. The button shows how
    many exchanges await approval. All are selected by default.
    Use **Older** or **Newer** to inspect pages and uncheck individual exchanges.
    **Clear selection** and **Select all** apply across every page. When all
@@ -986,8 +943,7 @@ Obo also reopens the item if the reviewed file changes or disappears.
    Exchanges that arrive later stay pending.
 3. The model groups examples that support the same improvement. Obo checks
    the finding and citations and saves titles locally for future matching.
-   A recurring gap with an undetermined category appears in **Problems
-   encountered**. **Preview assessment** can establish a category from
+   A recurring gap with an undetermined category appears in **Needs attention**. **Preview assessment** can establish a category from
    selected evidence. File review requires a classified assessment.
    The two-conversation threshold applies except for new skill proposals.
    Check the evidence yourself. Shortened excerpts, limited earlier titles
@@ -995,7 +951,7 @@ Obo also reopens the item if the reviewed file changes or disappears.
    Unselected exchanges stay pending.
 4. Open a discovery to see what happened, whether the problem still exists
    and what to do or check next. For unconfirmed issues, expand **Reasoning
-   and uncertainty** to see the model’s assumptions. In **Suggested Improvements**,
+   and uncertainty** to see the model’s assumptions. In **Review change**,
    **Reasoning and exceptions** includes the model’s original recommendation
    and its rationale.
 5. Expand **Supporting evidence** to see up to eight recent examples.
@@ -1062,7 +1018,7 @@ The original evidence stays available.
 
 ### Browse the Library
 
-Open **More → Library** for a local inventory of the active project,
+Open **Settings → Agent files** for a local inventory of the active project,
 its configured worktrees, local skills, saved harnesses and files attached
 to discoveries in this project and history. **Refresh** rescans the sources.
 Search across categories by name, symbol, path or purpose.
@@ -1077,12 +1033,12 @@ Search across categories by name, symbol, path or purpose.
 
 ### Check asset integrity
 
-Obo checks the five asset categories locally when you open Overview and
+Obo checks the five asset categories locally when you open Evolution and
 checks for changes every five minutes across tabs while no dialog is open.
-**Overview → Harness checks** shows findings and scan warnings. The section
+**Evolution → Experiments → Harness checks** shows findings and scan warnings. The section
 stays hidden when there are no findings, warnings, suggestions or scheduled
 model evaluations.
-Open **More → Library → Integrity report** for a fresh check at any time.
+Open **Settings → Agent files → Integrity report** for a fresh check at any time.
 Choose **Rescan** after external changes.
 The unfiltered report also rescans every five minutes while visible and idle.
 
@@ -1234,7 +1190,7 @@ in the evidence.
 | Reference | Meaning | Required in |
 | --- | --- | --- |
 | `{{input:setup}}` | Running Obo app | All four discovery prompts |
-| `{{input:menu}}` | Main tabs and More menu, or null when unknown | All four discovery prompts |
+| `{{input:menu}}` | Current navigation, or null when unknown | All four discovery prompts |
 | `{{input:step}}` | Saved next step | File and skill reviews when the step is shared |
 | `{{input:routes}}` | Possible call routes | File and workflow reviews with routes |
 
@@ -1253,7 +1209,7 @@ Discovery’s Markdown links to its Python implementation and defines its
 settings in a TOML block. Permission checks, validation and execution stay
 in Python. The built-in harnesses are Discovery, Asset integrity and
 Continuous improvement.
-Open **Metrics → Benchmarks** to evaluate Discovery. You can still
+Open **Evolution → Experiments → Benchmarks** to evaluate Discovery. You can still
 register a specific implementation file for review.
 
 Installed files are read-only in the Library. When the project
@@ -1263,7 +1219,7 @@ changes locally, or rebuild and reinstall to update the installed app.
 
 ### Edit Library items locally
 
-Select a writable item in **More → Library** and choose **Edit**.
+Select a writable item in **Settings → Agent files** and choose **Edit**.
 Change the text, choose **Preview diff**, then **Save**. **Back to edit**
 keeps your draft. These steps need no discovery or model connection.
 
@@ -1353,10 +1309,10 @@ whether to save or apply the change.
 
 Open **⋯ → Browse Library** on an active discovery and select a
 project item in the matching category. For a harness, choose **Attach to discovery**
-and return to Discoveries for a separate file review. For other categories,
+and return to Evolution → Direction for a separate file review. For other categories,
 **Review changes** attaches the file to that discovery. For an embedded
 prompt, the review starts with its defining lines selected. Confirm the symbol and scope before reviewing. Skills must be
-in the local Library for review. Find saved reviews in **More → Improvement history**.
+in the local Library for review. Find saved reviews in **Evolution → History**.
 
 Detection uses filenames, folders and static source analysis. It can miss
 custom layouts or misclassify general-purpose tests. Python prompt definitions
@@ -1375,7 +1331,7 @@ than 512,000 characters.
 
 ### Follow a harness diagram
 
-Open **More → Library → Harnesses → Discovery**. Choose
+Open **Settings → Agent files → Harnesses → Discovery**. Choose
 **Scan**, **Assessment**, **Diagnosis** or **Discussion** to inspect a workflow.
 Select a step in **Overview**, then open **Behavior**. The outline groups
 related work by indentation. Expand a block for its meaning, or filter by
@@ -1462,7 +1418,7 @@ review the change locally. Generated behavior outlines stay local.
 
 ### Find and manage a harness
 
-Open **More → Library → Harnesses** to inspect detected agent
+Open **Settings → Agent files → Harnesses** to inspect detected agent
 controls. Select a responsibility such as **Tool permissions** to inspect
 the enclosing operation. Registered runners without recognized controls
 show an outline of the whole file when supported.
@@ -1496,13 +1452,13 @@ outline. Obo never opens a path solely because it appeared in a conversation.
 
 ### Review a fix inside a discovery
 
-**Suggested Improvements** opens the review for the type of change you confirmed. For
+Open a finding marked **Review change** to see the available actions. For
 instance, **Review instructions** opens a file picker if you haven’t attached
 a file yet. Once you attach a file, expand **Review files** to manage it.
 For skill findings, expand **Related skills** to inspect observed instructions.
 **Review and save** opens the proposed `SKILL.md` and its Library path.
 
-In **Problems encountered**, choose the target using the actions below. You can
+For a finding marked **Investigate**, choose a target below. You can
 start with an empty skills folder for the four categories that use individual files.
 
 | Discovery | Choose a target | What to verify |
@@ -1538,45 +1494,34 @@ and discussion requests exclude local file excerpts.
 3. Inspect the diff and verification case. **Accept** records the decision.
    **Apply** writes the file. Test in a fresh session and save the outcome.
    **Undo** is available while the applied file and mode remain unchanged.
-4. Reopen a saved review under **Review history** in **Suggested Improvements** or
-   **Reviews and verification** in the other folders.
+4. In the finding, reopen a saved review under **Review history** or
+   **Reviews and verification**.
    Reviews started outside the discovery remain available in
-   **More → Improvement history**. Only a review linked to the discovery
+   **Evolution → History**. Only a review linked to the discovery
    can record a verification result for it.
 
 ### Find discoveries that still need attention
 
-**Discoveries** opens **Suggested Improvements** first. If only unconfirmed
-findings are waiting, it opens **Problems encountered** directly. You can
-switch folders in the sidebar. Refresh keeps your selection.
+Open **Evolution → Direction** and select a finding.
 
-- **Suggested Improvements** shows the problem or reusable workflow and your recommended
-  change. Choose **Edit** to revise it locally. Search matches the saved
-  text as well as the title and category. Use **⋯** beside the title to
-  dismiss a discovery or move it back to **Problems encountered**. Moving it
-  back keeps your wording for the next time you confirm it.
-- **Problems encountered** holds discoveries whose current state is unknown.
-  Past feedback alone cannot show whether a problem persists. Follow
-  **Next action**. If you confirm it still happens, choose **Still an issue**,
-  enter or edit the next step and choose **Move to Suggested Improvements**.
-  This saves your next step locally without editing project files. Automatic
-  review can share it on a later check if you enabled that option.
-  If the assessment is outdated or a retry returns no new
-  advice, you can still enter your own next step for a categorized discovery.
-  **Dismiss pattern** archives the finding without marking it resolved.
-  Use **Preview assessment** to request another assessment or to establish
-  a missing category.
+- **Investigate** means the current state is unknown. Check **Next action**.
+  Choose **Still an issue**, enter the next step and choose **Confirm improvement**
+  to save it locally. Automatic review can share the step if enabled.
+  Use **Preview assessment** to request another assessment or establish a
+  missing category.
+- **Review change** opens the confirmed improvement. Choose **Edit next step**
+  to revise it locally. Use **⋯ → Reassess finding** to revisit the problem.
+  Obo keeps your wording for the next confirmation.
+- **Dismiss pattern** moves a finding out of Direction without recording a
+  successful fix. Find dismissed items in History.
 
 ### Automatic verification
 
-Verification tracks what happened
-after a fix. **Metrics → Overview** shows links for groups with results.
-Select **Verification queue** for
-applied fixes that still await confirmation or **Resolved** for completed
-discoveries. You can also open the queue from **Discoveries → ⋯** to see
-the last check time or choose **Check now**.
+**Direction → Awaiting verification** lists changes that need a fresh check.
+Open a change for its test instructions and last check time. Search **History**
+for completed changes and earlier findings.
 
-Obo checks the active project when you open Discoveries and every minute
+Obo checks the active project when you switch views and every minute
 across tabs while Obo is open. The timer skips open dialogs and checks
 already in progress. A failed check shows an error and retries on the next
 tick. These local checks run independently of automatic discovery and never
@@ -1584,23 +1529,23 @@ send model requests or run project code.
 
 Obo compares the reviewed change with files in approved locations. It can
 detect matching files installed or edited outside Obo. A changed or missing
-fix returns the discovery to **Problems encountered**. Obo also checks applied reviews
+fix returns the discovery to **Investigate**. Obo also checks applied reviews
 without a linked discovery and flags a changed file in the queue.
 
 To check behavior, repeat the original task in a fresh session. Use
 **Record a local test** on a skill or save an observation on the applied
 review. **Worked** moves a discovery to **Resolved** after a final file check.
 **Inconclusive** keeps it in the queue. **Problem recurred** returns it to
-**Problems encountered**. Reopened fixes need a fresh test.
+**Investigate**. Reopened fixes need a fresh test.
 
-Open **⋯ → Archived discoveries** to search by title, category, status or
+Open **Evolution → History** to search by title, category, status or
 resolution text. This includes resolved and dismissed discoveries and
 **Earlier analysis** for results without a qualifying assessment. Choose
 **Preview assessment** there to check earlier examples against the five
 categories. Reopen a resolved discovery or restore a dismissed pattern to
 make it available for reassessment.
 
-A model’s **Potentially resolved** label alone sends a discovery to **Problems encountered**.
+Obo marks a finding **Investigate** if a model only says it is **Potentially resolved**.
 Expand **Fix history** to see local changes and observations. **Reopen**
 requests a fresh test. Dismiss unrelated findings to clear them without
 recording a successful outcome.
@@ -1610,7 +1555,7 @@ corrections from requests to explain or review the finding. Obo filters
 copied titles and common review requests locally. To reopen a saved decision,
 the match must cite words from a follow-up written after that decision.
 The model can still misinterpret the words. Check **Supporting evidence** in
-**Problems encountered** before acting. Any previous next step stays available
+**Investigate** before acting. Any previous next step stays available
 there. Older decisions without a recorded time use the upgrade as the cutoff.
 
 Changes to relevant menu entries can prompt a fresh check. Menu data alone
@@ -1654,10 +1599,9 @@ all discovery chats for the project.
 
 ### Check discovery progress
 
-The sidebar shows how many exchanges are pending. After manual
+Direction shows how many exchanges are pending. After manual
 analysis, a brief message reports how many exchanges were analysed and how
-many new discoveries appeared. Obo opens the first new discovery, giving
-priority to **Suggested Improvements**. An analysis can also update an existing discovery
+many new discoveries appeared. Choose a finding to inspect its evidence. An analysis can also update an existing discovery
 or save an observation for future matching without creating a new discovery.
 
 During analysis the dialog shows the current step and elapsed time. Obo
@@ -1666,13 +1610,13 @@ successful response. For longer selections, a progress bar tracks saved
 exchanges across requests. **Stop after this request** lets the current
 request finish and leaves the rest pending.
 
-Open **⋯ → Analysis history** to check the total number of eligible exchanges
+Open **Evolution → History → Analysis history** to check the total number of eligible exchanges
 analysed. Obo keeps the last 20 attempts per project and history folder
 locally. Each entry shows start time, provider, selection size, saved count, duration,
 distinct pattern count and outcome when available. It excludes conversation
 text, model responses and raw provider logs.
 
-To revisit a missed finding, open **Discoveries → ⋯ → Recheck unmatched
+To revisit a missed finding, open **Evolution → Direction → Analysis → Recheck unmatched
 exchanges**. Select the related follow-ups together, choose **Preview
 discovery**, then **Analyse** to send them again. This uses your model
 allowance. Only exchanges with no saved pattern are eligible. Rechecking
@@ -1689,13 +1633,13 @@ Obo saves scan progress, model titles, assessments, citations, next steps, resol
 dismissals and the latest diagnosis locally. These survive index rebuilds. Previous rule-based
 groups and their decisions do not carry over to semantic results. Existing
 history starts pending. **Dismiss pattern** hides a result until you restore
-it from **Archived discoveries**. **Delete reviews** in Settings clears discovery data
+it from **Evolution → History**. **Delete reviews** in Settings clears discovery data
 along with all other review data for the project.
 
 ## Start a review manually
 
 1. Check the project and Codex history paths in Settings. Choose **Save and index**.
-2. In **Conversations**, search words or a quoted phrase with **Ranked**, or use **Literal** for
+2. In **Evolution → Direction → Find evidence**, search words or a quoted phrase with **Ranked**, or use **Literal** for
    punctuation such as `--format` or `A|B`. Select the agent's command and
    your correction. **Review skill** ranks skills by overlapping terms.
    Choose one explicitly, inspect local changes and mark counterexamples.
@@ -1710,7 +1654,7 @@ along with all other review data for the project.
    words alone cannot qualify a reply. Use **Show all turns** to search the
    full history, including sessions with no recorded reads. If the messages
    concern a different skill, choose it in the sidebar. **Skip review** clears
-   the selection and returns to Conversations without saving or sending anything.
+   the selection and returns to the evidence picker without saving or sending anything.
 3. Record a one-off exception locally, request a diagnosis for an uncertain
    case, or mark a standing rule in the Library.
    Preview the complete request. Go back to remove sensitive turns. Only
@@ -1722,12 +1666,12 @@ along with all other review data for the project.
    unchanged applied bytes and mode. A conflict leaves a reverse diff for
    manual resolution.
 5. Record **worked**, **recurred** or **inconclusive** after a fresh test.
-   Select one later turn in Conversations and link it from Improvement history, or
+   Select one later turn in the evidence picker and link it from History, or
    enter an observation. Unchecked changes remain **untested**.
 
 ## Inspect skills and instructions
 
-In **Conversations**, choose **Skill context** on a turn to inspect its
+In **Evolution → Direction → Find evidence**, choose **Skill context** on a turn to inspect its
 sources. Select one or more turns to show **Review skill**.
 In **Skills**, use the turn selector to compare selected
 evidence from different times or directories. Filter by name, path or scope,

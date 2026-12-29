@@ -26,7 +26,7 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
    with at least three fully rated requests per side, at least one earlier
    miss, all longer requests meeting their goals, complete time and token
    data and no regression. Explain that workloads can differ.
-4. For a batch trial, inspect all four replays in Overview. Check exact
+4. For a batch trial, inspect all four replays in Evolution → Experiments. Check exact
    grouping, requests saved and elapsed time. Check whether scheduled scans
    met their goals and whether a later rating reversed the rollout.
 5. Open **Evolution → Progress → Live changes**. Match the trial number or

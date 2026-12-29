@@ -1,7 +1,7 @@
 # Continuous improvement
 
 Review the active project locally at startup, on project changes and every
-five minutes while Obo is open. Check again when Overview or Evolution opens. A dialog
+five minutes while Obo is open. Check again when Evolution opens. A dialog
 defers the periodic check. This harness runs even with manual discovery
 and no model connection.
 
@@ -13,7 +13,7 @@ flowchart TD
     tick --> synthetic[Compare synthetic request context]
     tick --> scores[Read existing evaluation results]
     tick --> batches[Check for a scan backlog]
-    assets --> overview[Show evidence in Overview]
+    assets --> overview[Show evidence in Evolution]
     recent --> review[Prepare suggestions]
     synthetic --> review
     scores --> review
