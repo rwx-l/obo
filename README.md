@@ -50,6 +50,52 @@ meet its goal?** to record the result. A decision links to the latest
 completed operation involving that finding. This association alone cannot
 establish which change caused the outcome.
 
+### Evaluate Discovery changes automatically
+
+In **Settings**, connect a model, select **Evaluate Discovery changes
+automatically** and choose **Save and index**. This option starts off.
+Leave conversation discovery on **Manual** to evaluate the harness without
+authorising automatic scans of your history.
+
+Obo sends the installed prompts, menu layout and synthetic examples to the
+selected model. The answer key stays local. Usage limits or charges apply.
+At default settings the initial baseline takes 17 requests. Each minute
+while Obo is open, the active project can use one request for evaluation
+if no automatic scan or source review takes priority. All three share
+the daily cap. With the default cap of 10, the baseline spans at least
+two UTC days.
+
+| Operation | What triggers a new evaluation | Requests at defaults |
+| --- | --- | --- |
+| Scan | Scan prompt, batch size, reply limit or earlier pattern limit | 5 |
+| Assessment | Assessment prompt or example limits | 4 |
+| Diagnosis | Diagnosis prompt or example limit | 4 |
+| Discussion | Discussion prompt or history limit | 4 |
+
+A shared instruction changes every prompt that includes it. Changes to
+shared runner code, request limits or the menu can trigger all four checks.
+Obo reads its installed guidance at startup. An edit in a project checkout
+gets local integrity checks and affects model evaluations only if loaded
+as part of the running app. A new connection or suite starts a separate
+baseline for this project and history folder.
+
+Open **Overview → Harness checks → Discovery evaluations** for progress
+and scores. Expand an operation to compare its last two completed versions.
+The scan repeats the same cases, reverses them and splits the batch. Other
+operations repeat a positive and a negative case twice. A pass requires
+full scores on these cases. A lower score, loss of a previously measurable
+score or more false positives flags a regression. Discussion recall can
+fall when the history limit excludes the review code. Small synthetic
+cases may miss the effects of a setting or differ from real history.
+Evaluations never adopt settings or change project files.
+
+Obo saves validated synthetic replies locally until the operation finishes
+so it can continue across restarts and daily limits. An error, interruption
+or manual stop pauses scheduled requests. Check the reason in Overview and
+choose **Resume scheduled requests** to continue. Uncheck the option in
+Settings to stop evaluations. **Delete reviews** clears saved scores and
+unfinished evaluations for the project.
+
 ### Try a scheduled scan improvement
 
 The pilot aims to use fewer requests without losing correctly grouped findings.
@@ -488,9 +534,10 @@ changes. **Ctrl+F** or **Cmd+F** searches displayed lines. Press **Enter** or
 
 ### Indexing and refresh
 
-Obo indexes existing and new history locally. In Manual mode it checks for
-changes on startup, on refresh and every five minutes while Overview,
-Discoveries or Metrics is visible with no dialog open. Every user follow-up
+Obo indexes existing and new history locally. With Manual mode and no
+scheduled evaluations, Obo checks for changes at startup, on refresh and
+every five minutes while Overview, Discoveries or Metrics is visible
+with no dialog open. Every user follow-up
 immediately after a Codex reply is eligible when there is an earlier user
 request in the same conversation. There is no keyword or language filter.
 Indexing and refreshing alone never send a model request.
@@ -511,8 +558,9 @@ Choose **Settings → Automatic discovery** after connecting a model, then
   opt-in below. Edits always require your approval. Changing the connection,
   history or worktrees in Settings resets the mode to Manual.
 
-Notify and Automatic check the active project when you open Obo or switch
-projects and every minute across tabs. Checks wait while a dialog is open.
+With Notify, Automatic or scheduled evaluations enabled, Obo checks the
+active project at startup, on project switches and every minute across
+tabs. Checks wait while a dialog is open.
 Closing Obo stops scheduling. The next launch catches up on pending work.
 The first matching condition triggers the batch.
 
@@ -686,8 +734,12 @@ Search across categories by name, symbol, path or purpose.
 
 ### Check asset integrity
 
-Open **More → Library → Integrity report**. Each Library scan checks the
-five asset categories locally. Choose **Rescan** after external changes.
+Obo checks the five asset categories locally when you open Overview and
+checks for changes every five minutes across tabs while no dialog is open.
+**Overview → Harness checks** shows findings and scan warnings. When there
+are none and automatic evaluations are off, the section stays hidden.
+Open **More → Library → Integrity report** for a fresh check at any time.
+Choose **Rescan** after external changes.
 The unfiltered report also rescans every five minutes while visible and idle.
 
 - **Confirmed** identifies a reproducible failure, such as a broken include
