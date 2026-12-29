@@ -89,7 +89,7 @@ the local check without using a model.
 | View | What to look for |
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
-| Progress | Live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
+| Progress | Sampled audits, live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
 | Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Open Overview to inspect or restore a rollout. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Mandate | Reorder or pause the five standing priorities, then **Save mandate**. Keep at least one active. Each revision applies to this project and history folder. |
@@ -125,6 +125,53 @@ scores and omits conversation text and replay responses. **Delete reviews**
 removes the project's journal, studies, checkpoints and mandate revisions
 across history folders.
 
+### Audit live Discovery results
+
+Choose **Settings → Audit a sample of live Discovery results**, then
+**Save and index**. This is off by default and independent of benchmarks,
+experiments and automatic scans. Even in Manual mode, enabling it allows
+Obo to resend sampled inputs and replies to the same configured model
+without another preview. These can include conversation excerpts, earlier
+findings, shared steps, discussion history and selected asset text.
+
+The reviewer gets a fresh request with its own instructions. It checks
+for missed findings, contradictions, unsupported claims and unnecessary
+changes. It can share the original model's blind spots. A clear result
+leaves the human goal rating unknown.
+
+1. **Check the reviewer.** Obo tests a valid empty scan and four planted
+   defects. All five labels must match the local key before a live audit
+   can run. A mismatch blocks audits for that configuration for the rest
+   of the UTC month. Checks start again each month and for a new project,
+   history folder, worktree selection, connection, Discovery version or
+   reviewer suite. Passing these examples cannot establish live accuracy.
+2. **Sample new work.** For each operation Obo selects completed requests
+   1, 6, 11 and so on, including empty results. It queues up to eight
+   samples in memory, discarding the oldest first. Samples over an hour
+   old or too large to send intact are skipped. Closing Obo, switching
+   projects, saving settings or deleting reviews clears the queue.
+   Clearing a discussion drops pending discussion samples.
+3. **Review exceptions.** In **Evolution → Direction**, open the review
+   link for uncertain evidence, consequential advice or a clear result
+   followed by a correction or recurrence. In **Progress → Live audits**,
+   expand a result, open the cited example and record your own rating.
+   The panel shows the latest 30 audits in 30 days for this configuration.
+   Audit records keep labels, example positions, request links, time and
+   reported token counts. They omit request and reply text.
+4. **Follow the response.** A defect flag plus a linked step edit,
+   reopening, recurrence or missed goal can open a quality study under
+   the current mandate. Links suggest what to investigate and cannot
+   establish cause. **Goal met** removes that request from the study
+   evidence. Batch trials stay separate. Audit judgments never change
+   ratings, settings, files or rollout decisions.
+
+Each check or audit uses one request and shares the daily cap, pause
+controls and Codex reserve. Usage limits or charges apply. Scans, source
+reviews and scheduled benchmarks run first. Audits precede experiments.
+A request error pauses scheduled work. Check the message in Overview
+before resuming. Failed live samples are discarded. **Delete reviews**
+removes the project's saved checks and audits.
+
 ### Check what changed in live use
 
 Obo checks adopted Discovery settings and delegated batch trials during
@@ -132,7 +179,9 @@ Obo checks adopted Discovery settings and delegated batch trials during
 permissions are needed. **Evolution → Direction** highlights changes that
 need review and shows recently observed gains and rollbacks. Open
 **Progress → Live changes** for the last 30 days. Expand a change to see
-the earlier and later requests side by side.
+the earlier and later requests side by side. When samples are available,
+the table shows audit flags and the number audited separately from human
+ratings. The reviewer and workload can change between samples.
 
 - **Batch trials** compare the full scans that qualified for that trial
   with requests run under its trial ID. Manual scans stay separate.
@@ -191,7 +240,7 @@ operation on both versions. At default batch size this totals 11 requests
 for scan quality, 9 for other operations or 13 for a larger batch. The
 model receives built-in prompts, menu layout and synthetic examples.
 Conversation excerpts and answer keys stay out of experiment requests.
-Usage limits or charges apply. Scans, reviews and scheduled benchmarks take
+Usage limits or charges apply. Scans, reviews, scheduled benchmarks and live audits take
 priority. Experiments use at most one request per remaining scheduler check
 while Obo is open and share the daily cap. Obo saves validated synthetic
 replies locally to resume across restarts. An error or stop pauses scheduled
@@ -717,7 +766,7 @@ Choose **Settings → Automatic discovery** after connecting a model, then
   opt-in below. Edits always require your approval. Changing the connection,
   history or worktrees in Settings resets the mode to Manual.
 
-With Notify, Automatic or scheduled evaluations enabled, Obo checks the
+With Notify, Automatic, benchmarks, audits or experiments enabled, Obo checks the
 active project at startup, on project switches and every minute across
 tabs. Checks wait while a dialog is open.
 Closing Obo stops scheduling. The next launch catches up on pending work.

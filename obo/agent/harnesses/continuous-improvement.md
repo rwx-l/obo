@@ -19,6 +19,11 @@ flowchart TD
     batches --> review
     review --> overview
     review --> plan[Rank objectives under the current mandate]
+    tick --> audits[Read completed live audits]
+    audits --> plan
+    %% code audits live_audit.py#panel
+    %% Data audits Use local audit labels and linked decisions. Keep human ratings separate.
+    %% Constraints audits Only a separate scheduled request with audit permission can send a sample to the reviewer.
     plan --> assess[Compare priorities and measured outcomes]
     plan --> study[Prepare Discovery experiments]
     %% asset study self-improvement.md
@@ -44,3 +49,10 @@ flowchart TD
 
 Review a proposed setting against its current value. Additional model
 benchmarks use the project's separate schedule or a manual preview.
+
+With audit permission the scheduler runs the
+[Discovery auditor](../system-prompts/discovery-audit.md) in a separate
+request after checking its judgments on five synthetic cases. An audit can
+motivate a study with a defect flag and a linked correction, recurrence or missed
+goal. A human success rating overrides the flag for planning. Trial results
+stay separate. The reviewer cannot grade an experiment or authorise a rollout.
