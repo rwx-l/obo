@@ -90,7 +90,7 @@ the local check without using a model.
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
 | Progress | Four weeks of live outcomes and 30 days of completed experiment requests, elapsed time and reported tokens by priority. |
-| Experiments | Current operation scores, pending replays, settings comparisons, scan benchmarks and batch trials. Open Overview to inspect or restore a rollout. |
+| Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Open Overview to inspect or restore a rollout. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Mandate | Reorder or pause the five standing priorities, then **Save mandate**. Keep at least one active. Each revision applies to this project and history folder. |
 
@@ -120,9 +120,56 @@ and quality otherwise. The grouping describes what each experiment tested.
 Incomplete runs and live requests are excluded from spending.
 
 The local journal starts recording with this version. Earlier live outcomes
-and current scores can still appear. The journal omits conversation text
-and model replies. **Delete reviews** removes the project's journal and
-mandate revisions across history folders.
+and current scores can still appear. It keeps the experiment hypothesis and
+scores and omits conversation text and replay responses. **Delete reviews**
+removes the project's journal, studies, checkpoints and mandate revisions
+across history folders.
+
+### Let Self-Improvement test a change
+
+Open **Evolution → Experiments** to see which Discovery setting Obo is
+testing and why. Use **Mandate** to reorder or pause priorities. Active
+studies resume before new ones. Pausing a priority suspends its studies.
+To end a running batch trial, use **Restore original limit** in Overview.
+
+Choose **Settings → Discovery experiments** with a model connected, then
+**Save and index**. Benchmark permission is separate.
+
+| Setting | What Obo can do |
+| --- | --- |
+| Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
+| Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Overview. |
+| Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
+
+For example, when a discussion omits an earlier review code, Obo can test
+whether retaining two turns restores recall. The planner receives the
+objective, aggregate observations, allowed limits and up to three recent
+results for the same operation and configuration. It can decline. Obo skips
+a change already measured in those results. Missed goals and benchmark
+regressions can also trigger comparisons. Provider failures, slower scans,
+repeated edits and asset problems stay in Direction for investigation.
+
+Each comparison uses one planning request, then replays the affected
+operation on both versions. At default batch size this totals 11 requests
+for scan quality, 9 for other operations or 13 for a larger batch. The
+model receives built-in prompts, menu layout and synthetic examples.
+Conversation excerpts and answer keys stay out of experiment requests.
+Usage limits or charges apply. Scans, reviews and scheduled benchmarks take
+priority. Experiments use at most one request per remaining scheduler check
+while Obo is open and share the daily cap. Obo saves validated synthetic
+replies locally to resume across restarts. An error or stop pauses scheduled
+requests. Review the reason and resume in Overview.
+
+Local scoring requires a gain with no regression. A tie or unchanged
+requests cannot support a recommendation. The batch test separately
+requires fewer calls, exact grouping and acceptable latency on both
+reference and held-out cases in both orders. A changed schedule or changed
+supporting scan sample invalidates a pending batch comparison. A completed
+study stays on record so a later check cannot automatically repeat the
+same trial on the same configuration. Check live ratings and corrections in
+**Progress** before inferring that synthetic gains carried over. The
+[research notes](docs/autonomous-improvement-research.md) explain the design
+and describe further experiments.
 
 ### Run additional model benchmarks
 
@@ -135,9 +182,9 @@ Obo sends the installed prompts, menu layout and synthetic examples to the
 selected model. The answer key stays local. Usage limits or charges apply.
 At default settings the initial baseline takes 17 requests. Each minute
 while Obo is open, the active project can use one request for evaluation
-if no automatic scan or source review takes priority. All three share
-the daily cap. With the default cap of 10, the baseline spans at least
-two UTC days.
+if no automatic scan or source review takes priority. These requests share
+the daily cap with experiments. With the default cap of 10, the baseline
+spans at least two UTC days.
 
 | Operation | What triggers a new evaluation | Requests at defaults |
 | --- | --- | --- |
@@ -206,9 +253,10 @@ Delegation starts off. You can run the evaluation without approving a rollout.
 
 Approval expires 30 days after evaluation or when the approved scope changes,
 including the schedule, connection, worktrees, history source, harness or
-evaluation suite. A new deployment requires a new passing evaluation and
-approval. The pilot never edits project files. **Delete reviews** clears
-the project's request and action records, evaluation history and delegation.
+evaluation suite. Each deployment requires a passing evaluation and either
+explicit approval or a previously delegated experiment policy. The pilot
+never edits project files. **Delete reviews** clears the project's request
+and action records, evaluation history and delegation.
 
 ### Evaluate discovery
 

@@ -20,6 +20,8 @@ flowchart TD
     review --> overview
     review --> plan[Rank objectives under the current mandate]
     plan --> assess[Compare priorities and measured outcomes]
+    plan --> study[Prepare Discovery experiments]
+    %% asset study self-improvement.md
     assess --> journal[Record changes in Evolution]
     %% asset assets integrity.md
     %% code recent improvements.py#live_checks
