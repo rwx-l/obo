@@ -1,4 +1,4 @@
-"""Load Obo's own Markdown. Project scans render only the text already collected."""
+"""Load Obo's guidance and provider limits. Project scans use only collected text."""
 
 import re
 import tomllib
@@ -157,9 +157,16 @@ LABELS = {
         "This reviewer reports risks. It cannot revise, approve or apply the change.",
     ),
 }
+# Include shared provider code in Discovery's diagram links and version checks.
+MODEL_MODULES = ("model.py", "codex.py", "contracts.py")
 HARNESSES = {
-    "harnesses/model-requests.md": ("model.py", "codex.py", "contracts.py"),
-    "harnesses/discovery.md": ("app.py", "discovery.py", "discussion.py", "discovery_harness.py"),
+    "harnesses/discovery.md": (
+        "app.py",
+        "discovery.py",
+        "discussion.py",
+        "discovery_harness.py",
+        *MODEL_MODULES,
+    ),
     "harnesses/discovery-benchmark.md": ("benchmark.py", "comparison.py"),
 }
 FILES = (
@@ -420,22 +427,18 @@ def harness_sections(source):
         yield None, source[offset:]
 
 
-def settings(name, *fields):
-    block = next((body for kind, body in harness_sections(read(name)) if kind == "toml"), None)
-    if block is None:
-        raise Problem(f"Missing settings in {name}.")
-    settings = tomllib.loads(block)
+def request_settings(source):
+    error = "Check the limits in model-requests.toml."
+    try:
+        settings = tomllib.loads(source)
+    except tomllib.TOMLDecodeError as exc:
+        raise Problem(error) from exc
     require(
-        settings.keys() == set(fields)
+        settings.keys() == {"review_output_tokens", "api_timeout_seconds", "codex_timeout_seconds"}
         and all(type(n) is int and 0 < n <= 100_000 for n in settings.values()),
-        f"Invalid settings in {name}.",
+        error,
     )
     return settings
 
 
-REQUESTS = settings(
-    "harnesses/model-requests.md",
-    "review_output_tokens",
-    "api_timeout_seconds",
-    "codex_timeout_seconds",
-)
+REQUESTS = request_settings(read("model-requests.toml"))

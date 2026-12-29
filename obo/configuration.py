@@ -220,16 +220,6 @@ def description(kind, path, text):
     ) else PURPOSE[kind]
 
 
-SETTING_LABELS = {
-    "scan_batch": "Exchanges per scan",
-    "scan_output_tokens": "Maximum reply tokens per scan",
-    "review_output_tokens": "Maximum reply tokens per review",
-    "discussion_turns": "Discussion turns kept",
-    "api_timeout_seconds": "Model service timeout in seconds",
-    "codex_timeout_seconds": "Codex timeout in seconds",
-}
-
-
 def response_format(text):
     """Read the caption and topic blocks, falling back to full text for other layouts."""
     blocks = re.split(r"\n[ \t]*\n+", text.strip())
@@ -289,17 +279,6 @@ def harness_blocks(text, *, known=False):
                     ],
                 }
             continue
-        if known and language == "toml":
-            settings = []
-            for line in body.strip().splitlines():
-                key, _, value = line.partition("=")
-                label = SETTING_LABELS.get(key.strip())
-                if label is None or not value.strip().isdecimal():
-                    break
-                settings.append([label, value.strip()])
-            else:
-                yield {"kind": "table", "header": ["Setting", "Value"], "rows": settings}
-                continue
         if language is not None:
             yield {"kind": "code", "text": body.rstrip("\r\n")}
             continue

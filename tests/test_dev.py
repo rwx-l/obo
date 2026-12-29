@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from dev import ROOT, Development, sources
+from obo import guidance
 from obo.app import App
 from obo.common import Problem
 from obo.desktop import Bridge
@@ -122,3 +123,38 @@ def test_checkout_rejects_extra_launch_arguments(dev):
     ):
         assert "error" in dev.invoke("codex_tab", args)
     dev.bridge.terminal.select.assert_not_called()
+
+
+def test_model_limits_reload_without_a_harness(dev):
+    path = Path("obo/agent/model-requests.toml")
+    source = dev.root / path
+    app = import_module(type(dev.bridge._app).__module__)
+    before = app.harness.snapshot({}, {})
+    previous = sources(dev.root)
+    source.write_text(
+        "review_output_tokens = 2400\napi_timeout_seconds = 50\ncodex_timeout_seconds = 80\n"
+    )
+    latest = sources(dev.root)
+    assert latest[path] != previous[path]
+    assert dev.reload({path}, latest)
+    changed = import_module(type(dev.bridge._app).__module__)
+    assert changed.model.TIMEOUT == 50 and changed.codex.TIMEOUT == 80
+    assert changed.model.request({"model": "test"}, {})["max_completion_tokens"] == 2400
+    assert changed.harness.snapshot({}, {})["dependencies"] != before["dependencies"]
+    assert app.harness.snapshot({}, {}) == before
+
+
+@pytest.mark.parametrize("value", ["true", "0", "100001", "1.5", "invalid"])
+def test_invalid_provider_limits_are_rejected(value):
+    source = (
+        f"review_output_tokens = {value}\napi_timeout_seconds = 45\ncodex_timeout_seconds = 120"
+    )
+    with pytest.raises(Problem, match="model-requests.toml"):
+        guidance.request_settings(source)
+
+
+def test_provider_limits_require_exactly_the_supported_keys():
+    source = guidance.read("model-requests.toml")
+    for invalid in ("", source + "\nprovider = 'other'"):
+        with pytest.raises(Problem, match="model-requests.toml"):
+            guidance.request_settings(invalid)

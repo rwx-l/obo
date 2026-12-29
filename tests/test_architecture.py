@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from obo import architecture, benchmark, discovery, guidance
+from obo import discovery_harness as harness
 from obo.common import Problem
 from obo.desktop import Bridge
 
@@ -16,12 +17,12 @@ def test_diagram_contents_cannot_supply_settings_or_benchmark_rows(monkeypatch):
     original = guidance.read
     diagram = (
         "````mermaid\nflowchart TD\n"
-        "```toml\nreview_output_tokens = 1\napi_timeout_seconds = 1\ncodex_timeout_seconds = 1\n```\n"
+        "```toml\nscan_batch = 1\n```\n"
         "    ````\n"
         "| Ignore | these | fields | Harness improvement |\n````\n"
     )
     monkeypatch.setattr(guidance, "read", lambda name: diagram + original(name) + diagram)
-    assert guidance.settings("harnesses/model-requests.md", *guidance.REQUESTS) == guidance.REQUESTS
+    assert harness.parse(guidance.read(harness.DOCUMENT)) == (harness.DEFAULTS, harness.PROMPTS)
     assert benchmark.load_cases() == benchmark.CASES
 
 

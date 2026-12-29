@@ -55,15 +55,14 @@ def parse(source):
 
 SOURCE = guidance.read(DOCUMENT)
 DEFAULTS, PROMPTS = parse(SOURCE)
-DEPENDENCIES = [*PROMPTS.values(), "harnesses/model-requests.md"]
+DEPENDENCIES = list(PROMPTS.values())
 PROMPT_VERSIONS = {job: digest(guidance.text(name)) for job, name in PROMPTS.items()}
 # Freeze the implementation identity alongside the loaded defaults. Editing a
 # checkout cannot change the running app's identity until the app reloads.
 IMPLEMENTATION = digest(
     {
         name: digest((guidance.ROOT.parent / name).read_bytes())
-        for doc in (DOCUMENT, "harnesses/model-requests.md")
-        for name in guidance.HARNESSES[doc]
+        for name in guidance.HARNESSES[DOCUMENT]
     }
 )
 

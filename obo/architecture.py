@@ -172,8 +172,6 @@ def describe(config, app, item, path, block, position, index):
     builtin_discovery = path.name == "discovery.md" and (
         installed or (root and path == root / "obo/agent" / harness.DOCUMENT)
     )
-    if builtin_discovery:
-        modules = {**config.modules.get(path.with_name("model-requests.md"), {}), **modules}
     observed = {name: digest(source.encode()) for name, source in modules.items()}
     pending = []
     for node in flow["nodes"]:

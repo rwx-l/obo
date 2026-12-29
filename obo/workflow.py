@@ -18,12 +18,6 @@ HARNESS_ROLES = {
         "When scanning conversations or reviewing an existing discovery.",
         "Python checks approvals, evidence, citations and results. Diagrams document the flow.",
     ),
-    "harnesses/model-requests.md": (
-        "Model requests",
-        "Controls shared response limits and provider timeouts.",
-        "When Obo prepares model requests for discoveries and reviews.",
-        "Only the settings block configures limits. The surrounding prose explains the implementation.",
-    ),
     "harnesses/discovery-benchmark.md": (
         "Discovery benchmark",
         "Supplies test exchanges and expected categories for scoring.",

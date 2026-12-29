@@ -1016,7 +1016,7 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
     assert item["origin"] == "Registered" and not item["controls"]
 
 
-def test_interactive_terminal_is_outside_the_harness_library(workspace):
+def test_terminal_and_model_providers_are_outside_the_harness_library(workspace):
     def harnesses():
         return {
             Path(item["absolute"]).name
@@ -1024,11 +1024,12 @@ def test_interactive_terminal_is_outside_the_harness_library(workspace):
             if item["classification"] == configuration.HARNESS
         }
 
-    expected = {"discovery.md", "discovery-benchmark.md", "model-requests.md"}
+    expected = {"discovery.md", "discovery-benchmark.md"}
     assert harnesses() == expected
     checkout = workspace.project / "obo"
     shutil.copytree(guidance.ROOT, checkout / "agent")
-    shutil.copyfile(guidance.ROOT.parent / "terminal.py", checkout / "terminal.py")
+    for module in ("terminal.py", "model.py", "codex.py", "contracts.py"):
+        shutil.copyfile(guidance.ROOT.parent / module, checkout / module)
     assert harnesses() == expected
 
 

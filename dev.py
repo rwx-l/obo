@@ -29,6 +29,7 @@ def sources(root):
     paths = [
         *root.joinpath("ui").rglob("*"),
         *root.joinpath("obo/agent").rglob("*.md"),
+        root / "obo/agent/model-requests.toml",
         *(path for path in root.joinpath("obo").glob("*.py") if path.name != "terminal.py"),
         root / "vite.config.ts",
         root / "tsconfig.json",
@@ -122,7 +123,8 @@ class Development:
         with ExitStack() as stack:
             fresh = None
             if any(
-                path.suffix in (".py", ".md") or path.name in ("navigation.ts", "vite.config.ts")
+                path.suffix in (".py", ".md", ".toml")
+                or path.name in ("navigation.ts", "vite.config.ts")
                 for path in changed
             ):
                 fresh = stack.enter_context(backend(self.root))
