@@ -53,7 +53,7 @@ flowchart TD
     api --> check
     check --> save[Save results]
     save --> cards[Group discoveries]
-    %% note batch Manual selection and scheduled scans use the same batch planner. Recheck evidence before each request.
+    %% note batch Manual and scheduled scans group exchanges into batches. Each exchange includes the user request, assistant reply and user follow-up.
     %% code batch discovery.py#preview
     %% asset prompt ../system-prompts/discovery-scan.md
     %% code prompt discovery.py#request
