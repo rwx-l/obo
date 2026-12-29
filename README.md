@@ -299,6 +299,10 @@ Each folder has one terminal. Switch tabs or projects and return to the
 same session. Exit the CLI to end the session. **Start Codex again** opens
 a fresh one. Obo asks before closing any running terminals when you quit.
 
+The [native terminal](obo/terminal.py) keeps 10,000 lines of scrollback
+and allows 10 seconds for startup. These settings live in the desktop
+code. Terminal input and output stay in the native window.
+
 Obo sets the working directory and runs Codex without the shared daemon
 or alternate screen. Other CLI settings, including sign-in and model
 selection, still apply. Use a CLI supporting
@@ -683,7 +687,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), shared request limits, terminal settings and synthetic benchmark cases |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), shared request limits and synthetic benchmark cases |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
