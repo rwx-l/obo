@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 from statistics import median
 
-from . import assurance, comparison, discovery, outcomes
+from . import assurance, comparison, discovery, journal, outcomes
 from . import discovery_harness as harness
 from .common import digest, require
 
@@ -69,7 +69,7 @@ def history(db, cfg):
     return [
         {**dict(row), "data": json.loads(row["data"])}
         for row in db.execute(
-            """SELECT id,scope,state,created,updated,data FROM discovery_pilots
+            """SELECT id,project,source,scope,state,created,updated,data FROM discovery_pilots
                WHERE project=? AND source=? ORDER BY id DESC LIMIT 10""",
             outcomes.location(cfg),
         )
@@ -80,6 +80,14 @@ def transition(db, item, state, reason, now):
     item["data"]["events"].append({"state": state, "reason": reason, "created": now})
     item.update(state=state, updated=now)
     with db:
+        journal.record(
+            db,
+            item,
+            now,
+            "rollout",
+            "Batch trial · " + state,
+            {"trial": item["id"], "reason": reason, "candidate": item["data"]["candidate"]},
+        )
         db.execute(
             "UPDATE discovery_pilots SET state=?,updated=?,data=? WHERE id=?",
             (state, now, json.dumps(item["data"]), item["id"]),
@@ -95,10 +103,33 @@ def save(db, cfg, plan, report, now):
             "UPDATE discovery_pilots SET state='superseded' WHERE project=? AND source=? AND state='passed'",
             outcomes.location(cfg),
         )
-        db.execute(
+        key = db.execute(
             """INSERT INTO discovery_pilots(project,source,scope,state,created,updated,data)
                    VALUES(?,?,?,?,?,?,?)""",
             (*outcomes.location(cfg), scope(cfg), state, now, now, json.dumps(data)),
+        ).lastrowid
+        runs = [r[side] for r in report["trials"] for side in ("baseline", "candidate")]
+        journal.record(
+            db,
+            cfg,
+            now,
+            "experiment",
+            "Batch comparison · " + state,
+            {
+                "goal": "cost",
+                "model": plan["model"],
+                "trial": key,
+                "suite": report["suite"],
+                "baseline": plan["baseline"],
+                "candidate": plan["candidate"],
+                "reason": reason,
+                "requests": plan["requests"],
+                "seconds": sum(r["seconds"] for r in runs),
+                "tokens": sum(r["tokens"] for r in runs)
+                if all(r["tokens"] is not None for r in runs)
+                else None,
+                "failed": bool(report["failures"]),
+            },
         )
 
 

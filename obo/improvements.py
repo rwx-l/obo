@@ -34,6 +34,8 @@ def context_checks(cfg):
         after = measure({**local, "discovery": proposed})
         if after > before:
             yield {
+                "goal": "capability",
+                "key": field,
                 "job": job,
                 "title": f"{job.capitalize()} · Test more context",
                 "evidence": f"The same synthetic request included {before} of {limit} {units} "
@@ -75,6 +77,9 @@ def live_checks(db, cfg, stamp):
         ):
             if len(ids) >= 2:
                 yield {
+                    "key": f"{job}-{issue}",
+                    "goal": "quality",
+                    "job": job,
                     "title": f"{job.capitalize()} · {len(ids)} {issue}",
                     "evidence": f"Among the last {len(rows)} comparable requests in 30 days. "
                     "Latest examples " + ", ".join(f"#{n}" for n in ids[:3]) + ".",
@@ -89,6 +94,8 @@ def review(db, cfg, stamp):
     except Problem as exc:
         suggestions.append(
             {
+                "key": "context-error",
+                "goal": "quality",
                 "title": "Synthetic request check failed",
                 "evidence": str(exc),
                 "action": "Inspect the affected request in the integrity report.",
@@ -100,6 +107,9 @@ def review(db, cfg, stamp):
         if not result or not result["regressions"]:
             continue
         item = {
+            "goal": "quality",
+            "key": row["job"] + "-regression",
+            "job": row["job"],
             "title": f"{row['job'].capitalize()} · Lower benchmark scores",
             "evidence": "Declined against the previous version on the same cases · "
             + ", ".join(metric.replace("_", " ") for metric in result["regressions"]),
@@ -110,7 +120,9 @@ def review(db, cfg, stamp):
             item["settings"] = harness.validate({**harness.effective(cfg), **previous})
             item["action"] = "Retest the previous settings to see whether the scores recover."
             # Prefer the measured alternative over a second guess for the same operation.
-            suggestions = [s for s in suggestions if s.get("job") != row["job"]]
+            suggestions = [
+                s for s in suggestions if s.get("job") != row["job"] or "settings" not in s
+            ]
         suggestions.append(item)
 
     plan = pilot.proposal(db, cfg, stamp)
@@ -122,6 +134,9 @@ def review(db, cfg, stamp):
         ):
             suggestions.append(
                 {
+                    "key": "batch",
+                    "goal": "cost",
+                    "job": "scan",
                     "title": "Scan · Test larger batches",
                     "evidence": f"{plan['splits']} of {plan['samples']} full requests left exchanges waiting.",
                     "action": f"Compare limits of {plan['base']} and {plan['size']} under Scheduled scan improvements.",

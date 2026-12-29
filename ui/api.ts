@@ -790,6 +790,8 @@ type Results = {
   analyse_workflow: WorkflowResult;
   save_configuration: void;
   attach_configuration: string;
+  evolution: import("./evolution").EvolutionReport;
+  save_mandate: import("./evolution").EvolutionReport;
   overview: import("./overview").Dashboard;
   rate_execution: import("./overview").Dashboard;
   evaluate_pilot: import("./overview").Dashboard;

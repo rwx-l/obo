@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
+  GitBranch,
   Workflow,
   ChartColumn,
   CircleHelp,
@@ -42,6 +43,7 @@ import { Deployments } from "./deployments";
 import { useDiscoverySchedule } from "./automatic";
 import { useVerification } from "./verification";
 import { Discoveries, type DiscoveryFolder } from "./discoveries";
+import { Evolution } from "./evolution";
 import { Overview } from "./overview";
 import { useLocalChecks } from "./evaluations";
 import { Metrics } from "./metrics";
@@ -69,6 +71,7 @@ type Tab =
   | typeof navigation.home
   | typeof navigation.discoveries
   | typeof navigation.terminal
+  | typeof navigation.evolution
   | typeof navigation.metrics
   | (typeof navigation.more)[number];
 
@@ -229,6 +232,7 @@ function App() {
       if (resume === "obo" || resume === navigation.terminal)
         select(navigation.terminal);
       else if (resume === navigation.discoveries) openDiscoveries();
+      else if (resume === navigation.evolution) select(navigation.evolution);
       else if (resume === navigation.metrics) select(navigation.metrics);
       else if (resume === "Conversations") await conversations();
       else if (resume === "Skills") await browse();
@@ -404,6 +408,15 @@ function App() {
         >
           <ChartColumn /> {navigation.metrics}
         </button>
+        <button
+          disabled={!project}
+          aria-label={navigation.evolution}
+          className={tab === navigation.evolution ? "current" : ""}
+          aria-pressed={tab === navigation.evolution}
+          onClick={() => select(navigation.evolution)}
+        >
+          <GitBranch /> {navigation.evolution}
+        </button>
         {(tab === "Skills" || navigation.more.some((name) => name === tab)) && (
           <span className="toolName">/ {tab}</span>
         )}
@@ -531,6 +544,24 @@ function App() {
           settings={options}
         />
       )}
+      {tab === navigation.evolution &&
+        project &&
+        stats &&
+        info.config.source && (
+          <Evolution
+            key={JSON.stringify([project, info.config.source])}
+            project={project}
+            source={info.config.source}
+            local={localChecks.report}
+            info={info}
+            activate={activate}
+            overview={() => select(navigation.home)}
+            integrity={() => {
+              setConfigurationStart("integrity");
+              select("Library");
+            }}
+          />
+        )}
       {tab === navigation.metrics && project && stats && (
         <Metrics
           key={JSON.stringify([

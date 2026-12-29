@@ -25,6 +25,7 @@ from . import (
     discussion,
     drafts,
     evaluation_watch,
+    evolution,
     folders,
     guidance,
     harness_steps,
@@ -32,6 +33,7 @@ from . import (
     improvements,
     integrity,
     inventory,
+    journal,
     libraries,
     model,
     outcomes,
@@ -110,6 +112,7 @@ class App:
             + verification.SCHEMA
             + auto_review.SCHEMA
             + automatic.SCHEMA
+            + journal.SCHEMA
             + outcomes.SCHEMA
             + pilot.SCHEMA
             + benchmark.SCHEMA
@@ -498,12 +501,32 @@ class App:
         cfg = {**self.config, "discovery": harness.validate(plan[2])}
         if cfg["discovery"] == harness.DEFAULTS:
             del cfg["discovery"]
+        before = comparison.snapshot(self.config)
         comparison.observe(self.db, self.config, now())
         restore_inventory = self.configuration is not None
         info = self.activate(cfg)
         if restore_inventory:
             self.agent_configuration()
         comparison.observe(self.db, self.config, now())
+        after = comparison.snapshot(self.config)
+        if before != after:
+            with self.db:
+                journal.record(
+                    self.db,
+                    self.config,
+                    now(),
+                    "settings",
+                    "Discovery settings adopted",
+                    {
+                        "baseline": before["version"],
+                        "candidate": after["version"],
+                        "changes": {
+                            k: [before["settings"][k], v]
+                            for k, v in after["settings"].items()
+                            if before["settings"][k] != v
+                        },
+                    },
+                )
         return info
 
     def preview_benchmark(self):
@@ -986,9 +1009,25 @@ class App:
         )
         self.discard()
 
+    def evolution(self, project, source):
+        _, state = self._improvement_cycle(project, source)
+        return evolution.panel(self.db, self.config, state)
+
+    def save_mandate(self, project, source, revision, goals):
+        self.check_integrity(project, source)
+        evolution.save(self.db, self.config, now(), revision, goals)
+        return self.evolution(project, source)
+
     def check_improvements(self, project, source):
+        return self._improvement_cycle(project, source)[0]
+
+    def _improvement_cycle(self, project, source):
         summary = self.check_integrity(project, source)
-        return {**summary, "review": improvements.review(self.db, self.config, now())}
+        stamp = now()
+        pilot.maintain(self.db, self.config, stamp)
+        review = improvements.review(self.db, self.config, stamp)
+        state = evolution.observe(self.db, self.config, review, summary["counts"])
+        return {**summary, "review": review}, state
 
     def check_integrity(self, project, source):
         require(
@@ -2125,6 +2164,9 @@ class App:
             self.db.execute("DELETE FROM review_files WHERE project=?", (self.config["project"],))
             self.db.execute(
                 "DELETE FROM automatic_reviews WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM evolution_events WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM reviews WHERE project=?", (self.config["project"],))
             self.db.execute(

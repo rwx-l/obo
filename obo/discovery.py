@@ -533,7 +533,7 @@ def implementation(scope):
         if scope["navigation"] in (field, "both"):
             facts[field] = (NAVIGATION or {}).get(field)
     if "home" in facts and NAVIGATION:
-        for tab in ("discoveries", "terminal", "metrics"):
+        for tab in ("discoveries", "terminal", "metrics", "evolution"):
             if tab in NAVIGATION:
                 facts[tab] = NAVIGATION[tab]
     return facts

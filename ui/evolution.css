@@ -1,0 +1,157 @@
+.evolution .overviewBody {
+  max-width: 1100px;
+  overflow-wrap: anywhere;
+}
+.evHeading,
+.evCount,
+.evPriority,
+.evTabs,
+.evPriority label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.evHeading h2,
+.evHeading h3,
+.evPriority label,
+.evCount span:first-child {
+  margin-right: auto;
+}
+.evTabs {
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.evTabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  color: var(--dim);
+}
+.evTabs button[aria-pressed="true"] {
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.evolution .evBrief {
+  background: linear-gradient(110deg, #edf3ff, white);
+  border-color: #d1ddf7;
+}
+.evBrief svg,
+.evPriority > span {
+  color: var(--blue);
+}
+.evolution .evBrief p {
+  font-size: 15px;
+  color: var(--ink);
+}
+.evGrid {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.evSide {
+  display: grid;
+  gap: 16px;
+}
+.evSide h3 + small {
+  margin-top: 6px;
+}
+.evCount {
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 9px 0;
+  border-bottom: 1px solid #ebeff4;
+}
+.evCount strong {
+  text-transform: capitalize;
+  font-variant-numeric: tabular-nums;
+}
+.evPriority,
+.evolution article {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.evPriority {
+  margin: 6px 0;
+  padding: 10px 0;
+}
+.evPriority label {
+  cursor: pointer;
+  font-weight: 550;
+}
+.evPriority input {
+  accent-color: var(--blue);
+  width: 16px;
+  height: 16px;
+}
+.evolution article small:first-child {
+  color: var(--blue);
+  font-weight: 550;
+}
+.evolution h4 {
+  font-size: 16px;
+  margin: 4px 0;
+}
+.evolution article:last-child {
+  padding-bottom: 0;
+}
+.evolution button.link,
+.evolution .configTools {
+  margin-top: 10px;
+  padding-left: 0;
+}
+.evolution table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 12px;
+}
+.evolution td,
+.evolution th {
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+.evolution th:first-child {
+  text-align: left;
+}
+.evolution thead {
+  color: var(--dim);
+}
+.evolution summary {
+  justify-content: flex-start;
+  padding: 12px 0;
+  flex-wrap: wrap;
+}
+.evolution time {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 400;
+}
+.evolution details {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
+}
+.evolution details[open] {
+  padding-bottom: 16px;
+}
+@media (max-width: 960px) {
+  .evolution .overviewBody {
+    padding: 20px;
+  }
+  .evGrid {
+    grid-template-columns: 1.2fr 1fr;
+  }
+  nav > button[aria-label] svg {
+    display: none;
+  }
+  nav > button[aria-label="Settings"] svg,
+  nav > button[title="Refresh"] svg {
+    display: block;
+  }
+}

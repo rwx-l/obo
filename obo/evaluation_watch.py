@@ -3,7 +3,7 @@
 import json
 import time
 
-from . import automatic, benchmark, comparison, discovery, guidance, subscription
+from . import automatic, benchmark, comparison, discovery, guidance, journal, outcomes, subscription
 from . import discovery_harness as harness
 from .common import MeteredReply, Problem, digest, require
 
@@ -40,7 +40,20 @@ def scope(cfg):
 
 def queue(db, cfg):
     if cfg.get("schedule", {}).get("evaluate"):
-        yield from _records(db, cfg)
+        # Reorder pending work only. Never change the cases, scorer or budget.
+        plan = journal.latest(db, cfg, "plan")[2]
+        ranks = {}
+        if plan and plan["scope"] == outcomes.identity(cfg):
+            for item in plan["items"].values():
+                if item["enabled"] and "job" in item:
+                    job = item["job"]
+                    ranks[job] = min(item["rank"], ranks.get(job, item["rank"]))
+
+        def priority(row):
+            key, data = row
+            return (not data["checkpoint"], ranks.get(key[2], float("inf")))
+
+        yield from sorted(_records(db, cfg), key=priority)
 
 
 def _records(db, cfg):
@@ -179,6 +192,21 @@ def run_one(app, send, now):
             outcome.update(version=data["version"], components=data["components"], created=now())
             data.update(latest=outcome, prior=previous, checkpoint=[])
         with app.db:
+            if current(data):
+                result = data["latest"]
+                journal.experiment(
+                    app.db,
+                    cfg,
+                    result["created"],
+                    f"Scheduled {job} evaluation",
+                    "quality",
+                    [result],
+                    suite=comparison.SUITE,
+                    candidate=result["version"],
+                    scores=result["scores"],
+                    regressions=result["regressions"],
+                    failed=bool(result["misses"] or result["regressions"]),
+                )
             app.db.execute(
                 "INSERT OR REPLACE INTO evaluation_watch VALUES(?,?,?,?,?)",
                 (*key, json.dumps(data)),

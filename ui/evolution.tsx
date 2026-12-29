@@ -1,0 +1,726 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Compass,
+  RefreshCw,
+} from "lucide-react";
+import { call, label, type Info, type HarnessSettings } from "./api";
+import { DiscoveryHarness } from "./discoveryHarness";
+import type { LocalReport, Watch } from "./evaluations";
+import "./evolution.css";
+
+type Priority = { id: string; enabled: boolean };
+type Objective = {
+  key: string;
+  title: string;
+  evidence: string;
+  action: string;
+  criteria: string;
+  goal: string;
+  status: string;
+  usage?: Usage;
+  settings?: HarnessSettings;
+};
+type Week = {
+  start: string;
+  attempts: number;
+  met: number;
+  missed: number;
+  actions: number;
+  failed: number;
+  worked: number;
+  recurred: number;
+  seconds: number | null;
+};
+type Usage = {
+  runs: number;
+  requests: number;
+  seconds: number;
+  tokens: number | null;
+};
+type EventData = {
+  objective?: Objective;
+  notes?: string[];
+  reason?: string;
+  changes?: Record<string, [number, number]>;
+  revision?: number;
+  version?: string;
+  trial?: number;
+  baseline?: string;
+  candidate?: string;
+  model?: string;
+  suite?: string;
+  regressions?: (string | string[])[];
+  scores?: Record<string, unknown>;
+  settings?: HarnessSettings;
+  goal?: string;
+  failed?: boolean;
+} & Partial<Usage>;
+type Entry = {
+  id: number;
+  title: string;
+  created: string;
+  kind: string;
+  data: EventData | Priority[];
+};
+export type EvolutionReport = {
+  checked: string;
+  version: string;
+  labels: Record<string, string>;
+  mandate: { revision: number; created: string | null; goals: Priority[] };
+  plan: Objective[];
+  suspended: Objective[];
+  assessment: string[];
+  evaluations: Pick<
+    Watch["rows"][number],
+    "job" | "done" | "total" | "result"
+  >[];
+  progress: Week[];
+  effort: Record<string, Usage>;
+  history: Entry[];
+};
+const tabs = [
+  "Direction",
+  "Progress",
+  "Experiments",
+  "History",
+  "Mandate",
+] as const;
+const stamp = (date: string) => date.slice(0, 16).replace("T", " ") + " UTC";
+const duration = (n: number | null) =>
+  n == null ? "—" : n < 1 ? Math.round(n * 1000) + " ms" : n.toFixed(1) + " s";
+const fraction = (n: number, total: number) =>
+  total ? n + " / " + total : "—";
+const version = (n: number) => (n ? "Revision " + n : "Default mandate");
+
+function Mandate({
+  view,
+  save,
+}: {
+  view: EvolutionReport;
+  save: (goals: Priority[]) => Promise<void>;
+}) {
+  const { mandate, labels } = view;
+  const [draft, set] = useState<Priority[]>();
+  const [busy, wait] = useState(false);
+  const [message, notify] = useState("");
+  const goals = draft ?? mandate.goals;
+  function edit(next: Priority[]) {
+    set(next);
+    notify("");
+  }
+  function move(index: number, to: number) {
+    const next = [...goals];
+    next.splice(to, 0, ...next.splice(index, 1));
+    edit(next);
+  }
+  return (
+    <section>
+      <h3>Standing priorities</h3>
+      <p>
+        Move the most important goals to the top. Pausing a priority suspends
+        its objectives in the plan. If scheduled benchmarks are enabled, active
+        objectives move related operations ahead in the queue. All checks,
+        scoring rules, budgets and rollout permissions stay in effect.
+      </p>
+      <small>
+        {version(mandate.revision)}{" "}
+        {mandate.created && " · " + stamp(mandate.created)}
+      </small>
+      {goals.map((g, i) => (
+        <div className="evPriority" key={g.id}>
+          <span>{i + 1}</span>
+          <label>
+            <input
+              type="checkbox"
+              checked={g.enabled}
+              disabled={busy}
+              onChange={() =>
+                edit(
+                  goals.map((row) =>
+                    row === g ? { ...g, enabled: !g.enabled } : row,
+                  ),
+                )
+              }
+            />
+            {labels[g.id]}
+          </label>
+          {!g.enabled && <small>Paused</small>}
+          <button
+            aria-label={"Move " + labels[g.id] + " up"}
+            disabled={busy || !i}
+            onClick={() => move(i, i - 1)}
+          >
+            <ArrowUp />
+          </button>
+          <button
+            aria-label={"Move " + labels[g.id] + " down"}
+            disabled={busy || i === goals.length - 1}
+            onClick={() => move(i, i + 1)}
+          >
+            <ArrowDown />
+          </button>
+        </div>
+      ))}
+      <div className="row">
+        <button
+          className="primary"
+          disabled={
+            busy ||
+            !goals.some((g) => g.enabled) ||
+            JSON.stringify(goals) === JSON.stringify(mandate.goals)
+          }
+          onClick={async () => {
+            wait(true);
+            try {
+              await save(goals);
+              set(undefined);
+              notify("Mandate saved.");
+            } catch (e) {
+              notify((e as Error).message);
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          Save mandate
+        </button>
+        <button
+          disabled={busy || !draft}
+          onClick={() => {
+            set(undefined);
+            notify("");
+          }}
+        >
+          Discard edits
+        </button>
+        <small role="status">
+          {goals.some((g) => g.enabled)
+            ? message
+            : "Keep at least one priority active."}
+        </small>
+      </div>
+    </section>
+  );
+}
+
+function Progress({ view }: { view: EvolutionReport }) {
+  const rows: [string, (w: Week) => string | number][] = [
+    ["Live requests", (w) => w.attempts],
+    ["Goals met / rated", (w) => fraction(w.met, w.met + w.missed)],
+    [
+      "Fixes worked / checked",
+      (w) => fraction(w.worked, w.worked + w.recurred),
+    ],
+    ["Failed or interrupted", (w) => fraction(w.failed, w.attempts)],
+    ["Human decisions", (w) => w.actions],
+    ["Scan time per exchange", (w) => duration(w.seconds)],
+  ];
+  return (
+    <>
+      <section>
+        <h3>Live outcomes</h3>
+        <p>
+          Four weeks by start date in UTC. The latest week includes today. A
+          dash means there is no usable sample.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Week starting</th>
+              {view.progress.map((w) => (
+                <th key={w.start}>{w.start}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([name, read]) => (
+              <tr key={name}>
+                <th>{name}</th>
+                {view.progress.map((w) => (
+                  <td key={w.start}>{read(w)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <small>
+          Across versions and model settings. Unrated requests and inconclusive
+          fixes stay out of success rates. Decision counts include ratings and
+          reviews.
+        </small>
+      </section>
+      <Effort view={view} />
+    </>
+  );
+}
+
+function Effort({ view }: { view: EvolutionReport }) {
+  return (
+    <section>
+      <h3>Experiment spending · 30 days</h3>
+      <p>
+        Priorities in mandate order. Completed experiments are grouped by what
+        they tested, including manual runs.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Runs</th>
+            <th>Requests</th>
+            <th>Time</th>
+            <th>Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {view.mandate.goals.map(({ id, enabled }) => {
+            const u = view.effort[id];
+            return (
+              <tr key={id}>
+                <th>
+                  {view.labels[id]}
+                  {!enabled && " · paused"}
+                </th>
+                <td>{u.runs}</td>
+                <td>{u.requests}</td>
+                <td>{u.runs ? duration(u.seconds) : "—"}</td>
+                <td>
+                  {u.runs ? (u.tokens?.toLocaleString() ?? "Unknown") : "—"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <small>
+        Excludes live traffic, partial runs and experiments completed before
+        tracking began. Missing usage stays unknown.
+      </small>
+    </section>
+  );
+}
+
+function Journal({
+  view,
+  experiments = false,
+}: {
+  view: EvolutionReport;
+  experiments?: boolean;
+}) {
+  const [filter, choose] = useState("");
+  const [limit, more] = useState(25);
+  const rows = view.history.filter((e) =>
+    experiments
+      ? ["experiment", "rollout"].includes(e.kind)
+      : !filter || filter === e.kind,
+  );
+  return (
+    <section>
+      <div className="evHeading">
+        <h3>
+          {experiments
+            ? "Completed experiments and rollouts"
+            : "Evolution history"}
+        </h3>
+        {!experiments && (
+          <select
+            aria-label="Filter history"
+            value={filter}
+            onChange={(e) => {
+              choose(e.target.value);
+              more(25);
+            }}
+          >
+            <option value="">All events</option>
+            {[
+              "objective",
+              "mandate",
+              "experiment",
+              "rollout",
+              "settings",
+              "assessment",
+            ].map((k) => (
+              <option key={k} value={k}>
+                {k[0].toUpperCase() + k.slice(1)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <p>
+        {experiments
+          ? "Synthetic results measure performance on the test cases. Check live outcomes separately."
+          : "Tracking starts with the first local check. Retired means the signal cleared or the configuration changed. It does not establish success."}
+      </p>
+      {!rows.length && <small>No matching events recorded yet.</small>}
+      {rows.slice(0, limit).map((e) => {
+        const d = Array.isArray(e.data) ? {} : e.data;
+        return (
+          <details key={e.id}>
+            <summary>
+              <time>{stamp(e.created)}</time>
+              <span>{e.title}</span>
+              {d.objective && " · " + d.objective.title}
+              {d.requests != null && (
+                <small>
+                  {d.failed ? "Review results · " : ""}
+                  {d.requests} requests
+                </small>
+              )}
+            </summary>
+            {Array.isArray(e.data) && (
+              <>
+                <strong>{version(e.id)}</strong>
+                <ol>
+                  {e.data.map((g) => (
+                    <li key={g.id}>
+                      {view.labels[g.id]}
+                      {!g.enabled && " · paused"}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            {d.objective && (
+              <>
+                <strong>
+                  {view.labels[d.objective.goal]} · {d.objective.status}
+                </strong>
+                <p>{d.objective.evidence}</p>
+                <p>{d.objective.action}</p>
+                <small>{d.objective.criteria}</small>
+              </>
+            )}
+            {d.notes?.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+            {d.reason && <p>{d.reason}</p>}
+            {d.trial != null && <small>Trial #{d.trial}</small>}
+            {d.goal && (
+              <p>
+                {view.labels[d.goal]} · {d.model} ·{" "}
+                {duration(d.seconds ?? null)} ·{" "}
+                {d.tokens == null ? "Tokens unknown" : d.tokens + " tokens"}
+              </p>
+            )}
+            {d.regressions && (
+              <p>
+                {d.regressions.length
+                  ? "Regressions in " +
+                    d.regressions
+                      .map((r) => (Array.isArray(r) ? r.join(" / ") : r))
+                      .join(", ")
+                  : "No recorded regressions."}
+              </p>
+            )}
+            {Object.entries(d.changes ?? {}).map(([key, pair]) => (
+              <p key={key}>
+                {label(key)} · {pair.join(" → ")}
+              </p>
+            ))}
+            {Object.entries(d.settings ?? {}).map(([key, value]) => (
+              <small key={key}>
+                {label(key)} · {value}
+              </small>
+            ))}
+            {Object.entries(d.scores ?? {}).map(([key, value]) => (
+              <small key={key}>
+                {label(key)} ·{" "}
+                {typeof value === "number"
+                  ? +value.toFixed(3)
+                  : Array.isArray(value)
+                    ? value.join(", ")
+                    : "—"}
+              </small>
+            ))}
+            {d.revision != null && <small>{version(d.revision)}</small>}
+            {d.version && <small>Discovery {d.version.slice(0, 12)}</small>}
+            {d.candidate && (
+              <small>
+                Version {d.baseline && d.baseline.slice(0, 12) + " → "}
+                {d.candidate.slice(0, 12)}{" "}
+                {d.suite && " · Suite " + d.suite.slice(0, 12)}
+              </small>
+            )}
+          </details>
+        );
+      })}
+      {rows.length > limit && (
+        <button onClick={() => more(limit + 25)}>Show older events</button>
+      )}
+    </section>
+  );
+}
+
+type Props = {
+  project: string;
+  source: string;
+  info: Info;
+  local: LocalReport | null | undefined;
+  activate: (info: Info) => void;
+  overview: () => void;
+  integrity: () => void;
+};
+export function Evolution({
+  project,
+  source,
+  local,
+  info,
+  activate,
+  overview,
+  integrity,
+}: Props) {
+  const [tab, select] = useState<(typeof tabs)[number]>("Direction");
+  const [view, show] = useState<EvolutionReport>();
+  const [error, warn] = useState("");
+  const sequence = useRef(0);
+  async function refresh() {
+    const id = ++sequence.current;
+    try {
+      const data = await call("evolution", project, source);
+      if (id === sequence.current) {
+        show(data);
+        warn("");
+      }
+    } catch (e) {
+      if (id === sequence.current) warn((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, [project, source, local, info]);
+  const lead = view?.plan[0];
+  const week = view?.progress[0];
+  const experiments =
+    view?.history.filter(
+      (e) => e.kind === "experiment" && week && e.created >= week.start,
+    ) ?? [];
+  const flagged = experiments.filter(
+    (e) => !Array.isArray(e.data) && e.data.failed,
+  ).length;
+  const recent = view?.history.find((e) =>
+    ["settings", "experiment", "rollout"].includes(e.kind),
+  );
+  return (
+    <main className="overview evolution" aria-label="Evolution">
+      <div className="overviewBody">
+        <div className="evHeading">
+          <h2>Evolution</h2>
+          {view && <small>Discovery · Checked {stamp(view.checked)}</small>}
+          <button onClick={refresh}>
+            <RefreshCw />
+            Check now
+          </button>
+        </div>
+        <div className="evTabs">
+          {tabs.map((t) => (
+            <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!view && !error && <p>Checking Discovery…</p>}
+        {view && (
+          <>
+            {tab === "Direction" && week && (
+              <>
+                <section className="evBrief">
+                  <div className="row">
+                    <Compass />
+                    <h3>Weekly briefing</h3>
+                  </div>
+                  <p>
+                    {lead ? (
+                      <>
+                        First priority with evidence ·{" "}
+                        <strong>{view.labels[lead.goal]}</strong>. {lead.title}.
+                      </>
+                    ) : (
+                      "No active objectives. Local checks will continue while Obo is open."
+                    )}
+                  </p>
+                  <small>
+                    {week.attempts} live requests ·{" "}
+                    {week.met + week.missed
+                      ? fraction(week.met, week.met + week.missed) +
+                        " rated goals met"
+                      : "No rated goals"}{" "}
+                    · {week.actions} human decisions · {week.failed} failed or
+                    interrupted requests
+                  </small>
+                  <small>
+                    {experiments.length} completed experiments · {flagged} with
+                    a regression, blocked trial or missed benchmark target
+                  </small>
+                  {recent && (
+                    <small>
+                      Latest change or experiment · {recent.title} ·{" "}
+                      {stamp(recent.created)}
+                    </small>
+                  )}
+                </section>
+                <div className="evGrid">
+                  <section>
+                    <h3>Current objectives · {view.plan.length}</h3>
+                    {!lead && (
+                      <p>
+                        {view.suspended.length
+                          ? "All current objectives are suspended."
+                          : "Obo looks for missed goals, repeat edits, context gaps, avoidable requests and slower scans."}
+                      </p>
+                    )}
+                    {view.plan.map((item) => (
+                      <article key={item.key}>
+                        <small>
+                          {item.status} · {view.labels[item.goal]}
+                        </small>
+                        <h4>{item.title}</h4>
+                        <p>{item.evidence}</p>
+                        <p>{item.action}</p>
+                        <small>Success criteria · {item.criteria}</small>
+                        {item.usage && (
+                          <small>
+                            Matching experiments in 30 days · {item.usage.runs}{" "}
+                            runs · {item.usage.requests} requests ·{" "}
+                            {duration(item.usage.seconds)} ·{" "}
+                            {item.usage.tokens == null
+                              ? "Tokens unknown"
+                              : item.usage.tokens + " tokens"}
+                          </small>
+                        )}
+                        {item.settings ? (
+                          <DiscoveryHarness
+                            update={activate}
+                            suggestion={{
+                              version: view.version,
+                              settings: item.settings,
+                            }}
+                          />
+                        ) : (
+                          <button
+                            className="link"
+                            onClick={
+                              item.key === "integrity" ? integrity : overview
+                            }
+                          >
+                            {item.key === "integrity"
+                              ? "Inspect integrity"
+                              : "Open Overview"}{" "}
+                            <ArrowUpRight />
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                    {view.suspended.length > 0 && (
+                      <details>
+                        <summary>Suspended · {view.suspended.length}</summary>
+                        {view.suspended.map((i) => (
+                          <p key={i.key}>
+                            <strong>{i.title}</strong> · {i.evidence}
+                            <small>
+                              {view.mandate.goals.find((g) => g.id === i.goal)
+                                ?.enabled
+                                ? i.action
+                                : "Priority paused in Mandate."}
+                            </small>
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                  </section>
+                  <div className="evSide">
+                    <section>
+                      <h3>Improvement review</h3>
+                      {view.assessment.map((n) => (
+                        <p key={n}>{n}</p>
+                      ))}
+                      <button
+                        className="link"
+                        onClick={() => select("Progress")}
+                      >
+                        Compare outcomes <ArrowUpRight />
+                      </button>
+                    </section>
+                    <section>
+                      <h3>Priorities · 30 days</h3>
+                      <small>Experiment requests in mandate order</small>
+                      {view.mandate.goals.map(({ id, enabled }) => (
+                        <div className="evCount" key={id}>
+                          <span>
+                            {view.labels[id]}
+                            {!enabled && " · paused"}
+                          </span>
+                          <strong>{view.effort[id].requests}</strong>
+                        </div>
+                      ))}
+                      <button
+                        className="link"
+                        onClick={() => select("Mandate")}
+                      >
+                        Edit priorities <ArrowUpRight />
+                      </button>
+                    </section>
+                  </div>
+                </div>
+              </>
+            )}
+            {tab === "Progress" && <Progress view={view} />}
+            {tab === "Experiments" && (
+              <>
+                <section>
+                  <h3>Current Discovery evaluations</h3>
+                  <p>
+                    {info.config.schedule?.evaluate
+                      ? "Scheduled benchmarks enabled."
+                      : "Scheduled benchmarks off. Existing results remain available."}
+                  </p>
+                  {view.evaluations.map((r) => (
+                    <div key={r.job} className="evCount">
+                      <strong>{r.job}</strong>
+                      <span>
+                        {r.result
+                          ? r.result.regressions.length
+                            ? "Regression · " + r.result.regressions.join(", ")
+                            : r.result.misses.length
+                              ? "Below target · " + r.result.misses.join(", ")
+                              : "Full scores"
+                          : r.done + " / " + r.total + " requests"}
+                      </span>
+                    </div>
+                  ))}
+                  <button className="link" onClick={overview}>
+                    Review checks and batch trials <ArrowUpRight />
+                  </button>
+                </section>
+                <Journal key="experiments" view={view} experiments />
+              </>
+            )}
+            {tab === "History" && <Journal key="history" view={view} />}
+            {tab === "Mandate" && (
+              <Mandate
+                view={view}
+                save={async (goals) => {
+                  ++sequence.current;
+                  const data = await call(
+                    "save_mandate",
+                    project,
+                    source,
+                    view.mandate.revision,
+                    goals,
+                  );
+                  ++sequence.current;
+                  show(data);
+                  warn("");
+                }}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

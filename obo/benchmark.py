@@ -8,7 +8,7 @@ from itertools import combinations
 from pathlib import Path
 from statistics import median
 
-from . import contracts, discovery, guidance
+from . import contracts, discovery, guidance, journal
 from . import discovery_harness as harness
 from .common import MeteredReply, digest, require
 
@@ -187,6 +187,17 @@ def run(config, send, progress):
 def save(db, config, result):
     scope = config["project"], config["source"]
     with db:
+        journal.experiment(
+            db,
+            config,
+            result["created"],
+            "Scan benchmark",
+            "quality",
+            [result],
+            suite=SUITE,
+            candidate=result["harness"]["version"],
+            scores=result["scores"],
+        )
         db.execute(
             "INSERT INTO benchmarks(project,source,suite,data) VALUES(?,?,?,?)",
             (*scope, SUITE, json.dumps(result)),

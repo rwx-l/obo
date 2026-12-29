@@ -25,6 +25,8 @@ ACTIONS = frozenset(
         "refresh",
         "metrics",
         "overview",
+        "evolution",
+        "save_mandate",
         "rate_execution",
         "evaluate_pilot",
         "delegate_pilot",

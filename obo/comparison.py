@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from . import benchmark, discovery, discussion, guidance, model
+from . import benchmark, discovery, discussion, guidance, journal, model
 from . import discovery_harness as harness
 from .common import MeteredReply, digest
 
@@ -123,7 +123,30 @@ def panel(db, config, created):
 
 def save(db, config, result):
     scope = config["project"], config["source"]
+    base, other = result["current"], result["proposed"]
+    changed = {k: v for k, v in other["settings"].items() if base["settings"][k] != v}
+    if changed.keys() <= {"discussion_turns", "previous_pattern_limit"}:
+        goal = "capability"
+    elif changed.keys() == {"scan_batch"}:
+        goal = "cost"
+    else:
+        goal = "quality"
     with db:
+        journal.experiment(
+            db,
+            config,
+            result["created"],
+            "Settings comparison",
+            goal,
+            [base, other],
+            suite=result["suite"],
+            scope=digest([config["connection"], result["suite"]]),
+            baseline=base["version"],
+            candidate=other["version"],
+            settings=changed,
+            regressions=result["regressions"],
+            failed=bool(result["regressions"]),
+        )
         db.execute(
             "INSERT INTO harness_comparisons(project,source,data) VALUES(?,?,?)",
             (*scope, json.dumps(result)),

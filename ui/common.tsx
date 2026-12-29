@@ -340,8 +340,9 @@ export function Settings({
               Deleting reviews permanently removes all saved decisions,
               outcomes, undo copies, file attachments, discovery results, scan
               progress, run history, ratings, benchmark results, usage totals,
-              discovery chats, diagnoses, dismissals, assessments and first-scan
-              snapshots for {info.config.project}. Applied files stay unchanged.
+              Evolution history, mandates, discovery chats, diagnoses,
+              dismissals, assessments and first-scan snapshots for{" "}
+              {info.config.project}. Applied files stay unchanged.
             </p>
             <div className="actions">
               <input
