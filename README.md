@@ -419,9 +419,9 @@ Choose **Settings → Automatic discovery** after connecting a model, then
   exchanges** to the selected model without another preview. Requests include
   shortened requests, replies and follow-ups, earlier pattern titles (up to 64 by default)
   with their categories and the current menu layout.
-  Subscription limits or API charges apply. File reviews and edits
-  still need your approval. Changing the connection, history or worktrees in
-  Settings resets the mode to Manual.
+  Subscription limits or API charges apply. Source reviews have a separate
+  opt-in below. Edits always require your approval. Changing the connection,
+  history or worktrees in Settings resets the mode to Manual.
 
 Notify and Automatic check the active project when you open Obo or switch
 projects and every minute across tabs. Checks wait while a dialog is open.
@@ -448,6 +448,40 @@ shows trigger counts, time to idle, the last run and requests left today. Open
 error, interrupted request, manual stop or deletion of reviews pauses automatic
 analysis. Check the pending history and choose **Resume automatic discovery**
 to continue. A provider may have counted an interrupted request.
+
+### Automatically review confirmed improvements
+
+In **Settings**, set **Automatic discovery** to **Automatic**. Choose a mode
+under **Confirmed improvements**, then select **Save and index**.
+
+- **Manual review** is the default, including for projects with automatic scans.
+- **Diagnose and propose edits** asks the model to check existing and future
+  **Suggested Improvements** against the current file. Open **Review proposal**
+  to inspect the diff. **Accept** records approval. Only **Apply** writes the file.
+- **Propose edits and auto-resolve** also lets the model close an item when
+  the file already meets the saved requirement. After an approved edit is
+  applied, Obo can check the updated file in a fresh request.
+
+Each automatic review sends the title, saved next step, excerpts from up to
+eight conversation examples, and text from one file to the configured model
+without a preview. Obo uses a single linked file (which can be outside the
+project), a named local Library skill, or a matching Git-tracked project file.
+It attaches a project match to the discovery. Files up to 24,000 bytes can
+be sent in full. For longer files, Obo selects a range of lines. If the match
+is ambiguous, choose a file manually. Detaching a file stops automatic selection
+for that confirmation until you link another file.
+
+On each scheduled check without a scan due, Obo can review one improvement.
+Reviews share the project's daily request limit, pause controls and Codex
+reserve with scans. Unchanged requests are skipped. To run reviews alone,
+set the three scan thresholds to zero and turn off the compaction trigger.
+
+Automatic closure requires a model explanation, citations to the conversation
+examples and a quote Obo can match in the current file. Missing context leaves
+the item open. A model can misread the code. **Fix history** in **Archived
+discoveries** shows the judgment and quote separately from test results.
+Obo runs no project tests. Choose **Reopen** to return to **Problems encountered**.
+Obo also reopens the item if the reviewed file changes or disappears.
 
 ### Review pending exchanges manually
 
@@ -1013,8 +1047,9 @@ history stays under **More**.
   Past feedback alone cannot show whether a problem persists. Follow
   **Next action**. If you confirm it still happens, choose **Still an issue**,
   enter or edit the next step and choose **Move to Suggested Improvements**.
-  This saves your next step locally without editing project files or sending
-  it to a model. If the assessment is outdated or a retry returns no new
+  This saves your next step locally without editing project files. Automatic
+  review can share it on a later check if you enabled that option.
+  If the assessment is outdated or a retry returns no new
   advice, you can still enter your own next step for a categorized discovery.
   **Dismiss pattern** archives the finding without marking it resolved.
   Use **Preview assessment** to request another assessment or to establish
