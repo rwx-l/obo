@@ -107,3 +107,18 @@ def test_markdown_change_reloads_the_backend(dev):
     discovery = app.discovery
     assert discovery.ASSESS_PROMPT.startswith("Updated scope.\n")
     assert discovery.SCAN_PROMPT.startswith("Updated scope.\n")
+
+
+def test_checkout_rejects_extra_launch_arguments(dev):
+    target = str(dev.root)
+    for args in (
+        [target, "--search"],
+        [target, "read-only"],
+        [target, "workspace-write"],
+        [target, None],
+        [target, "read-only", "more"],
+        [str(dev.root.parent), "workspace-write"],
+        [None, "workspace-write"],
+    ):
+        assert "error" in dev.invoke("codex_tab", args)
+    dev.bridge.terminal.select.assert_not_called()

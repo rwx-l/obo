@@ -24,12 +24,6 @@ HARNESS_ROLES = {
         "When Obo prepares model requests for discoveries and reviews.",
         "Only the settings block configures limits. The surrounding prose explains the implementation.",
     ),
-    "harnesses/interactive-codex.md": (
-        "Interactive Codex",
-        "Sets terminal scrollback and how long Obo waits for Codex to start.",
-        "When you open a Codex terminal.",
-        "Terminal settings are independent of model reviews.",
-    ),
     "harnesses/discovery-benchmark.md": (
         "Discovery benchmark",
         "Supplies test exchanges and expected categories for scoring.",

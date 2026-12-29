@@ -86,7 +86,8 @@ def check_terminal(window, project):
         if (
             getattr(terminal, "feed_child", None)
             and terminal.get_mapped()
-            and terminal.get_allocated_width() == window.native.get_allocated_width()
+            # The window allocation can include GTK decorations outside the overlay.
+            and terminal.get_allocated_width() == window.native.get_child().get_allocated_width()
         ):
             terminal.feed_child(b"resume\n")
             sent.set()
@@ -175,6 +176,8 @@ def main():
             window.resize(940, 660)
             check_prompt_labels(window)
             window.run_js(f"{codex}.click()")
+            wait_for(window, "!!document.querySelector('.codexBar')", True, "terminal status")
+            assert not window.evaluate_js("!!document.querySelector('.codexBar select')")
             check_terminal(window, fixture.project)
             finished.append(True)
         except RuntimeError as exc:
@@ -197,7 +200,16 @@ def main():
         fixture = Fixture(Path(root))
         cli = Path(root) / "codex"
         cli.write_text("""#!/bin/sh
-test -t 0 && test -t 1 && test "$#" = 0 || exit 1
+set -e
+test -t 0 && test -t 1 || exit 1
+test "$#" = 10
+test "$1" = --cd
+test "$2" = "$(pwd)"
+test "$3" = --sandbox
+test "$5 $6" = "--ask-for-approval on-request"
+test "$7 $8" = '-c approvals_reviewer="user"'
+test "$9 ${10}" = "--no-daemon --no-alt-screen"
+test "$4" = workspace-write
 echo 'Interactive Codex'
 echo $$ >> started
 read -r message && echo "$message" > reply

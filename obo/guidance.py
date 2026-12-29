@@ -161,7 +161,6 @@ HARNESSES = {
     "harnesses/model-requests.md": ("model.py", "codex.py", "contracts.py"),
     "harnesses/discovery.md": ("app.py", "discovery.py", "discussion.py", "discovery_harness.py"),
     "harnesses/discovery-benchmark.md": ("benchmark.py", "comparison.py"),
-    "harnesses/interactive-codex.md": ("terminal.py",),
 }
 FILES = (
     *LABELS,
@@ -440,4 +439,3 @@ REQUESTS = settings(
     "api_timeout_seconds",
     "codex_timeout_seconds",
 )
-TERMINAL = settings("harnesses/interactive-codex.md", "scrollback_lines", "spawn_timeout_ms")

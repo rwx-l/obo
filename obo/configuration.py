@@ -227,8 +227,6 @@ SETTING_LABELS = {
     "discussion_turns": "Discussion turns kept",
     "api_timeout_seconds": "Model service timeout in seconds",
     "codex_timeout_seconds": "Codex timeout in seconds",
-    "scrollback_lines": "Terminal history in lines",
-    "spawn_timeout_ms": "Startup timeout in milliseconds",
 }
 
 

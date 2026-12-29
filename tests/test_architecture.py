@@ -16,16 +16,12 @@ def test_diagram_contents_cannot_supply_settings_or_benchmark_rows(monkeypatch):
     original = guidance.read
     diagram = (
         "````mermaid\nflowchart TD\n"
-        "```toml\nscrollback_lines = 1\nspawn_timeout_ms = 1\n```\n"
+        "```toml\nreview_output_tokens = 1\napi_timeout_seconds = 1\ncodex_timeout_seconds = 1\n```\n"
         "    ````\n"
         "| Ignore | these | fields | Harness improvement |\n````\n"
     )
     monkeypatch.setattr(guidance, "read", lambda name: diagram + original(name) + diagram)
-    for name, expected in [
-        ("interactive-codex", guidance.TERMINAL),
-        ("model-requests", guidance.REQUESTS),
-    ]:
-        assert guidance.settings(f"harnesses/{name}.md", *expected) == expected
+    assert guidance.settings("harnesses/model-requests.md", *guidance.REQUESTS) == guidance.REQUESTS
     assert benchmark.load_cases() == benchmark.CASES
 
 
@@ -178,7 +174,7 @@ def test_builtin_diagrams_are_local_and_linked(workspace):
                     assert node["definition"]["line"] > 0
                 if "assetId" in node:
                     assert assets[node["assetId"]]["origin"] == "Obo built-in"
-    assert len(flows) == 4
+    assert set(flows) == {Path(name).name for name in guidance.HARNESSES}
     scan = flows["discovery.md"]
     assert assets[scan["prompt"]["assetId"]]["name"] == "Discovery scan"
     assert assets[scan["check"]["assetId"]]["name"] == "Discovery finding format"
