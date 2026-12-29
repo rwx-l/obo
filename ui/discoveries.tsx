@@ -989,6 +989,7 @@ export function Discoveries({
             connection={info.config.connection}
             card={card}
             decide={decide}
+            dismiss={dismiss}
             installed={() => {
               follow.current = card.id;
               bump((n) => n + 1);
@@ -1012,7 +1013,7 @@ export function Discoveries({
               follow.current = card.id;
               show(
                 "recommendation" in result
-                  ? { ...detail, assessment: result }
+                  ? { ...detail, assessment: result, assessment_attempt: null }
                   : { ...detail, diagnosis: result },
               );
               bump((n) => n + 1);
@@ -1343,7 +1344,7 @@ function InboxSummary({
       <div className="nextStep">
         <div className="row">
           <h3>Recommended change</h3>
-          {draft === undefined && report && (
+          {draft === undefined && card.classification && (
             <button
               className="link"
               aria-label="Edit next step"
@@ -1391,6 +1392,63 @@ function InboxSummary({
   );
 }
 
+function NextAction({
+  decide,
+  initial,
+  label = "Still an issue",
+  children,
+  actions,
+}: {
+  decide: (action: string) => Promise<void>;
+  initial: string | null;
+  label?: string;
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
+  const [step, setStep] = useState<string>();
+  if (step === undefined)
+    return (
+      <>
+        {children}
+        <div className="actions">
+          {initial !== null && (
+            <button onClick={() => setStep(initial)}>{label}</button>
+          )}
+          {actions}
+        </div>
+      </>
+    );
+  return (
+    <>
+      <label>
+        Next action
+        <textarea
+          autoFocus
+          placeholder="Describe the change you confirmed is needed."
+          value={step}
+          maxLength={2000}
+          onChange={(e) => setStep(e.target.value)}
+        />
+      </label>
+      <small>
+        {step.length > 2000
+          ? "Shorten the next step to 2,000 characters."
+          : "Saved locally. This won’t change any project files."}
+      </small>
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={!step.trim() || step.length > 2000}
+          onClick={() => decide(step.trim())}
+        >
+          Move to Suggested Improvements
+        </button>
+        <button onClick={() => setStep(undefined)}>Cancel</button>
+      </div>
+    </>
+  );
+}
+
 function Assessment({
   children,
   installed,
@@ -1406,7 +1464,6 @@ function Assessment({
 }) {
   const cited = report.citations.length;
 
-  const [step, setStep] = useState<string>();
   return (
     <section className="discoveryAssessment" aria-label="Discovery assessment">
       <div className="row">
@@ -1434,61 +1491,26 @@ function Assessment({
       )}
       {children}
       {card && !installed && (
-        <>
-          <div className="advice">
-            {step !== undefined ? (
-              <>
-                <label>
-                  Next action
-                  <textarea
-                    autoFocus
-                    placeholder="Describe the change you confirmed is needed."
-                    value={step}
-                    maxLength={2000}
-                    onChange={(e) => setStep(e.target.value)}
-                  />
-                </label>
-                <small>
-                  {step.length > 2000
-                    ? "Shorten the next step to 2,000 characters."
-                    : "Saved locally. This won’t change any project files."}
-                </small>
-                <div className="actions">
-                  <button
-                    className="primary"
-                    disabled={!step.trim() || step.length > 2000}
-                    onClick={() => decide(step.trim())}
-                  >
-                    Move to Suggested Improvements
-                  </button>
-                  <button onClick={() => setStep(undefined)}>Cancel</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h3>Next action</h3>
-                <small>{card.reason}</small>
-                <p>{report.next_step}</p>
-                <div className="actions">
-                  <button
-                    onClick={() =>
-                      setStep(
-                        card.previous_action ??
-                          (report.new_asset || report.status === "Needs review"
-                            ? report.recommendation
-                            : ""),
-                      )
-                    }
-                  >
-                    {report.new_asset
-                      ? "Plan this " + assetKind(report)
-                      : "Still an issue"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </>
+        <div className="advice">
+          <NextAction
+            decide={decide}
+            initial={
+              card.previous_action ??
+              (report.new_asset || report.status === "Needs review"
+                ? report.recommendation
+                : "")
+            }
+            label={
+              report.new_asset
+                ? "Plan this " + assetKind(report)
+                : "Still an issue"
+            }
+          >
+            <h3>Next action</h3>
+            <small>{card.reason}</small>
+            <p>{report.next_step}</p>
+          </NextAction>
+        </div>
       )}
       <DiscoverySection
         icon={Lightbulb}
@@ -1510,6 +1532,7 @@ function Evidence({
   detail,
   refresh,
   decide,
+  dismiss,
   installed,
   connection,
   card,
@@ -1522,6 +1545,7 @@ function Evidence({
   detail: Discovery;
   refresh: () => void;
   installed: () => void;
+  dismiss: () => Promise<void>;
   decide: (action?: string) => Promise<void>;
   connection: Info["config"]["connection"];
   card: Pattern;
@@ -1557,7 +1581,11 @@ function Evidence({
   const [citation, showCitation] =
     useState<Omit<Discovery["examples"][number], "skills">>();
   const diagnosisPanel = useRef<HTMLElement>(null);
+  const [failure, setFailure] = useState<string>();
+  const attempt = detail.assessment_attempt;
+  const error = failure ?? attempt?.error;
   const changed = assessment?.version !== detail.version;
+  const earlier = changed || !!attempt || !!failure;
   const additionalCitations =
     assessment?.citations.filter(
       (ref) => !examples.some((item) => item.correction.ref === ref),
@@ -1624,10 +1652,10 @@ function Evidence({
       key={assessment.created}
       installed={!!detail.installed_draft}
       report={assessment}
-      card={!changed && verify ? card : undefined}
+      card={!earlier && verify ? card : undefined}
       decide={decide}
     >
-      {!changed && verify && harness}
+      {!earlier && verify && harness}
     </Assessment>
   );
   const finding = diagnosis && (
@@ -1650,18 +1678,18 @@ function Evidence({
   const oldDiagnosis =
     diagnosis &&
     (!diagnosis.classification || diagnosis.version !== detail.version);
-  const needsAssessment = card.bucket === "earlier" || (!archived && changed);
+  const needsAssessment = card.bucket === "earlier" || (!archived && earlier);
+  const manual = verify && assessment && !detail.installed_draft;
+  const assessmentLimit = !connection?.model
+    ? "Connect a model in Settings to assess the examples."
+    : examples.length < minimum
+      ? `An assessment needs at least ${minimum === 2 ? "two" : minimum} examples.`
+      : "";
   const assessButton = (
     <button
-      className={needsAssessment ? "primary" : ""}
-      title={
-        examples.length < minimum
-          ? minimum === 2
-            ? "An assessment needs at least two examples."
-            : `An assessment needs at least ${minimum} examples.`
-          : "Preview a request to replace this assessment."
-      }
-      disabled={!connection?.model || examples.length < minimum || preparing}
+      className={needsAssessment && !attempt ? "primary" : ""}
+      title={assessmentLimit || "Preview a request to replace this assessment."}
+      disabled={!!assessmentLimit || preparing}
       onClick={() => confirm("assessment")}
     >
       {needsAssessment ? (
@@ -1673,19 +1701,51 @@ function Evidence({
       )}
     </button>
   );
-  const assessmentPrompt = needsAssessment && (
-    <section className="assessmentPrompt">
-      <h3>{assessment ? "Update this assessment" : "Assess this discovery"}</h3>
-      <p>
-        {!connection?.model
-          ? "Connect a model in Settings to assess the examples."
-          : examples.length < minimum
-            ? minimum === 2
-              ? "An assessment needs at least two examples."
-              : `An assessment needs at least ${minimum} examples.`
-            : "Assess the conversation examples. Project files stay local."}
-      </p>
-      {assessButton}
+  const assessmentPrompt = (needsAssessment || attempt || failure) && (
+    <section className="assessmentPrompt" aria-label="Assessment status">
+      <NextAction
+        key={failure ?? attempt?.created}
+        decide={decide}
+        initial={manual ? (card.previous_action ?? "") : null}
+        actions={
+          <>
+            {verify && <button onClick={dismiss}>Dismiss pattern</button>}
+            {needsAssessment && assessButton}
+          </>
+        }
+      >
+        <h3>
+          {error
+            ? "Assessment failed"
+            : attempt
+              ? "No improvement found"
+              : assessment
+                ? "Update this assessment"
+                : "Assess this discovery"}
+        </h3>
+        {attempt && !failure && (
+          <small>{new Date(attempt.created).toLocaleString()}</small>
+        )}
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : attempt ? (
+          <p>
+            The model found no improvement in the selected examples.
+            {assessment && " Your earlier assessment is still available below."}
+          </p>
+        ) : null}
+        {manual && (
+          <p>
+            {!attempt && !failure && "The earlier assessment is out of date. "}
+            Choose <strong>Still an issue</strong> to enter your own next step
+            without another model request.
+          </p>
+        )}
+        {needsAssessment && assessmentLimit && <p>{assessmentLimit}</p>}
+        {!manual && !attempt && !failure && !assessmentLimit && (
+          <p>Assess the conversation examples. Project files stay local.</p>
+        )}
+      </NextAction>
     </section>
   );
   const sourcesPanel = fileKind ? (
@@ -2012,12 +2072,12 @@ function Evidence({
             {discussButton}
           </InboxSummary>
         )}
-        {card.reason &&
-          (archived || (verify && (changed || detail.fixes.length > 0))) && (
-            <div className={verify ? "notice" : "resolution"}>
-              <strong>{cardLabel(card)}</strong> · {card.reason}
-            </div>
-          )}
+        {assessmentPrompt}
+        {card.reason && (archived || (verify && detail.fixes.length > 0)) && (
+          <div className={verify ? "notice" : "resolution"}>
+            <strong>{cardLabel(card)}</strong> · {card.reason}
+          </div>
+        )}
         {detail.fixes.length > 0 && (
           <DiscoverySection icon={History} title="Fix history" open={archived}>
             {detail.fixes.map((f) => (
@@ -2026,8 +2086,8 @@ function Evidence({
           </DiscoverySection>
         )}
         {!inbox && scanFinding}
-        {!changed && verify ? report : harness}
-        {!changed && verify && skillDraft && (
+        {!earlier && verify ? report : harness}
+        {!earlier && verify && skillDraft && (
           <SkillDraft id={detail.id} text={skillDraft} />
         )}
         {!inbox && evidenceContent}
@@ -2042,7 +2102,7 @@ function Evidence({
             Earlier advice may be outdated. Check the current examples.
           </p>
         )}
-        {(changed || archived) && assessment && (
+        {(earlier || archived) && assessment && (
           <DiscoverySection icon={History} title="Earlier assessment">
             {report}
             {detail.draft && (
@@ -2050,7 +2110,6 @@ function Evidence({
             )}
           </DiscoverySection>
         )}
-        {!inbox && assessmentPrompt}
         {diagnosis && (oldDiagnosis || archived || inbox) ? (
           <DiscoverySection
             icon={History}
@@ -2064,7 +2123,7 @@ function Evidence({
         {inbox ? (
           <div className="inboxDetails">
             {evidenceContent}
-            {assessment && !changed && (
+            {assessment && !earlier && (
               <DiscoverySection
                 icon={Lightbulb}
                 title="Reasoning and exceptions"
@@ -2085,7 +2144,6 @@ function Evidence({
                 </div>
               </DiscoverySection>
             )}
-            {assessmentPrompt}
             {related}
             {entries.length > 0 && (
               <DiscoverySection
@@ -2164,17 +2222,32 @@ function Evidence({
               paper.current?.scrollTo(0, 0);
               return;
             }
+            if (preview === "assessment") {
+              setFailure(undefined);
+              try {
+                const result = await call("analyse_discovery", token);
+                if (result) analysed(result);
+                else refresh();
+              } catch (err) {
+                setFailure(
+                  err instanceof Error
+                    ? err.message
+                    : "Review the request and try again.",
+                );
+                refresh();
+              }
+              paper.current?.scrollTo(0, 0);
+              return;
+            }
             const result = await call("analyse_discovery", token);
             analysed(result);
             if (!result) return;
-            if ("recommendation" in result) paper.current?.scrollTo(0, 0);
-            else
-              requestAnimationFrame(() => {
-                const panel = diagnosisPanel.current;
-                const fold = panel?.closest("details");
-                if (fold) fold.open = true;
-                panel?.scrollIntoView({ block: "start" });
-              });
+            requestAnimationFrame(() => {
+              const panel = diagnosisPanel.current;
+              const fold = panel?.closest("details");
+              if (fold) fold.open = true;
+              panel?.scrollIntoView({ block: "start" });
+            });
           }}
         />
       )}

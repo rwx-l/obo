@@ -545,6 +545,7 @@ export type Discovery = {
     { line?: number; passage?: string; context?: string; description: string }
   >;
   assessment: DiscoveryAssessment | null;
+  assessment_attempt: { created: string; error: string | null } | null;
   id: string;
   version: string;
   diagnosis: Diagnosis | null;

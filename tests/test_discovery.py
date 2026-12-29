@@ -93,9 +93,17 @@ def test_no_improvement_requires_all_citations_and_preserves_saved_results(local
     f.app.sender = lambda *_: {field: None, "citations": refs[:1]}
     with pytest.raises(Problem, match="citations"):
         f.app.analyse_discovery(f.app.preview_discovery(key, refs, assess)["token"])
+    if assess:
+        assert "citations" in f.app.discovery(key)["assessment_attempt"]["error"]
     f.app.sender = lambda *_: {field: None, "citations": refs[::-1]}
     assert f.app.analyse_discovery(f.app.preview_discovery(key, refs, assess)["token"]) is None
-    assert f.app.discovery(key) == original
+    detail = f.app.discovery(key)
+    if assess:
+        assert detail["assessment_attempt"]["error"] is None
+        assert detail["assessment_attempt"]["created"]
+    else:
+        assert detail["assessment_attempt"] is None
+    assert detail == {**original, "assessment_attempt": detail["assessment_attempt"]}
 
 
 @pytest.mark.parametrize(
@@ -1992,3 +2000,129 @@ def test_verified_patch_detected_outside_obo_and_rechecked(local):
     assert f.app.discoveries()[0]["bucket"] == "verify"
     with pytest.raises(Problem, match="changed"):
         f.app.verify_discovery_fix(key, current["fix"]["id"], "worked", "An old test.")
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_reassessment_outcome_survives_reload_and_allows_manual_decision(local, failed):
+    import os
+
+    from obo.desktop import document
+
+    pw = pytest.importorskip("playwright.sync_api")
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    scan(f)
+    with f.app.db:
+        f.app.db.execute("UPDATE discovery_assessments SET data=json_set(data,'$.version','old')")
+    (card,) = f.app.discoveries()
+    key = card["id"]
+    original = f.app.discovery(key)["assessment"]
+    refs = original["citations"]
+
+    def reply(*_):
+        if failed:
+            raise Problem("Request timed out.")
+        return {"assessment": None, "citations": refs}
+
+    f.app.sender = reply
+    bridge = Bridge(f.app, lambda: None)
+    with pw.sync_playwright() as engine:
+        browser = engine.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+        page = browser.new_page(viewport={"width": 940, "height": 660})
+        page.set_default_timeout(3500)
+        page.expose_function("invoke", bridge.invoke)
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        def open_card():
+            page.goto("about:blank")
+            page.set_content(document())
+            page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
+                            dispatchEvent(new Event("pywebviewready"))}""")
+            click("Problems encountered")
+
+        open_card()
+        page.get_by_role("button", name="Still an issue").wait_for()
+        click("Preview assessment")
+        click("Analyse")
+        page.get_by_role("dialog").wait_for(state="hidden")
+        heading = "Assessment failed" if failed else "No improvement found"
+        outcome = page.get_by_role("heading", name=heading)
+        outcome.wait_for()
+        open_card()
+        outcome.wait_for()
+        if failed:
+            page.get_by_text("Request timed out.", exact=True).wait_for()
+        assert f.app.discovery(key)["assessment"] == original
+        click("Still an issue")
+        editor = page.get_by_role("textbox", name="Next action")
+        assert not editor.input_value()
+        editor.fill("Update the package instructions.")
+        click("Move to Suggested Improvements")
+        page.get_by_role("region", name="Confirmed improvement").wait_for()
+        click("Edit next step")
+        editor.fill("Document uv in the project instructions.")
+        click("Save next step")
+        page.get_by_text("Document uv in the project instructions.", exact=True).wait_for()
+        click("More actions")
+        click("Move back to Problems encountered")
+        outcome.wait_for()
+        click("Dismiss pattern")
+        page.get_by_text(card["title"], exact=True).first.wait_for(state="hidden")
+        assert f.app.discoveries()[0]["bucket"] == "dismissed"
+        browser.close()
+
+
+def test_reassessment_outcome_is_bound_to_evidence_and_replaced_by_success(local):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    scan(f)
+    (card,) = f.app.discoveries()
+    key = card["id"]
+    refs = f.app.discovery(key)["assessment"]["citations"]
+
+    def assess(report):
+        f.app.sender = lambda *_: {"assessment": report, "citations": refs}
+        f.app.analyse_discovery(f.app.preview_discovery(key, refs, True)["token"])
+
+    assess(None)
+    f.app.close()
+    f.app = App(f.home, f.fake)
+    assert f.app.discovery(key)["assessment_attempt"]["error"] is None
+    assess(PACKAGE_ASSESSMENT)
+    assert f.app.discovery(key)["assessment_attempt"] is None
+    assess(None)
+    conversation(f, "third")
+    f.app.refresh()
+    scan(f)
+    assert f.app.discovery(key)["assessment_attempt"] is None
+    with pytest.raises(Problem, match="Evidence changed"):
+        f.app.confirm_discovery(key, card["version"], "Use uv.")
+    assess(None)
+    f.app.delete("DELETE")
+    assert not f.app.db.execute("SELECT 1 FROM discovery_attempts").fetchall()
+
+
+def test_manual_step_does_not_refresh_outdated_advice_or_send_a_request(local):
+    f = local
+    conversation(f, "one")
+    conversation(f, "two")
+    f.setup()
+    scan(f)
+    with f.app.db:
+        f.app.db.execute("UPDATE discovery_assessments SET data=json_set(data,'$.version','old')")
+    (card,) = f.app.discoveries()
+    key = card["id"]
+    with pytest.raises(Problem, match="Evidence changed"):
+        f.app.confirm_discovery(key, "old", "Old step")
+    f.app.confirm_discovery(key, card["version"], "Add a regression check.")
+    (confirmed,) = f.app.discoveries()
+    assert confirmed["bucket"] == "inbox"
+    assert confirmed["action"] == "Add a regression check."
+    assert f.app.discovery(key)["assessment"]["version"] == "old"
+    assert not f.calls

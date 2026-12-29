@@ -770,6 +770,7 @@ class App:
                 self.db, self.home, self.config, key, (report or {}).get("classification"), tokens
             ),
             "assessment": report,
+            "assessment_attempt": discovery.assessment_attempt(self.db, self.config, key, version),
             "draft": draft,
             "can_draft": bool(
                 report
@@ -1024,7 +1025,9 @@ class App:
                 (bucket == "inbox" and expected == current if editing else bucket == "verify")
                 and not discovery.feedback(self.db, self.config, key)[0]
                 and report
-                and report["version"] == version,
+                # A user can supply their own step for the current evidence even when
+                # the previous recommendation is stale. Never infer a missing category.
+                and report.get("classification") in discovery.CLASSES,
                 "Evidence changed. Refresh Discoveries.",
             )
             previous = None
@@ -1164,35 +1167,17 @@ class App:
         data, detail, current, context = self.discovery_request(key, refs, assess, assets)
         require(current == signature, "Evidence changed. Review the request again.")
         settings = self.config["connection"]
-        response = self._send(settings, data)
         category = (detail["assessment"] or {}).get("classification")
         if assess:
-            report = discovery.validate_assessment(response, refs)
-            if report is None:
-                return None
-            require(
-                category not in discovery.CLASSES or report["classification"] == category,
-                "Assessment changed the target category. Review the examples.",
-            )
-            require(
-                not (detail["assessment"] or {}).get("new_asset") or report.get("new_asset"),
-                "Assessment changed the creation proposal. Review the examples.",
-            )
-            proposals = discovery.new_skill_keys(self.db, self.config)
-            if discovery.proposes_skill(report):
-                proposals.add(key)
-            with self.db:
-                return discovery.save_assessment(
-                    self.db,
-                    self.config,
-                    key,
-                    report,
-                    refs,
-                    discovery.groups(self.db, self.config, proposals)[key],
-                    now(),
-                    context["examples"],
-                    assets=context.get("current_assets"),
+            try:
+                response = self._send(settings, data)
+                return self._assess_discovery(key, refs, detail, context, response)
+            except Problem as exc:
+                discovery.record_attempt(
+                    self.db, self.config, key, detail["version"], now(), str(exc)
                 )
+                raise
+        response = self._send(settings, data)
         result = discovery.validate(response, refs)
         if result is None:
             return None
@@ -1215,6 +1200,36 @@ class App:
                 (self.config["project"], self.config["source"], key, json.dumps(diagnosis)),
             )
         return diagnosis
+
+    def _assess_discovery(self, key, refs, detail, context, response):
+        category = (detail["assessment"] or {}).get("classification")
+        report = discovery.validate_assessment(response, refs)
+        if report is None:
+            discovery.record_attempt(self.db, self.config, key, detail["version"], now())
+            return None
+        require(
+            category not in discovery.CLASSES or report["classification"] == category,
+            "Assessment changed the target category. Review the examples.",
+        )
+        require(
+            not (detail["assessment"] or {}).get("new_asset") or report.get("new_asset"),
+            "Assessment changed the creation proposal. Review the examples.",
+        )
+        proposals = discovery.new_skill_keys(self.db, self.config)
+        if discovery.proposes_skill(report):
+            proposals.add(key)
+        with self.db:
+            return discovery.save_assessment(
+                self.db,
+                self.config,
+                key,
+                report,
+                refs,
+                discovery.groups(self.db, self.config, proposals)[key],
+                now(),
+                context["examples"],
+                assets=context.get("current_assets"),
+            )
 
     def search(self, filters):
         self.cancel.clear()
@@ -1811,6 +1826,9 @@ class App:
             )
             self.db.execute(
                 "DELETE FROM discovery_scans WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discovery_attempts WHERE project=?", (self.config["project"],)
             )
             self.db.execute(
                 "DELETE FROM discovery_assessments WHERE project=?", (self.config["project"],)

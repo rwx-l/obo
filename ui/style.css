@@ -1187,6 +1187,11 @@ progress {
 .advice .link {
   margin-top: 12px;
 }
+.assessmentPrompt .actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.assessmentPrompt textarea,
 .advice textarea {
   font: inherit;
 }

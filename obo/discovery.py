@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS discovery_feedback(
  PRIMARY KEY(project,source,pattern));
 CREATE TABLE IF NOT EXISTS discovery_assessments(
  project TEXT, source TEXT, pattern TEXT, data TEXT, PRIMARY KEY(project,source,pattern));
+CREATE TABLE IF NOT EXISTS discovery_attempts(
+ project TEXT, source TEXT, pattern TEXT, version TEXT, created TEXT, error TEXT,
+ PRIMARY KEY(project,source,pattern));
 CREATE TABLE IF NOT EXISTS discovery_decisions(
  project TEXT, source TEXT, pattern TEXT, version TEXT, resolved INTEGER, action TEXT,
  basis TEXT, decided TEXT, recurrence TEXT, previous_action TEXT,
@@ -440,6 +443,24 @@ def distinct_requests(examples):
     return len({" ".join(text.casefold().split()) for text in texts if text.strip()}) >= 2
 
 
+def assessment_attempt(db, config, key, version):
+    row = db.execute(
+        """SELECT created,error FROM discovery_attempts
+           WHERE project=? AND source=? AND pattern=? AND version=?""",
+        (config["project"], config["source"], key, version),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def record_attempt(db, config, key, version, created, error=None):
+    # A validated null assessment is distinct from a failed request. Neither replaces advice.
+    with db:
+        db.execute(
+            "INSERT OR REPLACE INTO discovery_attempts VALUES(?,?,?,?,?,?)",
+            (config["project"], config["source"], key, version, created, error),
+        )
+
+
 def assessment(db, config, key):
     row = db.execute(
         "SELECT data FROM discovery_assessments WHERE project=? AND source=? AND pattern=?",
@@ -639,6 +660,10 @@ def save_assessment(
     db.execute(
         "INSERT OR REPLACE INTO discovery_assessments VALUES(?,?,?,?)",
         (config["project"], config["source"], key, json.dumps(result)),
+    )
+    db.execute(
+        "DELETE FROM discovery_attempts WHERE project=? AND source=? AND pattern=?",
+        (config["project"], config["source"], key),
     )
     db.execute(
         """DELETE FROM discovery_decisions WHERE project=? AND source=? AND pattern=?
