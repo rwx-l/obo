@@ -230,11 +230,14 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Overview. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
-For example, when a discussion omits an earlier review code, Obo can test
-whether retaining two turns restores recall. The planner receives the
+With model comparisons enabled and no other Discovery operation to
+investigate, Obo can test whether twelve turns recover an earlier review
+code that falls outside the default eight. For limits below two, Obo tests
+the short discussion first. The planner can choose the limit that reaches
+the code or decline the experiment. The planner receives the
 objective, aggregate observations, allowed limits and up to three recent
 results for the same operation and configuration. Audit studies use prior
-results for the same defect type and test suite. The planner can decline.
+results for the same defect type and test suite.
 Obo skips a change already measured in those results. Missed goals and benchmark
 regressions can also trigger comparisons. Provider failures, slower scans,
 repeated edits and asset problems stay in Direction for investigation.
@@ -242,8 +245,10 @@ repeated edits and asset problems stay in Direction for investigation.
 Each comparison uses one planning request, then replays the affected
 operation on both versions. At default batch size this totals 11 requests
 for scan quality, 9 for other operations or 13 for a larger batch.
-Audit studies add four requests for the target and control. The model
-receives built-in prompts, menu layout and synthetic examples.
+Audit studies add four requests for the target and control. A promising
+discussion comparison adds **20 validation requests** for a total of 29,
+or 33 with audit cases. The model receives built-in prompts, menu layout
+and synthetic examples.
 Conversation excerpts and answer keys stay out of experiment requests.
 Usage limits or charges apply. Scans, reviews, scheduled benchmarks and live audits take
 priority. Experiments use at most one request per remaining scheduler check
@@ -261,6 +266,28 @@ same trial on the same configuration. Check live ratings and corrections in
 **Progress** before inferring that synthetic gains carried over. The
 [research notes](docs/autonomous-improvement-research.md) explain the design
 and describe further experiments.
+
+### How Obo validates a discussion change
+
+A gain on the reference cases keeps the study in **Testing**. Obo then
+compares the same two settings on five separate reporting policies. The
+cases distinguish an exception from a blanket rule, check its scope, reverse
+a preference and ask about an unrelated project. The policy sits at the
+edge of the longer history, up to twelve turns. Both settings get the same
+tasks twice. The second pass reverses the order of cases and settings.
+
+Open **Evolution → Experiments** to compare the two score tables. Obo
+checks the answer key locally. The planner never receives the validation
+cases or their answers. A **Supported** change must improve accuracy and
+answer all ten validation requests correctly. Both sides must report token
+use for every validation request. An increase above 50% in tokens or time
+per request blocks support. The time increase must also exceed 0.1 seconds.
+Validation shares the daily budget and resumes after a restart. An error
+pauses scheduling. Adoption still requires your approval.
+
+These tests measure specific decisions under controlled conditions. A
+longer history may also send more of your conversation to the provider.
+Review the proposed limit and check live outcomes after any change.
 
 ### Test a reported defect
 
@@ -494,8 +521,11 @@ inputs. Check the answer key before starting. With the default batch size
 on both sides the comparison uses 34 requests. Each side runs the scan
 benchmark and repeats a positive and a negative case twice for assessment,
 diagnosis and discussion. The latter three use the same underlying examples
-up to their respective selection limits. Discussion replays a fixed two-turn
-history, then checks a decision and recall of a review code. Read the actual
+up to their respective selection limits. Discussion checks a decision and
+recall of a review code in two histories of two and twelve turns. The longer
+one includes a different review's code and a changed deadline. At the
+default eight turns only the short case includes its code, so a model
+that recalls every visible code scores 0.5 on memory. Read the actual
 explanations before relying on those scores.
 
 Compare precision, recall, decision accuracy, repeatability, false positives,
@@ -1815,7 +1845,7 @@ and that a planner decline stays separate from a successful fixed comparison.
 
 To measure a model, use one of these commands from a built checkout.
 Each uses a disposable Obo project, synthetic conversations and the built-in
-prompts. It can consume up to **29 model requests**. Subscription limits
+prompts. It can consume up to **49 model requests**. Subscription limits
 or API charges apply. The API option takes an environment variable name.
 
 ```sh
@@ -1823,11 +1853,13 @@ or API charges apply. The API option takes an environment variable name.
 .venv/bin/python -m tests.discovery_trial --endpoint https://example.org/v1/chat/completions --model MODEL_ID --secret OBO_API_KEY
 ```
 
-The [trial](tests/discovery_trial.py) deliberately starts with one earlier
-discussion turn. The shipped default is eight. Obo runs its planner and
-usual memory study first, then stops scheduling experiments. The trial
-compares one turn with two even if the planner declines. Add `--fixed` to
-skip planning and run only the 20 comparison requests.
+The [trial](tests/discovery_trial.py) starts at the installed default of
+eight turns. Obo runs its planner, reference comparison and any automatic
+validation before freezing the study. It then compares eight turns with
+twelve on separate installer policies, even if the planner declines.
+Add `--fixed` for only the 20 installer requests or `--fixed --turns 4`
+to compare the default with a shorter window. The scope case places its
+rule six turns back. The other histories span twelve turns.
 
 Both settings see the same five tasks twice, reversing their order on the
 second pass. The trial seeds each thread separately. It checks an installer
@@ -1844,9 +1876,21 @@ Repeatability measures agreement across passes.
 The trial records goal ratings from the key in the disposable project.
 Only a supported study with a **Higher goal rate** in Obo's follow-up
 qualifies for a limited trial. That requires a baseline miss, ten correct
-candidate answers and no time or token warning. A fixed comparison alone
-cannot earn that recommendation. These five cases cannot establish a
-benefit on real projects or justify changing the default.
+candidate answers, complete token counts and no time or token warning.
+A fixed comparison alone cannot earn that recommendation. These five
+cases cannot establish a benefit on real projects or justify changing
+the default.
+
+On 29 December 2026 a fixed comparison used Codex CLI 0.180.0 with the
+ChatGPT subscription. The runner did not report a model version. The
+eight-turn setting asked for context on both versions of the compatibility
+job. Twelve turns resolved those four requests without losing a correct
+answer. Neither setting changed the installed default.
+
+| History | Correct | Precision | Recall | Repeatability | Total time | Reported tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 turns | 6/10 | 100% | 50% | 100% | 57.79 s | 60,495 |
+| 12 turns | 10/10 | 100% | 100% | 100% | 66.79 s | 61,250 |
 
 ### Original MVP verification · 25 December 2026
 

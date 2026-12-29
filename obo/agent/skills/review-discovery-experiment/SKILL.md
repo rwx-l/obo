@@ -15,10 +15,16 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
    case changed from Fail to Pass and that the candidate passed the control.
    The synthetic case tests a decision associated with the defect type.
    It cannot verify the original conversation or every claim in the reply.
-3. For a batch trial, inspect all four replays in Overview. Check exact
+3. For a discussion change, check the separate held-out results. Require
+   higher accuracy and ten correct answers across both rounds. Check time
+   and reported tokens per request. Flag a token increase over 50%.
+   Flag a time increase only if it exceeds both 50% and 0.1 seconds.
+   Missing token data leaves the comparison inconclusive. Retain the
+   existing limit if validation is incomplete.
+4. For a batch trial, inspect all four replays in Overview. Check exact
    grouping, requests saved and elapsed time. Check whether scheduled scans
    met their goals and whether a later rating reversed the rollout.
-4. Open **Evolution → Progress → Live changes**. Match the trial number or
+5. Open **Evolution → Progress → Live changes**. Match the trial number or
    setting and adoption time. Compare goals, corrections, recurrences, time
    and token use with the baseline. Check the workload and sample sizes.
    Keep unrated requests and missing usage unknown. Use **History → Live

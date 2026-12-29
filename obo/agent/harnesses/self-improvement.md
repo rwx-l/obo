@@ -13,6 +13,8 @@ flowchart TD
     replay --> cases[Check an audit defect and its control]
     cases --> verify
     verify --> record[Record outcome]
+    verify --> confirm[Validate a discussion gain]
+    confirm --> record
     verify --> pilot[Check delegated scan trial]
     record --> review[Review live evidence]
     %% code evidence self_improvement.py#observe
@@ -21,6 +23,7 @@ flowchart TD
     %% code replay self_improvement.py#run_one
     %% code cases audit_cases.py#passes
     %% code verify self_improvement.py#measure
+    %% code confirm discussion_validation.py#validate
     %% code record journal.py#record
     %% code pilot pilot.py#decide
     %% asset review ../skills/review-discovery-experiment/SKILL.md
@@ -28,5 +31,7 @@ flowchart TD
     %% Constraints replay Use the scheduled request budget and stop on errors.
     %% Data cases Select built-in examples by operation and corroborated defect type. Keep the answer keys local.
     %% Constraints cases Require a changed target request, a failed case that now passes, a passing control and no measured regression.
+    %% Data confirm Replay five reserved policy decisions twice on each setting. Reverse the decision and setting order on the second pass. Keep answers and keys out of planner requests.
+    %% Constraints confirm Require higher accuracy, ten correct candidate answers, complete token counts and acceptable time and token use. Leave adoption to the operator.
     %% State record Keep the hypothesis, comparison and decision for the active project and history folder.
 ```
