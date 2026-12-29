@@ -206,6 +206,7 @@ HARNESSES = {
         "self_improvement.py",
         "audit_cases.py",
         "discussion_validation.py",
+        "history_trial.py",
         "assurance.py",
         "journal.py",
         "pilot.py",

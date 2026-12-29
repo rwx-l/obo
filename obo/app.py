@@ -30,6 +30,7 @@ from . import (
     guidance,
     harness_steps,
     harnesses,
+    history_trial,
     improvements,
     integrity,
     inventory,
@@ -119,6 +120,7 @@ class App:
             + outcomes.SCHEMA
             + live_audit.SCHEMA
             + pilot.SCHEMA
+            + history_trial.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
             + evaluation_watch.SCHEMA
@@ -335,6 +337,7 @@ class App:
             )
         self.config = cfg
         pilot.maintain(self.db, cfg, now())
+        history_trial.maintain(self.db, cfg, now())
         self.profiles = profiles
         self.draft = dict(cfg)
         self.discard()
@@ -374,6 +377,7 @@ class App:
 
     def rate_execution(self, key, verdict):
         outcomes.rate(self.db, self.config, now(), key, verdict)
+        history_trial.maintain(self.db, self.config, now())
         return self.overview()
 
     def evaluate_pilot(self, signature):
@@ -1042,6 +1046,11 @@ class App:
         _, state = self._improvement_cycle(project, source)
         return evolution.panel(self.db, self.config, state)
 
+    def discussion_trial(self, project, source, study, enable):
+        require((project, source) == outcomes.location(self.config), "Refresh the active project.")
+        history_trial.decide(self.db, self.config, now(), study, enable)
+        return self.evolution(project, source)
+
     def save_mandate(self, project, source, revision, goals):
         self.check_integrity(project, source)
         evolution.save(self.db, self.config, now(), revision, goals)
@@ -1402,8 +1411,19 @@ class App:
             context[guidance.STEP_FIELD] = step
         return self.prepare_discussion(key, refs, context, assets)
 
+    def _discussion_context(self, key, context):
+        return discussion.prepare(
+            self.db,
+            self.config,
+            key,
+            context,
+            measure_to=len(comparison.discussion_history(self.config)),
+            trial=history_trial.maintain(self.db, self.config, now()),
+        )
+
     def prepare_discussion(self, key, refs, context, assets):
-        state, signature, _ = discussion.prepare(self.db, self.config, key, context)
+        state, signature, _ = self._discussion_context(key, context)
+        state.pop("history_fit", None)
         token = secrets.token_hex(24)
         self.discussion_plan = discussion.Plan(
             token, key, list(refs), signature, state["context"], assets
@@ -1434,34 +1454,34 @@ class App:
         if guidance.STEP_FIELD in plan.context:
             self._check_shared_step(key, plan.context[guidance.STEP_FIELD])
             context[guidance.STEP_FIELD] = plan.context[guidance.STEP_FIELD]
-        state, current, fingerprint = discussion.prepare(
-            self.db,
-            self.config,
-            key,
-            context,
-            measure_to=len(comparison.discussion_history(self.config)),
-        )
+        state, current, fingerprint = self._discussion_context(key, context)
+        trial = state.get("trial")
         require(current == signature, "Discussion context changed. Review it before sending.")
         settings = self.config["connection"]
         question = question.strip()
         data = model.request(
             settings, discussion.payload(state["context"], question), state["prompt"]
         )
-        with outcomes.execution(
-            self.db,
-            self.config,
-            now(),
-            "discussion",
-            data,
-            len(refs),
-            pattern=key,
-            sampler=self.auditor,
-        ) as record:
-            result = self._send(settings, data)
-            discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
-            if "history_fit" in state:
-                record["history_fit"] = state["history_fit"]
-            outcomes.result(record, result, "Reply saved")
+        try:
+            with outcomes.execution(
+                self.db,
+                history_trial.candidate(self.config) if trial else self.config,
+                now(),
+                "discussion",
+                data,
+                len(refs),
+                pattern=key,
+                release=trial,
+                sampler=self.auditor,
+            ) as record:
+                result = self._send(settings, data)
+                discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+                if "history_fit" in state:
+                    record["history_fit"] = state["history_fit"]
+                outcomes.result(record, result, "Reply saved")
+        finally:
+            if trial:
+                history_trial.maintain(self.db, self.config, now())
         return self.prepare_discussion(key, refs, context, plan.asset_selection)
 
     def clear_discussion(self, token):
@@ -2254,6 +2274,9 @@ class App:
             )
             self.db.execute(
                 "DELETE FROM discovery_decisions WHERE project=?", (self.config["project"],)
+            )
+            self.db.execute(
+                "DELETE FROM discussion_trials WHERE project=?", (self.config["project"],)
             )
             self.db.execute("DELETE FROM discussions WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM discovery_runs WHERE project=?", (self.config["project"],))

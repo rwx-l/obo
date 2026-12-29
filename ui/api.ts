@@ -477,6 +477,7 @@ export type DiscoveryAssessment = {
   matched: boolean;
 };
 export type Discussion = {
+  trial?: number;
   token: string;
   prompt: string;
   messages: {
@@ -793,6 +794,7 @@ type Results = {
   save_configuration: void;
   attach_configuration: string;
   evolution: import("./evolution").EvolutionReport;
+  discussion_trial: import("./evolution").EvolutionReport;
   save_mandate: import("./evolution").EvolutionReport;
   overview: import("./overview").Dashboard;
   rate_execution: import("./overview").Dashboard;

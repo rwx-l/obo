@@ -162,7 +162,7 @@ def maintain(db, cfg, now):
 def monitor(db, item, now):
     rows = db.execute(
         """SELECT id,state,seconds,units,json_extract(data,'$.verdict') AS verdict
-           FROM discovery_executions WHERE release=? ORDER BY id""",
+           FROM discovery_executions WHERE operation='scan' AND release=? ORDER BY id""",
         (item["id"],),
     ).fetchall()
     plan = item["data"]
@@ -229,7 +229,7 @@ def panel(db, cfg, now):
             db.execute(
                 """SELECT count(*) AS requests, coalesce(sum(units),0) AS exchanges,sum(seconds) AS seconds,
                       count(*) FILTER (WHERE units>?) AS larger
-               FROM discovery_executions WHERE release=? AND state='complete'""",
+               FROM discovery_executions WHERE operation='scan' AND release=? AND state='complete'""",
                 (item["data"]["base"], item["id"]),
             ).fetchone()
         )

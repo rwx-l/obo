@@ -14,9 +14,24 @@ def discussion_usage(db, cfg, stamp):
     candidate = len(comparison.discussion_history(cfg))
     if current >= candidate:
         return None
+    count, measured = discussion_sample(db, cfg, stamp, current, candidate)
+    affected = [verdict for _, extra, verdict in measured if extra]
+    return {
+        "current": current,
+        "candidate": candidate,
+        "measured": len(measured),
+        "affected": len(affected),
+        "extra_turns": sum(extra for _, extra, _ in measured),
+        "met": affected.count("met"),
+        "missed": affected.count("missed"),
+        "unknown": count - len(measured),
+    }
+
+
+def discussion_sample(db, cfg, stamp, current, candidate):
     since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
     rows = db.execute(
-        """SELECT json_extract(data,'$.history_fit.limit'), json_extract(data,'$.history_fit.extra'),
+        """SELECT id, json_extract(data,'$.history_fit.limit'), json_extract(data,'$.history_fit.extra'),
                   json_extract(data,'$.verdict')
            FROM discovery_executions WHERE scope=? AND operation='discussion'
            AND state='complete' AND release IS NULL AND started BETWEEN ? AND ?
@@ -24,21 +39,11 @@ def discussion_usage(db, cfg, stamp):
         (outcomes.identity(cfg), since, stamp),
     ).fetchall()
     measured = [
-        (extra, verdict)
-        for limit, extra, verdict in rows
+        (key, extra, verdict)
+        for key, limit, extra, verdict in rows
         if limit == candidate and type(extra) is int and 0 <= extra <= candidate - current
     ]
-    affected = [verdict for extra, verdict in measured if extra]
-    return {
-        "current": current,
-        "candidate": candidate,
-        "measured": len(measured),
-        "affected": len(affected),
-        "extra_turns": sum(extra for extra, _ in measured),
-        "met": affected.count("met"),
-        "missed": affected.count("missed"),
-        "unknown": len(rows) - len(measured),
-    }
+    return len(rows), measured
 
 
 def context_probes(cfg):

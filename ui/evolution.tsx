@@ -57,6 +57,10 @@ type Sample = {
   tokens: number | null;
 };
 type FollowUp = {
+  study?: number;
+  expires?: string;
+  ratings?: { id: number; turns: number; verdict: string }[];
+  suggested?: HarnessSettings;
   key: string;
   title: string;
   created: string;
@@ -128,6 +132,7 @@ type Entry = {
 };
 export type EvolutionReport = {
   audit: Audit;
+  discussion_offer: number | null;
   discussion_usage: {
     current: number;
     candidate: number;
@@ -382,7 +387,8 @@ function LiveChanges({
       <p>
         Compare each operation with earlier requests under the previous
         settings. Batch trials use the scans that qualified for the trial.
-        Workloads can differ.
+        History trials count only requests where extra turns fit. Workloads can
+        differ.
       </p>
       {checks.map((check) => (
         <details key={check.key}>
@@ -416,7 +422,9 @@ function BriefChanges({
   const recent = checks.filter((c) => c.updated >= start);
   const reverted = recent.filter((c) => c.status === "Reverted");
   const gains = recent.filter((c) =>
-    ["Fewer requests", "Higher goal rate"].includes(c.status),
+    ["Fewer requests", "Higher goal rate", "Consider adoption"].includes(
+      c.status,
+    ),
   );
   const first = review[0] ?? reverted[0] ?? gains[0];
   if (!first) return null;
@@ -602,6 +610,136 @@ function Findings({ data }: { data: Evidence }) {
   );
 }
 
+function HistoryTrial({
+  view,
+  decide,
+  refresh,
+  activate,
+}: {
+  view: EvolutionReport;
+  decide: (study: number, enable: boolean) => Promise<void>;
+  refresh: () => Promise<void>;
+  activate: Props["activate"];
+}) {
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  const offer = view.discussion_offer;
+  const trials = view.followups.filter((c) => c.study);
+  const current = trials.find((c) => c.phase === "trial") ?? trials[0];
+  async function run(action: () => Promise<void>) {
+    wait(true);
+    warn("");
+    try {
+      await action();
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  if (!offer && !current) return null;
+  return (
+    <section>
+      <div className="evHeading">
+        <h3>Discussion history trial</h3>
+        {current?.phase === "trial" && (
+          <button
+            disabled={busy}
+            onClick={() => void run(() => decide(current.study!, false))}
+          >
+            Stop trial
+          </button>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {offer && (
+        <>
+          <p>
+            Study #{offer} passed validation. For this project, allow up to 12
+            earlier turns instead of 8 in discussions you send. Your provider
+            may receive more conversation text and charge for more tokens.
+          </p>
+          <p>
+            Stops after 10 longer requests or 30 days, or sooner for a missed
+            goal, correction, failure or excessive time or token use. The saved
+            setting stays at eight.
+          </p>
+          {view.discussion_usage && view.discussion_usage.affected < 3 && (
+            <p>
+              Fewer than three earlier requests qualify. Starting now leaves too
+              little evidence to recommend adoption.
+            </p>
+          )}
+          <button
+            disabled={busy}
+            onClick={() => void run(() => decide(offer, true))}
+          >
+            Start 12-turn trial
+          </button>
+        </>
+      )}
+      {current && (
+        <>
+          <p>
+            <strong>
+              Study #{current.study} · {current.status}
+            </strong>{" "}
+            · {current.live.requests} of 10 longer requests
+          </p>
+          <p>{current.action}</p>
+          {current.phase === "trial" && (
+            <small>
+              Up to 12 earlier turns per discussion request. Stops after 10
+              longer requests or on {stamp(current.expires!)}, whichever comes
+              first.
+            </small>
+          )}
+          <details>
+            <summary>Compare affected requests</summary>
+            <Comparison check={current} />
+          </details>
+          <details>
+            <summary>Rate affected requests</summary>
+            <p>
+              Use request numbers in Overview to review the evidence. A missed
+              goal at 12 turns stops the trial.
+            </p>
+            {current.ratings?.map((r) => (
+              <label className="evCount" key={r.id}>
+                Request #{r.id} · Limit of {r.turns} turns
+                <select
+                  disabled={busy}
+                  value={r.verdict}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    void run(async () => {
+                      await call("rate_execution", r.id, value);
+                      await refresh();
+                    });
+                  }}
+                >
+                  <option value="unknown">Unknown</option>
+                  <option value="met">Goal met</option>
+                  <option value="missed">Missed goal</option>
+                </select>
+              </label>
+            ))}
+          </details>
+          {current.suggested && (
+            <DiscoveryHarness
+              update={activate}
+              suggestion={{
+                version: view.version,
+                settings: current.suggested,
+              }}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function Studies({
   view,
   info,
@@ -720,7 +858,8 @@ function Studies({
           <Findings data={s} />
           {s.state === "supported" &&
             s.settings &&
-            s.field !== "scan_batch" && (
+            s.field !== "scan_batch" &&
+            !view.followups.some((c) => c.study === s.id) && (
               <DiscoveryHarness
                 update={activate}
                 suggestion={{ version: s.baseline, settings: s.settings }}
@@ -1150,6 +1289,24 @@ export function Evolution({
             )}
             {tab === "Experiments" && (
               <>
+                <HistoryTrial
+                  view={view}
+                  refresh={refresh}
+                  activate={activate}
+                  decide={async (study, enable) => {
+                    ++sequence.current;
+                    const data = await call(
+                      "discussion_trial",
+                      project,
+                      source,
+                      study,
+                      enable,
+                    );
+                    ++sequence.current;
+                    show(data);
+                    warn("");
+                  }}
+                />
                 <Studies
                   view={view}
                   info={info}

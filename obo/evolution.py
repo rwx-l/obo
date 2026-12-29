@@ -9,6 +9,7 @@ from . import (
     comparison,
     evaluation_watch,
     followup,
+    history_trial,
     improvements,
     journal,
     live_audit,
@@ -205,7 +206,7 @@ def observe(db, cfg, review, counts):
     ]
     items = {}
     audit = live_audit.panel(db, cfg, stamp)
-    followups = followup.observe(db, cfg, stamp)
+    followups = followup.observe(db, cfg, stamp, history_trial.checks(db, cfg, stamp))
     discussion_usage = review["discussion_usage"]
     work = list(opportunities(db, cfg, review, counts, audit, followups))
     # Explore longer histories only in spare capacity, after observed problems and batch work.
@@ -257,6 +258,7 @@ def observe(db, cfg, review, counts):
             journal.record(db, cfg, stamp, "plan", "Plan checked", current)
     state = {
         "discussion_usage": discussion_usage,
+        "discussion_offer": history_trial.offer(db, cfg, discussion_usage),
         "audit": audit,
         "followups": followups,
         "mandate": policy,

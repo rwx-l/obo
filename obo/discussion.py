@@ -58,7 +58,7 @@ def payload(context, question):
     return {**context, "question": question}
 
 
-def prepare(db, config, key, context, *, measure_to=None):
+def prepare(db, config, key, context, *, measure_to=None, trial=None):
     settings = config["connection"]
     prompt = guidance.compose(harness.PROMPTS["discussion"], context)
     if settings and context.get("current_assets"):
@@ -74,12 +74,23 @@ def prepare(db, config, key, context, *, measure_to=None):
     limit = harness.effective(config)["discussion_turns"]
     depth = max(limit, measure_to or 0)
     available = recent(config, context, rows, fingerprint, prompt, limit=depth)
-    # The wider suffix is local only. Never include it in the preview or outgoing payload.
+    # The wider suffix stays local unless a live trial explicitly permits it.
     previous = available[-limit:] if limit else []
     state = {"messages": messages, "context": {**context, "previous": previous}, "prompt": prompt}
     if depth > limit:
         state["history_fit"] = {"limit": depth, "extra": len(available) - len(previous)}
-    return state, digest([fingerprint, rows[-1]["id"] if rows else None]), fingerprint
+        if trial and len(available) > limit:
+            state["trial"] = trial
+            state["context"]["previous"] = available
+    signature = digest(
+        [
+            fingerprint,
+            rows[-1]["id"] if rows else None,
+            state.get("trial"),
+            state["context"]["previous"],
+        ]
+    )
+    return state, signature, fingerprint
 
 
 def recent(config, context, rows, fingerprint, prompt, *, limit=None):

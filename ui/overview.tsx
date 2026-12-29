@@ -631,7 +631,11 @@ export function Overview({
                   {r.data.tokens == null
                     ? "Tokens unknown"
                     : r.data.tokens + " tokens"}{" "}
-                  {r.release ? "· Evaluation #" + r.release : ""}
+                  {r.release
+                    ? (r.operation === "discussion"
+                        ? "· History trial · Study #"
+                        : "· Evaluation #") + r.release
+                    : ""}
                 </p>
                 {r.data.patterns.map(
                   (key) =>
@@ -684,7 +688,13 @@ export function Overview({
                       <option value="met">Goal met</option>
                       <option value="missed">Missed goal</option>
                     </select>
+                    {r.release && r.operation === "discussion" && (
+                      <small>
+                        A missed goal stops an active history trial.
+                      </small>
+                    )}
                     {r.release &&
+                      r.operation === "scan" &&
                       view.pilot.history.some(
                         (p) =>
                           p.id === r.release &&

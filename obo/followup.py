@@ -62,7 +62,7 @@ def batches(db, cfg, since):
         ).fetchall()
         live = db.execute(
             f"""SELECT {COLUMNS} FROM discovery_executions
-                WHERE release=? AND project=? AND source=? AND state!='running'""",
+                WHERE operation='scan' AND release=? AND project=? AND source=? AND state!='running'""",
             (key, *outcomes.location(cfg)),
         ).fetchall()
         yield {
@@ -167,6 +167,26 @@ def overhead(check):
             yield f"{label} per {unit}"
 
 
+def regression(check):
+    live = check["live"]
+    if live["missed"] or live["failed"]:
+        return "Check missed goals and failed requests in Overview."
+    if live["corrections"] or live["recurred"]:
+        return "Inspect linked corrections or recurrences in Overview before crediting a gain."
+    if increases := list(overhead(check)):
+        measures = " and ".join(increases)
+        return f"Check the increase in {measures} against the workload."
+
+
+def higher_goal_rate(check):
+    base, live = check["baseline"], check["live"]
+    return (
+        all(s["requests"] >= 3 and not s["failed"] and not s["unknown"] for s in (base, live))
+        and base["missed"] > 0
+        and not live["missed"]
+    )
+
+
 def verdict(check):
     base, live = check["baseline"], check["live"]
     if check["phase"] == "reverted":
@@ -180,23 +200,14 @@ def verdict(check):
             "Review",
             "A corroborated audit defect returned. Check the investigation in Direction.",
         )
-    if live["missed"] or live["failed"]:
-        return "Review", "Check missed goals and failed requests in Overview."
-    if live["corrections"] or live["recurred"]:
-        return (
-            "Review",
-            "Inspect linked corrections or recurrences in Overview before crediting a gain.",
-        )
-    increases = list(overhead(check))
-    if increases:
-        measures = " and ".join(increases)
-        return "Review", f"Check the increase in {measures} against the workload."
+    if reason := regression(check):
+        return "Review", reason
     if live["requests"] < 3 or live["unknown"]:
         return (
             "Observing",
             "Quality is unknown until at least three requests complete and all are rated.",
         )
-    if base["requests"] >= 3 and not base["failed"] and not base["unknown"] and base["missed"]:
+    if higher_goal_rate(check):
         return (
             "Higher goal rate",
             "All live requests met their goals. Continue monitoring for later corrections.",
@@ -218,12 +229,13 @@ def verdict(check):
     return "Observing", "No reduction in calls per exchange observed yet."
 
 
-def observe(db, cfg, stamp):
+def observe(db, cfg, stamp, trials=()):
     since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
-    checks = [*settings(db, cfg, since), *batches(db, cfg, since)]
+    checks = [*settings(db, cfg, since), *batches(db, cfg, since), *trials]
     with db:
         for check in checks:
-            check["status"], check["action"] = verdict(check)
+            if "status" not in check:
+                check["status"], check["action"] = verdict(check)
             previous = db.execute(
                 """SELECT data FROM evolution_events WHERE project=? AND source=?
                    AND kind='followup' AND json_extract(data,'$.check.key')=? ORDER BY id DESC LIMIT 1""",

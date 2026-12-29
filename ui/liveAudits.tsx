@@ -127,7 +127,10 @@ export function LiveAudits({
               <summary className="evChange">
                 {r.review && <strong>Review</strong>}#{r.execution} ·{" "}
                 {label(r.operation)} · {issues[r.issue][0]}
-                {r.release && " · Trial #" + r.release}
+                {r.release &&
+                  (r.operation === "discussion"
+                    ? " · History trial · Study #"
+                    : " · Trial #") + r.release}
                 <time>{r.created.slice(0, 16).replace("T", " ")} UTC</time>
               </summary>
               <p>{issues[r.issue][1]}</p>
@@ -165,7 +168,9 @@ export function LiveAudits({
               </div>
               {r.release && (
                 <small>
-                  A missed goal can restore the original batch limit.
+                  {r.operation === "discussion"
+                    ? "A missed goal stops an active history trial."
+                    : "A missed goal can restore the original batch limit."}
                 </small>
               )}
             </details>

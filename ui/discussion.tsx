@@ -346,6 +346,13 @@ export function FixDiscussion({
             <div className="row chatTools">
               <small>
                 {connection?.model || "Model off"} · Read-only · Saved locally
+                {chat.trial && (
+                  <>
+                    <br />
+                    History trial · Sending {chat.context.previous.length}{" "}
+                    earlier turns instead of 8
+                  </>
+                )}
               </small>
               {clearing ? (
                 <div className="actions">
