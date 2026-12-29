@@ -43,6 +43,7 @@ import { useDiscoverySchedule } from "./automatic";
 import { useVerification } from "./verification";
 import { Discoveries, type DiscoveryFolder } from "./discoveries";
 import { Overview } from "./overview";
+import { useLocalChecks } from "./evaluations";
 import { Metrics } from "./metrics";
 import { useSubscription } from "./subscription";
 import { navigation } from "./navigation";
@@ -142,7 +143,9 @@ function App() {
   const [tab, select] = useState<Tab>(navigation.home);
   const [discoveryFolder, setDiscoveryFolder] =
     useState<DiscoveryFolder>("inbox");
-  const [configurationStart, setConfigurationStart] = useState<Pattern>();
+  const [configurationStart, setConfigurationStart] = useState<
+    Pattern | "integrity"
+  >();
   const [initialPattern, focusPattern] = useState("");
   function openDiscoveries(folder: DiscoveryFolder = "inbox", pattern = "") {
     focusPattern(pattern);
@@ -186,6 +189,7 @@ function App() {
   const subscription = useSubscription(project, subscribed);
   const schedule = useDiscoverySchedule(info, update);
   const monitor = useVerification(info);
+  const localChecks = useLocalChecks(info, tab === navigation.home);
   async function refreshSchedule() {
     if (info.schedule_scope) update(await call("info"));
   }
@@ -506,6 +510,11 @@ function App() {
       )}
       {tab === navigation.home && project && stats && (
         <Overview
+          local={localChecks}
+          integrity={() => {
+            setConfigurationStart("integrity");
+            select("Library");
+          }}
           key={JSON.stringify([
             project,
             info.config.source,
@@ -530,7 +539,8 @@ function App() {
           ])}
           report={stats}
           remaining={
-            info.config.schedule?.mode === "automatic"
+            info.config.schedule?.mode === "automatic" ||
+            info.config.schedule?.evaluate
               ? info.schedule_status?.remaining
               : undefined
           }
@@ -629,7 +639,10 @@ function App() {
       {tab === "Library" && project && (
         <AgentConfiguration
           update={update}
-          initial={configurationStart}
+          initial={
+            configurationStart === "integrity" ? undefined : configurationStart
+          }
+          integrity={configurationStart === "integrity"}
           key={project}
           revision={revision}
           info={info}

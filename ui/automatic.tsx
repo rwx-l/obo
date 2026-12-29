@@ -66,7 +66,7 @@ export function ScheduleSettings({
       {schedule.mode === "manual" ? (
         <small>
           {connected
-            ? "Review and approve each selection before analysis."
+            ? "Review and approve each selection of conversations before analysis."
             : "Connect a model to schedule discovery."}
         </small>
       ) : (
@@ -132,13 +132,39 @@ export function ScheduleSettings({
                     " The model can resolve a discovery without running tests when the file shows the requirement is met. You can reopen it."}
                 </p>
               )}
-              {number("daily", "Automatic requests per day")}
-              <small>
-                Resets at midnight UTC. Manual requests are separate. File
-                changes always require your approval.
-              </small>
             </>
           )}
+        </>
+      )}
+      {connected && (
+        <label>
+          <input
+            type="checkbox"
+            checked={!!schedule.evaluate}
+            onChange={(e) =>
+              change({ ...schedule, evaluate: e.target.checked })
+            }
+          />
+          Evaluate Discovery changes automatically
+        </label>
+      )}
+      {schedule.evaluate && (
+        <p>
+          Saving allows Obo to send built-in prompts, synthetic examples and the
+          menu layout to the selected model. The initial baseline uses 17
+          requests at default settings. Changes rerun affected operations, one
+          request per idle minute while Obo is open. Usage limits or charges
+          apply. See Overview for results.
+        </p>
+      )}
+      {(automatic || schedule.evaluate) && (
+        <>
+          {number("daily", "Automatic requests per day")}
+          <small>
+            Scans, reviews and evaluations share this limit. Resets at midnight
+            UTC. Manual requests are separate. File changes always require your
+            approval.
+          </small>
         </>
       )}
     </section>
@@ -195,13 +221,17 @@ export function useDiscoverySchedule(
     ? ""
     : status.paused
       ? "Discovery paused"
-      : info.config.schedule?.mode === "notify"
-        ? status.reason
-          ? "Review pending exchanges"
-          : "Notify on discovery"
-        : status.remaining
-          ? "Automatic discovery"
-          : "Daily limit reached";
+      : info.config.schedule?.mode === "manual"
+        ? status.remaining
+          ? "Discovery evaluations"
+          : "Daily limit reached"
+        : info.config.schedule?.mode === "notify"
+          ? status.reason
+            ? "Review pending exchanges"
+            : "Notify on discovery"
+          : status.remaining
+            ? "Automatic discovery"
+            : "Daily limit reached";
   const activity = progress ? (
     <button
       className="link"
@@ -211,11 +241,13 @@ export function useDiscoverySchedule(
         await call("stop_scan", "automatic");
       }}
     >
-      {progress.phase === "waiting"
-        ? "Waiting for model"
-        : progress.phase === "checking"
-          ? "Checking exchanges"
-          : "Saving results"}{" "}
+      {progress.phase === "evaluating"
+        ? "Evaluating Discovery"
+        : progress.phase === "waiting"
+          ? "Waiting for model"
+          : progress.phase === "checking"
+            ? "Checking exchanges"
+            : "Saving results"}{" "}
       · {progress.completed}/{progress.total} saved ·{" "}
       {stopping ? "Stopping…" : "Stop after this request"}
     </button>
@@ -235,10 +267,16 @@ export function ScheduleAlert({ info, resume, running }: ScheduleProps) {
   if (status.paused)
     return (
       <div className="notice" role="alert">
-        <strong>Automatic discovery paused</strong>
+        <strong>
+          {info.config.schedule?.evaluate
+            ? "Scheduled requests paused"
+            : "Automatic discovery paused"}
+        </strong>
         <div>{status.paused}</div>
         <button className="link" onClick={resume}>
-          Resume automatic discovery
+          {info.config.schedule?.evaluate
+            ? "Resume scheduled requests"
+            : "Resume automatic discovery"}
         </button>
       </div>
     );
@@ -257,6 +295,7 @@ export function ScheduleStatus({
   const status = info.schedule_status;
   if (!settings || !status) return null;
   const automatic = settings.mode === "automatic";
+  const syntheticOnly = settings.mode === "manual";
   const progress = [
     settings.conversations &&
       status.conversations + "/" + settings.conversations + " conversations",
@@ -272,22 +311,34 @@ export function ScheduleStatus({
   ].filter(Boolean);
   return (
     <section className="scheduleStatus" aria-label="Discovery schedule">
-      <h3>{automatic ? "Automatic discovery" : "Discovery notifications"}</h3>
-      {automatic && (
+      <h3>
+        {syntheticOnly
+          ? "Discovery evaluations"
+          : automatic
+            ? "Automatic discovery"
+            : "Discovery notifications"}
+      </h3>
+      {(automatic || settings.evaluate) && (
         <span>
           {status.remaining} of {settings.daily} automatic requests left today
         </span>
       )}
-      <div>
-        {progress.join(" · ")}
-        {progress.length > 0 && triggers.length > 0 && <br />}
-        {triggers.join(" · ")}
-      </div>
+      {!syntheticOnly && (
+        <div>
+          {progress.join(" · ")}
+          {progress.length > 0 && triggers.length > 0 && <br />}
+          {triggers.join(" · ")}
+        </div>
+      )}
       {running ? (
-        <small>Analysing exchanges…</small>
+        <small>
+          {settings.evaluate
+            ? "Scheduled request in progress…"
+            : "Analysing exchanges…"}
+        </small>
       ) : status.paused ? (
         <ScheduleAlert info={info} running={running} resume={resume} />
-      ) : automatic && !status.remaining ? (
+      ) : (automatic || settings.evaluate) && !status.remaining ? (
         <small>Daily limit reached. Resets at midnight UTC.</small>
       ) : (
         status.reason && <small>{status.reason}</small>

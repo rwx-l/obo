@@ -225,7 +225,7 @@ class Usage:
             self.outputs += reply.outputs
 
 
-def evaluate(config, send, progress):
+def evaluate(config, send, progress, *, jobs=harness.OPERATIONS):
     usage = Usage()
     operations = {}
 
@@ -238,27 +238,30 @@ def evaluate(config, send, progress):
         per_job.record(reply, elapsed)
         return reply
 
-    per_job = Usage()
-    scan = benchmark.run(config, measured, lambda _: None)
-    scores = scan["scores"]
-    operations["scan"] = {
-        **vars(per_job),
-        "scores": {
-            k: scores[k]
-            for k in (
-                "precision",
-                "recall",
-                "classification",
-                "repeatability",
-                "order",
-                "batch",
-                "split_recall",
-            )
-        },
-        "false_positives": scores["predicted"] - scores["matched"],
-        "details": scan["details"],
-    }
+    if "scan" in jobs:
+        per_job = Usage()
+        scan = benchmark.run(config, measured, lambda _: None)
+        scores = scan["scores"]
+        operations["scan"] = {
+            **vars(per_job),
+            "scores": {
+                k: scores[k]
+                for k in (
+                    "precision",
+                    "recall",
+                    "classification",
+                    "repeatability",
+                    "order",
+                    "batch",
+                    "split_recall",
+                )
+            },
+            "false_positives": scores["predicted"] - scores["matched"],
+            "details": scan["details"],
+        }
     for job in ("assessment", "diagnosis", "discussion"):
+        if job not in jobs:
+            continue
         per_job = Usage()
         results: list[dict[str, Any]] = []
         for trial in range(2):
@@ -318,18 +321,22 @@ def evaluate(config, send, progress):
     return {**snapshot(config), **vars(usage), "operations": operations}
 
 
+def regressed_metrics(base, other):
+    for metric, value in base["scores"].items():
+        new = other["scores"][metric]
+        if value is not None and (new is None or new < value):
+            yield metric
+    if other["false_positives"] > base["false_positives"]:
+        yield "false_positives"
+
+
 def run(config, candidate, send, progress, created):
     current = evaluate(config, send, progress)
     proposed = evaluate(candidate, send, progress)
     regressions = []
     for job, base in current["operations"].items():
         other = proposed["operations"][job]
-        for metric, value in base["scores"].items():
-            new = other["scores"][metric]
-            if value is not None and (new is None or new < value):
-                regressions.append([job, metric])
-        if other["false_positives"] > base["false_positives"]:
-            regressions.append([job, "false_positives"])
+        regressions.extend([job, metric] for metric in regressed_metrics(base, other))
     return {
         "created": created,
         "suite": SUITE,

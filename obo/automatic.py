@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS discovery_schedule(
 DEFAULTS = {
     "mode": "manual",
     "review": "off",
+    "evaluate": False,
     "conversations": 5,
     "exchanges": discovery.BATCH,
     "compaction": True,
@@ -26,6 +27,8 @@ def validate(options, connection):
         return DEFAULTS.copy()
     require(isinstance(options, dict) and options.keys() <= DEFAULTS.keys(), "Invalid schedule.")
     settings = {**DEFAULTS, **options}
+    require(type(settings["evaluate"]) is bool, "Choose whether to evaluate Discovery.")
+    require(not settings["evaluate"] or connection, "Connect a model to evaluate Discovery.")
     mode = settings["mode"]
     require(mode in ("manual", "notify", "automatic"), "Choose a discovery mode.")
     require(settings["review"] in ("off", "propose", "resolve"), "Invalid review mode.")
@@ -85,12 +88,14 @@ def evaluate(db, config, now):
     elif idle == 0:
         reason = "Inactivity"
     return {
-        "reason": reason,
+        "reason": None if settings["mode"] == "manual" else reason,
         "pending": len(refs),
         "conversations": len(sessions),
         "idle": idle,
         "remaining": remaining,
-        "paused": row["paused"] if row and settings["mode"] == "automatic" else None,
+        "paused": row["paused"]
+        if row and (settings["mode"] == "automatic" or settings.get("evaluate"))
+        else None,
     }, refs
 
 

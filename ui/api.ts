@@ -30,6 +30,7 @@ export type CodexUsage = {
 };
 export type Schedule = {
   mode: "manual" | "notify" | "automatic";
+  evaluate?: boolean;
   review?: "off" | "propose" | "resolve";
   conversations: number;
   exchanges: number;
@@ -576,7 +577,7 @@ export type Discovery = {
 };
 export type ScanProgress = {
   total?: number;
-  phase: "checking" | "waiting" | "saving";
+  phase: "checking" | "waiting" | "saving" | "evaluating";
   completed: number;
 };
 export type IntegrityFinding = {
@@ -770,6 +771,7 @@ type Results = {
   compare_harness: HarnessComparison;
   adopt_harness: Info;
   selection_experiment: SelectionResult;
+  check_integrity: import("./evaluations").LocalReport;
   agent_configuration: LibraryScan;
   preview_integrity: Preview | { cached: IntegrityReview };
   analyse_integrity: IntegrityReview;

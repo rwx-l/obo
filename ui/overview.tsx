@@ -9,6 +9,7 @@ import {
 import { call, type Info } from "./api";
 import { ScheduleAlert } from "./automatic";
 import "./overview.css";
+import { Evaluations, type LocalReport, type Watch } from "./evaluations";
 
 type Operation = {
   operation: string;
@@ -61,6 +62,7 @@ type Release = {
   };
 };
 export type Dashboard = {
+  evaluations: Watch | null;
   scanned: number;
   pending: number;
   current: Period;
@@ -108,6 +110,8 @@ export type Dashboard = {
   pilot: { history: Release[]; proposal: Plan | null };
 };
 type Props = {
+  local?: LocalReport | null;
+  integrity: () => void;
   info: Info;
   running: boolean;
   resume: () => void;
@@ -407,6 +411,8 @@ function Pilot({
   );
 }
 export function Overview({
+  local,
+  integrity,
   info,
   open,
   conversation,
@@ -457,6 +463,12 @@ export function Overview({
           </button>
         </div>
         <ScheduleAlert info={info} resume={resume} running={running} />
+        <Evaluations
+          local={local}
+          open={integrity}
+          watch={view.evaluations}
+          status={info.schedule_status}
+        />
         <section className="scoreboard">
           <div className="row">
             <h3>Last 7 days</h3>

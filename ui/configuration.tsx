@@ -50,6 +50,7 @@ const categories = [
 type Props = {
   update: (info: Info) => void;
   initial?: Pattern;
+  integrity?: boolean;
   info: Info;
   revision: number;
   open: (ref: string) => void;
@@ -59,7 +60,7 @@ type Props = {
 
 export function AgentConfiguration(props: Props) {
   const [data, set] = useState<LibraryScan>();
-  const [auditing, audit] = useState(false);
+  const [auditing, audit] = useState(!!props.integrity);
   const [category, filter] = useState<string>(
     props.initial?.classification ?? "System prompt improvement",
   );

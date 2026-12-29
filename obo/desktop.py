@@ -48,6 +48,7 @@ ACTIONS = frozenset(
         "dismiss_discovery",
         "detach_file",
         "agent_configuration",
+        "check_integrity",
         "preview_integrity",
         "analyse_integrity",
         "configuration_detail",

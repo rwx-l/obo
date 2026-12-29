@@ -24,6 +24,7 @@ from . import (
     discovery,
     discussion,
     drafts,
+    evaluation_watch,
     folders,
     guidance,
     harness_steps,
@@ -112,6 +113,7 @@ class App:
             + pilot.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
+            + evaluation_watch.SCHEMA
             + subscription.SCHEMA
             + harnesses.SCHEMA
             + configuration.SCHEMA
@@ -157,6 +159,7 @@ class App:
         self.workflow_plan = None
         self.integrity_plan = None
         self.integrity_cache = {}
+        self.integrity_summary = None
         self.report = None
         self.sender = sender
         self.cancel = threading.Event()
@@ -172,7 +175,8 @@ class App:
         return json.loads(row[0]) if row else default
 
     def schedule_scope(self):
-        if self.config.get("schedule", {}).get("mode", "manual") != "manual":
+        schedule = self.config.get("schedule", {})
+        if schedule.get("mode", "manual") != "manual" or schedule.get("evaluate"):
             return digest([self.scan_scope(), self.config["schedule"]])
         return None
 
@@ -308,6 +312,7 @@ class App:
 
     def activate(self, cfg):
         self.integrity_cache.clear()
+        self.integrity_summary = None
         self.configuration = None
         profiles = {**self.profiles, cfg["project"]: cfg}
         with self.db:
@@ -353,6 +358,7 @@ class App:
         return {
             **outcomes.dashboard(self, stamp),
             "pilot": pilot.panel(self.db, self.config, stamp),
+            "evaluations": evaluation_watch.panel(self.db, self.config),
         }
 
     def rate_execution(self, key, verdict):
@@ -540,7 +546,8 @@ class App:
         project = cfg["project"]
         unattended = cfg["schedule"]["mode"] == "automatic"
         self._index()
-        if not unattended or self.missing_folders(cfg) or not cfg["connection"]:
+        evaluate = cfg["schedule"].get("evaluate")
+        if (not unattended and not evaluate) or self.missing_folders(cfg) or not cfg["connection"]:
             return self.info()
         if resume:
             with self.db:
@@ -553,9 +560,11 @@ class App:
         # Start with the oldest exchanges so a daily cap cannot starve older work.
         refs.reverse()
         try:
-            if not status["reason"]:
-                if cfg["schedule"].get("review", "off") != "off":
+            if not unattended or not status["reason"]:
+                if unattended and cfg["schedule"].get("review", "off") != "off":
                     auto_review.run_one(self, send, now)
+                if evaluate and not self.automatic_total:
+                    evaluation_watch.run_one(self, send, now)
                 return self.info()
             release = pilot.current(self.db, cfg, now())
             if (
@@ -975,6 +984,33 @@ class App:
             draft=digest(plan.text.encode()),
         )
         self.discard()
+
+    def check_integrity(self, project, source):
+        require(
+            project
+            and (project, source) == (self.config.get("project"), self.config.get("source")),
+            "Refresh the active project.",
+        )
+        # A background scan must not invalidate an editor or a pending preview.
+        config = configuration.Configuration(self, track=False)
+        version = digest(
+            [
+                {key: item["sha256"] for key, item in config.items.items()},
+                {str(path): digest(code) for path, code in config.modules.items()},
+                sorted(config.warnings),
+            ]
+        )
+        if self.integrity_summary is None or self.integrity_summary["version"] != version:
+            report = integrity.audit(config, self)
+            self.integrity_summary = {
+                "version": version,
+                "created": now(),
+                "assets": len(config.items),
+                "variants": report["variants"],
+                "warnings": len(config.warnings),
+                "counts": dict(Counter(item["status"] for item in report["findings"])),
+            }
+        return self.integrity_summary
 
     def agent_configuration(self):
         require(self.config, "Choose a project.")
@@ -2070,6 +2106,7 @@ class App:
         )
         self.configuration = None
         self.integrity_cache.clear()
+        self.integrity_summary = None
         with self.db:
             self.db.execute(
                 "DELETE FROM configuration_versions WHERE project=?", (self.config["project"],)
@@ -2123,6 +2160,9 @@ class App:
             self.db.execute(
                 "DELETE FROM harness_comparisons WHERE project=?", (self.config["project"],)
             )
+            self.db.execute(
+                "DELETE FROM evaluation_watch WHERE project=?", (self.config["project"],)
+            )
             self.db.execute("DELETE FROM benchmarks WHERE project=?", (self.config["project"],))
             self.db.execute("DELETE FROM codex_usage WHERE project=?", (self.config["project"],))
             self.db.execute(
@@ -2132,7 +2172,8 @@ class App:
                 "UPDATE discovery_schedule SET deferred=NULL WHERE project=?",
                 (self.config["project"],),
             )
-            if self.config.get("schedule", {}).get("mode") == "automatic":
+            schedule = self.config.get("schedule", {})
+            if schedule.get("mode") == "automatic" or schedule.get("evaluate"):
                 automatic.pause(
                     self.db,
                     self.config["project"],

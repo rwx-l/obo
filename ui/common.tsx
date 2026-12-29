@@ -118,7 +118,12 @@ export function Settings({
   const [cfg, set] = useState(draft);
   const [schedule, scheduleDiscovery] = useState(draft.schedule);
   function resetConsent() {
-    scheduleDiscovery((s) => ({ ...s, mode: "manual", review: "off" }));
+    scheduleDiscovery((s) => ({
+      ...s,
+      mode: "manual",
+      review: "off",
+      evaluate: false,
+    }));
   }
   const [{ mode, api }, connect] = useState(() => connection(cfg));
   const [login, setLogin] = useState<CodexStatus>();
@@ -367,7 +372,9 @@ export function Settings({
               ? schedule.review && schedule.review !== "off"
                 ? "Saving authorises automatic scans and source reviews. Edits require approval."
                 : "Saving authorises automatic model requests for pending history."
-              : "Local data stays in your private state directory."}
+              : schedule.evaluate
+                ? "Saving authorises automatic model requests for synthetic evaluations."
+                : "Local data stays in your private state directory."}
         </span>
         <button
           className="primary"
@@ -387,11 +394,16 @@ export function Settings({
                   : mode === "api"
                     ? api
                     : empty,
-                schedule.mode === "manual"
-                  ? { ...draft.schedule, mode: "manual" }
-                  : schedule.mode === "notify"
-                    ? { ...schedule, daily: draft.schedule.daily }
-                    : schedule,
+                {
+                  ...(schedule.mode === "manual"
+                    ? { ...cfg.schedule, mode: "manual" }
+                    : schedule),
+                  evaluate: !!schedule.evaluate,
+                  daily:
+                    schedule.mode === "automatic" || schedule.evaluate
+                      ? schedule.daily
+                      : cfg.schedule.daily,
+                },
               ),
             )
           }
