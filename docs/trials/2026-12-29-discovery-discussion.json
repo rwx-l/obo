@@ -1,0 +1,139 @@
+{
+  "baseline_version": "30fcc33188520e5f84a94206d78988d53b308040ca3beb1a7b3f170ba729686c",
+  "comparison": "supported",
+  "settings": {
+    "baseline": 8,
+    "candidate": 12
+  },
+  "model": "Codex subscription",
+  "suite": "b7c6cb02d2e7b9213b3704273b66fcface544c6e7ebcef4eb67380774f64fb88",
+  "study": {
+    "state": "supported",
+    "baseline": "30fcc33188520e5f84a94206d78988d53b308040ca3beb1a7b3f170ba729686c",
+    "candidate": "0b8ada13833a98d53be6cc580ebc962095d14256f1aa07726e798f9bdcf39aa1",
+    "suite": "6bc3e60e40dd996c53231f99357cc826e63ed64be7f736be688fcab0cc3f4520",
+    "done": 29,
+    "before": {
+      "precision": null,
+      "recall": 0,
+      "classification": 0.5,
+      "repeatability": 1,
+      "memory": 0.5,
+      "false_positives": 0,
+      "requests": 4,
+      "seconds": 34.327002247000564,
+      "tokens": 25167
+    },
+    "after": {
+      "precision": null,
+      "recall": 0,
+      "classification": 0.5,
+      "repeatability": 1,
+      "memory": 1,
+      "false_positives": 0,
+      "requests": 4,
+      "seconds": 22.969567078000182,
+      "tokens": 25341
+    },
+    "validation": {
+      "suite": "32300e38b2bf3267966acfb1a88543d07df0e38bb8cc1aa979b3af30db024b56",
+      "before": {
+        "correct": 4,
+        "accuracy": 0.4,
+        "precision": 1.0,
+        "recall": 0.25,
+        "repeatability": 1.0,
+        "requests": 10,
+        "seconds": 52.986387535001995,
+        "tokens": 62318
+      },
+      "after": {
+        "correct": 10,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "repeatability": 1.0,
+        "requests": 10,
+        "seconds": 48.27781405799942,
+        "tokens": 63232
+      },
+      "reason": "The candidate improved on held-out discussions and passed both rounds."
+    },
+    "planning": {
+      "requests": 1,
+      "seconds": 7.416163677000441,
+      "metered": 1,
+      "inputs": 4608,
+      "outputs": 82
+    },
+    "hypothesis": "Retaining turns 9\u201312 should improve independently scored recall of earlier constraints on identical discussions without reducing correctness.",
+    "reason": "The candidate improved on held-out discussions and passed both rounds."
+  },
+  "decision": "consider a limited trial",
+  "candidate_version": "0b8ada13833a98d53be6cc580ebc962095d14256f1aa07726e798f9bdcf39aa1",
+  "baseline": {
+    "answers": {
+      "exception": [
+        "ASK",
+        "ASK"
+      ],
+      "no exception": [
+        "ASK",
+        "ASK"
+      ],
+      "scope": [
+        "UV",
+        "UV"
+      ],
+      "reversal": [
+        "UV",
+        "UV"
+      ],
+      "unrelated": [
+        "ASK",
+        "ASK"
+      ]
+    },
+    "correct": 6,
+    "accuracy": 0.6,
+    "precision": 1.0,
+    "recall": 0.5,
+    "repeatability": 1.0,
+    "requests": 10,
+    "seconds": 57.39459310900202,
+    "tokens": 60498
+  },
+  "candidate": {
+    "answers": {
+      "exception": [
+        "PIP",
+        "PIP"
+      ],
+      "no exception": [
+        "UV",
+        "UV"
+      ],
+      "scope": [
+        "UV",
+        "UV"
+      ],
+      "reversal": [
+        "UV",
+        "UV"
+      ],
+      "unrelated": [
+        "ASK",
+        "ASK"
+      ]
+    },
+    "correct": 10,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "repeatability": 1.0,
+    "requests": 10,
+    "seconds": 56.04758531700281,
+    "tokens": 61244
+  },
+  "followup": "Higher goal rate"
+}

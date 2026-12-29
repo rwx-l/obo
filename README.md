@@ -1892,6 +1892,45 @@ answer. Neither setting changed the installed default.
 | 8 turns | 6/10 | 100% | 50% | 100% | 57.79 s | 60,495 |
 | 12 turns | 10/10 | 100% | 100% | 100% | 66.79 s | 61,250 |
 
+#### Planner-led trial · 29 December 2026
+
+At commit `984a8dd`, Obo measured how many earlier turns reached a
+synthetic discussion at each limit from eight through twelve. Only twelve
+included the applicable review code. The planner could test that limit or decline.
+It chose to test it. This run checks whether Obo can validate a proposed
+change. It leaves open how well the planner chooses among alternatives.
+
+Review-code recall rose from 2/4 to 4/4. Both settings answered KEEP on
+all four reference requests, scoring 2/4 on the separate CHANGE or KEEP
+decision. The citation examples showed repeated corrections but omitted
+the current rule. The replies called for checking it before recommending
+an edit. The benchmark expects CHANGE on those examples.
+
+The [trial report](docs/trials/2026-12-29-discovery-discussion.json)
+records **Supported** on reporting policies and **Higher goal rate** on
+installer policies. Each row covers five cases twice. Both settings reached
+100% precision and repeatability on both sets. Every gain came from
+answering a question where the shorter history led the model to ask for
+context. Neither comparison triggered a time or token warning.
+
+| Policy | History | Correct | Recall | Time per request | Reported tokens in total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reporting | 8 turns | 4/10 | 25% | 5.30 s | 62,318 |
+| Reporting | 12 turns | 10/10 | 100% | 4.83 s | 63,232 |
+| Installer | 8 turns | 6/10 | 50% | 5.74 s | 60,498 |
+| Installer | 12 turns | 10/10 | 100% | 5.60 s | 61,244 |
+
+Codex CLI 0.180.0 used the ChatGPT subscription without reporting a model
+version. One eight-turn reporting request timed out after 120 seconds.
+We manually restored the checkpoint in a fresh disposable project, verified
+the request fingerprints and retried that request. The report covers 49
+completed requests across 50 attempts. Its 302,490 reported tokens and
+279.42 seconds of request time exclude the timeout, whose usage is unknown.
+
+Obo recommended considering a limited trial. The default remains eight
+turns. These synthetic cases deliberately place relevant rules near the
+history boundary. They cannot show how often that happens in real work.
+
 ### Original MVP verification · 25 December 2026
 
 The production TypeScript and Vite build, Ruff, strict ty and 60 pytest
