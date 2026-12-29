@@ -1,7 +1,7 @@
 # Continuous improvement
 
 Review the active project locally at startup, on project changes and every
-five minutes while Obo is open. Check again when Overview opens. A dialog
+five minutes while Obo is open. Check again when Overview or Evolution opens. A dialog
 defers the periodic check. This harness runs even with manual discovery
 and no model connection.
 
@@ -18,13 +18,21 @@ flowchart TD
     scores --> review
     batches --> review
     review --> overview
+    review --> plan[Rank objectives under the current mandate]
+    plan --> assess[Compare priorities and measured outcomes]
+    assess --> journal[Record changes in Evolution]
     %% asset assets integrity.md
     %% code recent improvements.py#live_checks
     %% code synthetic improvements.py#context_checks
     %% code review improvements.py#review
+    %% code plan evolution.py#observe
+    %% code assess evolution.py#assess
+    %% code journal journal.py#record
     %% Data recent Use up to 20 comparable requests per operation in the last 30 days. Flag two or more missed goals or failures.
     %% Constraints synthetic Use synthetic inputs and build requests in memory. Never send a request.
     %% Constraints review Leave settings, permissions and project files unchanged.
+    %% Constraints plan Prioritise pending evaluations only within the existing schedule. Keep independent checks and rollout permissions intact.
+    %% State journal Record objective transitions and assessments locally for the project and history folder. Omit request and reply bodies.
     %% State overview Replace previous suggestions on each check. A suggestion is not proof that a change improves accuracy.
 ```
 

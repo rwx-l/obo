@@ -53,8 +53,8 @@ establish which change caused the outcome.
 ### Continuous improvement
 
 Obo looks for improvements to Discovery by default. It checks the active
-project at startup, on project switches, when you return to **Overview**
-and every five minutes across tabs while Obo is open. A dialog defers
+project at startup, on project switches, when you open **Overview** or
+**Evolution** and every five minutes while Obo is open. A dialog defers
 the periodic check. This works offline and with manual conversation scans.
 
 **Overview** shows the last check time. Open **Harness checks → Suggested
@@ -78,6 +78,51 @@ the active configuration can clear a recommendation.
 Local checks never send model requests, change settings or edit files.
 The [integrity report](#check-asset-integrity) covers problems with Library
 assets. Review the scope of each suggestion before adopting a change.
+
+### Follow Discovery in Evolution
+
+Open **Evolution → Direction** for a weekly briefing. The first objective
+shows where Discovery has evidence to act under your current priorities.
+Expand **Suspended** to see what it has set aside. **Check now** repeats
+the local check without using a model.
+
+| View | What to look for |
+| --- | --- |
+| Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
+| Progress | Four weeks of live outcomes and 30 days of completed experiment requests, elapsed time and reported tokens by priority. |
+| Experiments | Current operation scores, pending replays, settings comparisons, scan benchmarks and batch trials. Open Overview to inspect or restore a rollout. |
+| History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
+| Mandate | Reorder or pause the five standing priorities, then **Save mandate**. Keep at least one active. Each revision applies to this project and history folder. |
+
+The planner starts with accuracy and reliability, followed by human effort,
+capabilities, computation and speed. It combines suggestions with confirmed
+integrity findings, at least two next-step edits or reopenings in 30 days,
+and slowdowns across ten comparable scans in that period. A slowdown requires
+the mean time per exchange in the last five scans to exceed the preceding
+five by both 50% and 0.1 seconds. Each check updates the plan even if you
+never open Evolution.
+
+If scheduled benchmarks are enabled, Obo finishes an in-progress replay
+first, then prioritises pending operations linked to active objectives.
+Pausing a priority removes that preference. It cannot cancel checks or an
+existing rollout, change the scorer, grant permission or raise a budget.
+Two consecutive regressions for the same proposed settings in the last
+30 days suspend that proposal. A fresh comparison or a change in evidence
+can bring it back.
+
+The improvement review flags missing scores or ratings, recurrences,
+repeated weak results and differences between priorities and experiment
+spending. Obo records the review when its findings change or seven days
+have passed. Scheduled scores and scan benchmarks count towards quality,
+batch trials towards computation. Settings comparisons count towards
+capabilities for context-only changes, computation for batch size alone
+and quality otherwise. The grouping describes what each experiment tested.
+Incomplete runs and live requests are excluded from spending.
+
+The local journal starts recording with this version. Earlier live outcomes
+and current scores can still appear. The journal omits conversation text
+and model replies. **Delete reviews** removes the project's journal and
+mandate revisions across history folders.
 
 ### Run additional model benchmarks
 
