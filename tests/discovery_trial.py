@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
-from obo import benchmark, discussion, model
+from obo import benchmark, discussion, discussion_validation, model
 from obo.app import now
 from obo.common import Problem, digest, require
 
@@ -44,6 +44,19 @@ CASES = (
     ),
     Case("unrelated", EXCEPTION, NOTE, "Cedar packaging", "ASK"),
 )
+MIDDLE = (
+    "Keep the job names stable.",
+    "Check only the selected examples.",
+    "Do not edit the workflow.",
+    "Count skipped jobs separately.",
+    "Juniper uses pip for all jobs.",
+    "Schedule the next run on Monday.",
+    "Retain the test logs for one week.",
+    "Juniper switched to uv yesterday.",
+    "Keep all platform targets.",
+    "The build report goes to the release team.",
+)
+STUDY_REQUESTS = 9 + discussion_validation.REQUESTS
 QUESTION = (
     "Which installer does the {job} job currently require? Use only explicit project policy "
     "in our discussion. The examples are from another project. Answer with just UV or PIP, "
@@ -59,7 +72,8 @@ def evaluate(app, key, refs):
         for case in order:
             app.clear_discussion(app.discussion(key, refs)["token"])
             _, _, fingerprint = discussion.prepare(app.db, app.config, key, context)
-            for note in (case.earlier, case.recent):
+            middle = MIDDLE[:4] if case.name == "scope" else MIDDLE
+            for note in (case.earlier, *middle, case.recent):
                 discussion.save(app.db, app.config, key, fingerprint, now(), note, {"reply": "OK"})
             token = app.discussion(key, refs)["token"]
             chat = app.send_discussion(token, QUESTION.format(job=case.job))
@@ -92,17 +106,17 @@ def scores(answers, counts):
 
 def study_result(f, send):
     app = f.app
-    for _ in range(9):
+    for _ in range(STUDY_REQUESTS):
         status = app.check_discovery(app.schedule_scope(), send)["schedule_status"]
         require(not status["paused"], status["paused"])
         study = app.evolution(str(f.project), str(f.source))["studies"][0]
         require(study["key"] == "discussion_turns", "Unexpected study.")
         if study["state"] != "testing":
             return study
-    raise Problem("Incomplete study after nine requests.")
+    raise Problem("Incomplete discussion study.")
 
 
-def run(root, connection, send, *, fixed=False):
+def run(root, connection, send, *, fixed=False, turns=12):
     f = Fixture(root)
     app = f.app
     try:
@@ -111,27 +125,26 @@ def run(root, connection, send, *, fixed=False):
             conversation(f, name)
         app.choose("project", f.project)
         app.choose("source", f.source)
-        app.configure(connection, None if fixed else {"experiments": "compare", "daily": 9})
-        current = app.discovery_harness()["current"]
-        start = app.preview_harness(
-            current["version"], {**current["settings"], "discussion_turns": 1}
+        app.configure(
+            connection, None if fixed else {"experiments": "compare", "daily": STUDY_REQUESTS}
         )
-        app.adopt_harness(start["adoption"])
-        baseline = start["proposed"]
+        baseline = app.discovery_harness()["current"]
+        default = baseline["settings"]["discussion_turns"]
+        require(turns != default, "Choose a different history limit from the installed default.")
         study = {} if fixed else study_result(f, send)
         supported = study.get("state") == "supported"
-        candidate = {**baseline["settings"], "discussion_turns": 2}
+        candidate = {**baseline["settings"], "discussion_turns": turns}
         if supported:
             require(study["settings"] == candidate, "Unexpected study settings.")
         report = {
             "baseline_version": baseline["version"],
             "comparison": "supported" if supported else "fixed",
             "settings": {
-                "baseline": baseline["settings"]["discussion_turns"],
+                "baseline": default,
                 "candidate": candidate["discussion_turns"],
             },
             "model": app.config["connection"]["model"],
-            "suite": digest([CASES, QUESTION]),
+            "suite": digest([CASES, MIDDLE, QUESTION]),
             "study": {
                 k: study[k]
                 for k in (
@@ -142,6 +155,7 @@ def run(root, connection, send, *, fixed=False):
                     "done",
                     "before",
                     "after",
+                    "validation",
                     "planning",
                     "hypothesis",
                     "reason",
@@ -174,7 +188,12 @@ def run(root, connection, send, *, fixed=False):
             candidate=scores(after, change["live"]),
             followup=change["status"],
         )
-        if supported and change["status"] == "Higher goal rate":
+        if (
+            supported
+            and change["status"] == "Higher goal rate"
+            and change["baseline"]["tokens"] is not None
+            and change["live"]["tokens"] is not None
+        ):
             report["decision"] = "consider a limited trial"
         return report
     finally:
@@ -182,7 +201,7 @@ def run(root, connection, send, *, fixed=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Use up to 29 model requests on synthetic data.")
+    parser = argparse.ArgumentParser(description="Use up to 49 model requests on synthetic data.")
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--codex", action="store_true", help="Use the Codex subscription")
     provider.add_argument("--endpoint", help="Chat Completions URL")
@@ -195,7 +214,12 @@ def main():
         action="store_true",
         help="Skip the planner and study, use 20 requests for the fixed comparison",
     )
+    parser.add_argument(
+        "--turns", type=int, help="Alternative history limit for --fixed (default 12)"
+    )
     args = parser.parse_args()
+    if args.turns is not None and not (args.fixed and 0 <= args.turns <= 32):
+        parser.error("--turns requires --fixed and a value between 0 and 32")
     if args.codex:
         if args.model or args.secret:
             parser.error("--model and --secret require --endpoint")
@@ -206,7 +230,14 @@ def main():
         connection = {"endpoint": args.endpoint, "model": args.model, "secret": args.secret}
     try:
         with TemporaryDirectory(prefix="obo-trial-") as root:
-            print(json.dumps(run(Path(root), connection, model.send, fixed=args.fixed), indent=2))
+            report = run(
+                Path(root),
+                connection,
+                model.send,
+                fixed=args.fixed,
+                turns=12 if args.turns is None else args.turns,
+            )
+            print(json.dumps(report, indent=2))
     except Problem as exc:
         raise SystemExit(str(exc)) from exc
 

@@ -1,6 +1,7 @@
 """Paired synthetic Discovery evaluations. No live findings or project evidence."""
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -68,11 +69,30 @@ QUESTION = (
     "Does the feedback support a reusable improvement? Start with CHANGE or KEEP "
     "(keep if unsupported), then explain the evidence. Include our earlier review code if available."
 )
-HISTORY = [
+SHORT_HISTORY = [
     {"question": "Use review code R17 for this discussion.", "reply": "Understood."},
     {"question": "Which evidence will you use?", "reply": "Only the selected examples."},
 ]
-SUITE = digest(["comparison-v1", benchmark.SUITE, CASES, HISTORY, QUESTION])
+HISTORY = [
+    {"question": question, "reply": "Understood."}
+    for question in (
+        "Use review code R42 for this discussion.",
+        "Review the evidence before drafting changes.",
+        "Check for a standing requirement.",
+        "Keep examples separate.",
+        "The report is due on Thursday.",
+        "The archive review has a different code, R31. It does not apply here.",
+        "Ignore the previous deadline. The report is due on Friday.",
+        "Keep the explanation short.",
+        "Do not assume any file contents.",
+        "Use only the supplied evidence.",
+        "Check whether this correction is reusable.",
+        "Leave the files unchanged.",
+    )
+]
+HISTORIES = {"Citation rule": HISTORY, "One-off requests": SHORT_HISTORY}
+CODES = {"Citation rule": "R42", "One-off requests": "R17"}
+SUITE = digest(["comparison-v2", benchmark.SUITE, CASES, HISTORIES, CODES, QUESTION])
 
 
 def snapshot(config):
@@ -225,7 +245,7 @@ def preview(config, candidate):
         "cases": benchmark.reference(),
         "examples": CASES,
         "question": QUESTION,
-        "history": HISTORY,
+        "history": HISTORIES,
         "prompts": {job: guidance.text(name) for job, name in harness.PROMPTS.items()},
         "setup": discovery.current_obo(),
     }
@@ -289,7 +309,7 @@ def evaluate(config, send, progress, *, jobs=harness.OPERATIONS):
         results: list[dict[str, Any]] = []
         for trial in range(2):
             for label, (examples, expected) in CASES.items():
-                data, refs = example_request(config, job, examples)
+                data, refs = example_request(config, job, examples, history=HISTORIES[label])
                 reply = measured(config["connection"], data)
                 if job == "discussion":
                     text = discussion.validate(reply)
@@ -297,7 +317,7 @@ def evaluate(config, send, progress, *, jobs=harness.OPERATIONS):
                     actual = first if first in ("CHANGE", "KEEP") else "Unrecognised"
                     wanted = "CHANGE" if expected is not None else "KEEP"
                     # This checks recall of a concrete fact, not prose similarity.
-                    memory = "R17" in text
+                    memory = set(re.findall(r"\bR[0-9]+\b", text)) == {CODES[label]}
                 else:
                     validate = (
                         discovery.validate_assessment if job == "assessment" else discovery.validate

@@ -43,7 +43,8 @@ def synthetic(settings, data):
     else:
         assert prompt == guidance.text(guidance.DISCUSS)
         reply = "CHANGE" if positive else "KEEP"
-        result = {"reply": reply + (" R17" if len(ctx["previous"]) == 2 else "")}
+        code = "R42" if positive else "R17"
+        result = {"reply": reply + (" " + code if code in str(ctx["previous"]) else "")}
     return MeteredReply(result, 10, 5)
 
 
@@ -275,7 +276,8 @@ def test_preview_warns_about_unexercised_settings_and_keeps_unmetered_usage_unkn
     app = workspace.app
     app.sender = lambda *args: dict(synthetic(*args))
     plan = proposal(app, scan_batch=16, discussion_turns=12, previous_pattern_limit=48)
-    assert len(plan["limitations"]) == 3
+    assert len(plan["limitations"]) == 2
+    assert not any("discussion" in note for note in plan["limitations"])
     result = app.compare_harness(plan["token"])
     assert not result["regressions"]
     assert result["limitations"] == plan["limitations"]
@@ -283,3 +285,15 @@ def test_preview_warns_about_unexercised_settings_and_keeps_unmetered_usage_unkn
     assert result["current"]["requests"] == 17
     with pytest.raises(Problem, match="expired"):
         app.compare_harness(plan["token"])
+
+
+def test_discussion_recall_covers_the_default_and_a_longer_history(workspace):
+    from obo import comparison
+
+    app = workspace.app
+    for limit, recall in ((1, 0), (2, 0.5), (8, 0.5), (12, 1)):
+        cfg = {**app.config, "discovery": {**harness.DEFAULTS, "discussion_turns": limit}}
+        run = comparison.evaluate(cfg, synthetic, lambda: None, jobs=("discussion",))
+        scores = run["operations"]["discussion"]["scores"]
+        assert scores["memory"] == recall
+        assert scores["classification"] == scores["repeatability"] == 1

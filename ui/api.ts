@@ -728,7 +728,7 @@ export type HarnessPreview = {
   cases: BenchmarkPreview["cases"];
   examples: Record<string, [string[][], string | null]>;
   question: string;
-  history: unknown[];
+  history: Record<string, unknown[]>;
   prompts: Record<string, string>;
   setup: unknown;
 };

@@ -34,7 +34,9 @@ def test_replay_targets_changed_operations_and_keeps_history_private(workspace, 
         assert len(f.calls) == n + 1
     rows = panel(f)
     assert all(
-        not r["result"]["misses"] and r["result"]["metered"] == r["total"] for r in rows.values()
+        r["result"]["misses"] == (["memory"] if job == "discussion" else [])
+        and r["result"]["metered"] == r["total"]
+        for job, r in rows.items()
     )
     assert (
         not app.discoveries() and not app.scan_batch()["runs"] and not app.metrics()["benchmarks"]

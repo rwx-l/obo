@@ -24,7 +24,7 @@ def test_supported_study_must_also_transfer_to_fresh_discussions(tmp_path):
     def respond(settings, body):
         ctx = json.loads(body["messages"][1]["content"])
         requests.append(ctx)
-        if len(requests) <= 9:
+        if len(requests) <= 29:
             return planner(settings, body)
         # A model that passes the existing study but ignores every project exception.
         return {"reply": "UV"}
@@ -36,12 +36,17 @@ def test_supported_study_must_also_transfer_to_fresh_discussions(tmp_path):
     assert report["candidate"]["correct"] == report["baseline"]["correct"]
     assert report["candidate"]["correct"] < report["candidate"]["requests"]
     assert report["candidate"]["tokens"] is None
-    assert "Orchid" not in str(requests[:9])
-    assert "Orchid" in str(requests[9:])
+    assert "Linden" not in str(requests[:9])
+    assert requests[9:19] == requests[19:29][::-1]
+    for before, after in zip(requests[9:19:2], requests[10:19:2], strict=True):
+        assert len(after["previous"]) == 12
+        assert before == {**after, "previous": after["previous"][-8:]}
+    assert "Orchid" not in str(requests[:29])
+    assert "Orchid" in str(requests[29:])
     assert "expected" not in str(requests)
-    for before, after in zip(requests[9:19], requests[19:], strict=True):
-        assert len(before["previous"]) == 1 and len(after["previous"]) == 2
-        assert before == {**after, "previous": after["previous"][1:]}
+    for before, after in zip(requests[29:39], requests[39:], strict=True):
+        assert (len(before["previous"]), len(after["previous"])) in ((8, 12), (6, 6))
+        assert before == {**after, "previous": after["previous"][-8:]}
 
 
 def policy_reader(settings, body):
@@ -62,15 +67,15 @@ def policy_reader(settings, body):
 
 def test_repeatable_gain_preserves_exceptions_and_respects_a_reversal(tmp_path):
     report = run(tmp_path, CONNECTION, policy_reader)
-    assert report["baseline"]["correct"] == 4
-    assert report["baseline"]["tokens"] == 1150
-    assert report["candidate"]["tokens"] == 1250
+    assert report["baseline"]["correct"] == 6
+    assert report["baseline"]["tokens"] == 1810
+    assert report["candidate"]["tokens"] == 2130
     assert report["candidate"]["correct"] == report["candidate"]["requests"] == 10
     for metric in ("accuracy", "precision", "recall", "repeatability"):
         assert report["candidate"][metric] == 1
     assert report["followup"] == "Higher goal rate"
     assert report["decision"] == "consider a limited trial"
-    assert report["settings"] == {"baseline": 1, "candidate": 2}
+    assert report["settings"] == {"baseline": 8, "candidate": 12}
 
 
 def test_decline_stays_a_decline_even_if_fixed_comparison_would_win(tmp_path):
@@ -107,12 +112,21 @@ def test_quality_gain_with_excessive_token_use_needs_review(tmp_path):
     def respond(settings, body):
         result = policy_reader(settings, body)
         ctx = json.loads(body["messages"][1]["content"])
-        if "Which installer" in ctx.get("question", "") and len(ctx["previous"]) == 2:
-            return MeteredReply(result, 200, 5)
+        if "Which installer" in ctx.get("question", "") and len(ctx["previous"]) == 12:
+            return MeteredReply(result, 400, 5)
         return result
 
     report = run(tmp_path, CONNECTION, respond)
     assert report["candidate"]["accuracy"] == 1
-    assert report["candidate"]["tokens"] == 2050
+    assert report["candidate"]["tokens"] == 3570
     assert report["followup"] == "Review"
+    assert report["decision"] == "retain baseline"
+
+
+def test_smaller_window_loses_the_six_turn_policy(tmp_path):
+    report = run(tmp_path, CONNECTION, policy_reader, fixed=True, turns=4)
+    assert report["settings"] == {"baseline": 8, "candidate": 4}
+    assert report["baseline"]["answers"]["scope"] == ["UV", "UV"]
+    assert report["candidate"]["answers"]["scope"] == ["ASK", "ASK"]
+    assert report["candidate"]["correct"] == 4
     assert report["decision"] == "retain baseline"

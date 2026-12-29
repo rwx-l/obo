@@ -74,6 +74,7 @@ type Evidence = {
   issue?: keyof typeof issues | null;
   reopens?: number | null;
   hypothesis?: string;
+  validation?: { before?: Scores; after?: Scores };
   before?: Scores;
   after?: Scores;
   reason?: string;
@@ -553,25 +554,38 @@ function Findings({ data }: { data: Evidence }) {
         </small>
       )}
       {hypothesis && <p>{hypothesis}</p>}
-      {before && after && (
-        <table>
-          <thead>
-            <tr>
-              <th>Synthetic measure</th>
-              <th>Baseline</th>
-              <th>Candidate</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Object.entries(before).map(([key, n]) => (
-              <tr key={key}>
-                <th>{measure(key)}</th>
-                <td>{score(key, n)}</td>
-                <td>{score(key, after[key])}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {(
+        [
+          ["Synthetic measure", before, after],
+          [
+            "Held-out discussions",
+            data.validation?.before,
+            data.validation?.after,
+          ],
+        ] as const
+      ).map(
+        ([heading, left, right]) =>
+          left &&
+          right && (
+            <table key={heading}>
+              <thead>
+                <tr>
+                  <th>{heading}</th>
+                  <th>Baseline</th>
+                  <th>Candidate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(left).map(([key, n]) => (
+                  <tr key={key}>
+                    <th>{measure(key)}</th>
+                    <td>{score(key, n)}</td>
+                    <td>{score(key, right[key])}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ),
       )}
       {reason && <p>{reason}</p>}
     </>
@@ -649,6 +663,13 @@ function Studies({
             <p>
               Proposed {label(s.field).toLowerCase()} · {s.value}
             </p>
+          )}
+          {s.validation && (
+            <small>
+              Held-out discussions · Five project policies, each tested twice
+              per setting. Support requires a gain, ten correct answers and time
+              and token use within limits.
+            </small>
           )}
           <Findings data={s} />
           {s.state === "supported" &&

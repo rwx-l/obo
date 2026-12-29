@@ -3,7 +3,7 @@ import json
 import pytest
 
 from obo import discovery_harness as harness
-from obo.common import Problem
+from obo.common import MeteredReply, Problem
 
 from .support import CONNECTION, conversation
 from .test_automatic import check, restart
@@ -39,10 +39,24 @@ def test_local_search_is_automatic_durable_and_never_edits_discovery(workspace):
 
 
 def planner(settings, data):
+    ctx = json.loads(data["messages"][1]["content"])
+    if "Which format" in ctx.get("question", ""):
+        history = str(ctx["previous"])
+        if "Willow" in ctx["question"] or "Linden" not in history:
+            answer = "ASK"
+        elif (
+            "payroll" in ctx["question"]
+            and "except for payroll" in history
+            and "changed." not in history
+        ):
+            answer = "CSV"
+        else:
+            answer = "JSON"
+        return MeteredReply({"reply": answer}, 100 + len(ctx["previous"]), 5)
     if "Self-Improvement" in data["messages"][0]["content"]:
         return {
             "field": "discussion_turns",
-            "value": 2,
+            "value": 12 if ctx["current"]["discussion_turns"] >= 2 else 2,
             "hypothesis": "Earlier evidence improves recall.",
         }
     return synthetic(settings, data)
@@ -51,35 +65,38 @@ def planner(settings, data):
 def test_automatic_comparison_resumes_and_records_only_validated_outcomes(workspace):
     f = workspace
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 9})
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
 
     def send(settings, data):
         f.calls.append(data)
         return planner(settings, data)
 
     f.app.sender = send
-    for n in range(9):
-        assert check(f)["remaining"] == 8 - n
+    for n in range(29):
+        assert check(f)["remaining"] == 28 - n
         assert len(f.calls) == n + 1
-        if n == 3:
+        if n in (3, 16):
             restart(f)
             f.app.refresh()
             assert read(f)["studies"][0]["state"] == "testing"
     view = read(f)
     item = view["studies"][0]
     assert item["state"] == "supported"
-    assert item["before"]["memory"] == 0 and item["after"]["memory"] == 1
+    assert item["before"]["memory"] == 0 and item["after"]["memory"] == 0.5
     assert item["before"]["tokens"] == item["after"]["tokens"] == 60
     assert item["before"]["requests"] == item["after"]["requests"] == 4
     assert view["effort"]["capability"]["tokens"] is None  # planner supplied no usage
-    assert item["done"] == item["total"] == 9
-    assert view["effort"]["capability"]["requests"] == 9
+    assert item["done"] == item["total"] == 29
+    assert view["effort"]["capability"]["requests"] == 29
+    assert item["validation"]["after"]["correct"] == 10
+    assert item["validation"]["after"]["tokens"] == 1070
+    assert "Linden" not in json.dumps(view)
     assert harness.effective(f.app.config)["discussion_turns"] == 0
     assert not f.app.overview()["executions"]
     assert "R17" not in json.dumps(view)
     assert "Install pytest." not in json.dumps(f.calls)
     assert str(f.project) not in json.dumps(f.calls)
-    assert not check(f)["remaining"] and len(f.calls) == 9
+    assert not check(f)["remaining"] and len(f.calls) == 29
 
 
 def batch_sender(settings, data):
@@ -90,8 +107,15 @@ def batch_sender(settings, data):
     return labelled(settings, data)
 
 
+def pause_capability(f):
+    # Isolate scan spending even when the batch objective retires.
+    policy = read(f)["mandate"]
+    save(f, policy, [dict(g, enabled=g["id"] != "capability") for g in policy["goals"]])
+
+
 def test_authorized_batch_trial_uses_exact_winner_then_rolls_back(workspace):
     f = workspace
+    pause_capability(f)
     baseline(f)
     app = f.app
     app.configure(
@@ -224,21 +248,21 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
     f = workspace
     app = f.app
     app.adopt_harness(proposal(app, discussion_turns=0)["adoption"])
-    app.configure(CONNECTION, {"experiments": "compare", "daily": 15})
+    app.configure(CONNECTION, {"experiments": "compare", "daily": 35})
 
     def send(settings, data):
         f.calls.append(data)
         return planner(settings, data)
 
     app.sender = send
-    for _ in range(9):
+    for _ in range(29):
         check(f)
     for _ in range(2):
         with outcomes.execution(app.db, app.config, now(), "discussion", f.calls[1], 1) as record:
             record["verdict"] = "missed"
     assert check(f)["remaining"] == 5
     context = json.loads(f.calls[-1]["messages"][1]["content"])
-    assert context["prior_results"][0]["after"]["memory"] == 1
+    assert context["prior_results"][0]["after"]["memory"] == 0.5
     assert "Earlier evidence" not in str(context)
     assert "Latest examples" not in str(context)
     assert read(f)["studies"][0]["state"] == "skipped"
@@ -247,6 +271,7 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
 
 def test_failed_held_out_trial_is_retained_without_deployment(workspace):
     f = workspace
+    pause_capability(f)
     baseline(f)
     f.app.configure(CONNECTION, {"experiments": "trial", "mode": "automatic", "daily": 20})
 
@@ -284,3 +309,156 @@ def test_paused_priority_suspends_pending_requests_and_resumes_checkpoint(worksp
     assert check(f)["remaining"] == 0
     assert check(f)["remaining"] == 0
     assert read(f)["studies"][0]["done"] == 2
+
+
+def test_default_can_plan_a_longer_discussion_without_suggesting_adoption(workspace):
+    f = workspace
+    assert not read(f)["studies"]
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 1})
+
+    def send(settings, data):
+        ctx = json.loads(data["messages"][1]["content"])
+        assert ctx["current"] == {"discussion_turns": 8}
+        assert ctx["measurements"]["candidates"] == [[n, n] for n in range(8, 13)]
+        assert "R42" not in str(ctx)
+        return {"field": "discussion_turns", "value": 12, "hypothesis": "Recall earlier rules."}
+
+    f.app.sender = send
+    assert check(f)["remaining"] == 0
+    view = read(f)
+    (study,) = view["studies"]
+    assert study["state"] == "testing" and study["value"] == 12
+    assert "settings" not in view["plan"][0]
+    assert harness.effective(f.app.config) == harness.DEFAULTS
+
+
+def test_reference_win_alone_cannot_support_a_default_change(workspace):
+    f = workspace
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
+
+    def send(settings, data):
+        f.calls.append(data)
+        if len(f.calls) == 1:
+            return {"field": "discussion_turns", "value": 12, "hypothesis": "Restore recall."}
+        if len(f.calls) <= 9:
+            return synthetic(settings, data)
+        return {"reply": "CSV"}
+
+    f.app.sender = send
+    for n in range(29):
+        assert check(f)["remaining"] == 28 - n
+        if n == 8:
+            (study,) = read(f)["studies"]
+            assert study["state"] == "testing"
+            assert study["before"]["memory"] == 0.5 and study["after"]["memory"] == 1
+            assert study["total"] == 29
+    view = read(f)
+    (study,) = view["studies"]
+    assert study["state"] == "inconclusive"
+    assert study["validation"]["after"]["accuracy"] < 1
+    assert study["done"] == view["effort"]["capability"]["requests"] == 29
+    assert harness.effective(f.app.config) == harness.DEFAULTS
+
+
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [
+        ("unmetered", "inconclusive"),
+        ("expensive", "rejected"),
+        ("inconsistent", "rejected"),
+        ("slow", "rejected"),
+    ],
+)
+def test_held_out_safeguards_block_recommendation(workspace, failure, outcome, monkeypatch):
+    from types import SimpleNamespace
+
+    from obo import evaluation_watch
+
+    elapsed = 0
+    monkeypatch.setattr(evaluation_watch, "time", SimpleNamespace(monotonic=lambda: elapsed))
+    f = workspace
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
+
+    def send(settings, data):
+        nonlocal elapsed
+        elapsed += 1
+        f.calls.append(data)
+        result = planner(settings, data)
+        if len(f.calls) == 11:
+            if failure == "slow":
+                elapsed += 6
+                return result
+            if failure == "unmetered":
+                return dict(result)
+            if failure == "expensive":
+                return MeteredReply(result, 5000, 5)
+            return MeteredReply({"reply": "JSON"}, 112, 5)
+        return result
+
+    f.app.sender = send
+    for _ in range(29):
+        assert not check(f)["paused"]
+    view = read(f)
+    (study,) = view["studies"]
+    assert study["state"] == outcome
+    assert study["validation"]["before"]["correct"] == 4
+    if failure == "slow":
+        assert study["validation"]["before"]["seconds"] == 10
+        assert study["validation"]["after"]["seconds"] == 16
+    if failure == "inconsistent":
+        assert study["validation"]["after"]["repeatability"] == 0.8
+    event = next(e["data"] for e in view["history"] if e["kind"] == "experiment")
+    assert event["validation"] == study["validation"]
+    assert event["requests"] == 29
+    assert harness.effective(f.app.config) == harness.DEFAULTS
+
+
+def test_experiments_display_the_independent_check_before_review(workspace):
+    from obo.desktop import Bridge
+
+    from .test_configuration import configuration_page
+
+    pw = pytest.importorskip("playwright.sync_api")
+    f = workspace
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 29})
+    f.app.sender = planner
+    for _ in range(29):
+        assert not check(f)["paused"]
+    with pw.sync_playwright() as runtime:
+        browser, page = configuration_page(runtime, Bridge(f.app, None).invoke)
+        page.get_by_role("button", name="Evolution", exact=True).click()
+        page.get_by_role("button", name="Experiments", exact=True).click()
+        header = page.get_by_role("columnheader", name="Held-out discussions").first
+        header.wait_for()
+        table = header.locator("xpath=ancestor::table")
+        assert table.get_by_role("row", name="Accuracy 0.4 1").count() == 1
+        page.get_by_role("button", name="Review proposed settings").first.click()
+        assert page.get_by_label("Discussion turns kept").input_value() == "12"
+        browser.close()
+
+
+def test_confirmation_respects_budget_and_retries_only_the_failed_request(workspace):
+    f = workspace
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 10})
+
+    def send(settings, data):
+        f.calls.append(data)
+        if len(f.calls) == 11:
+            return {"invalid": True}
+        return planner(settings, data)
+
+    f.app.sender = send
+    for _ in range(10):
+        assert not check(f)["paused"]
+    assert check(f)["remaining"] == 0 and len(f.calls) == 10
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 30})
+    assert "Invalid discussion reply" in check(f)["paused"]
+    study = read(f)["studies"][0]
+    assert study["done"] == 10 and study["state"] == "testing"
+    assert "after" not in study["validation"]
+    assert not check(f, resume=True)["paused"]
+    assert f.calls[10] == f.calls[11]
+    for _ in range(18):
+        assert not check(f)["paused"]
+    assert len(f.calls) == 30
+    assert read(f)["studies"][0]["state"] == "supported"

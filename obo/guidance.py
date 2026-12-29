@@ -205,6 +205,7 @@ HARNESSES = {
     EXPERIMENT_HARNESS: (
         "self_improvement.py",
         "audit_cases.py",
+        "discussion_validation.py",
         "assurance.py",
         "journal.py",
         "pilot.py",

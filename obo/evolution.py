@@ -4,7 +4,17 @@ import json
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import comparison, evaluation_watch, followup, journal, live_audit, outcomes, pilot
+from . import (
+    automatic,
+    comparison,
+    evaluation_watch,
+    followup,
+    improvements,
+    journal,
+    live_audit,
+    outcomes,
+    pilot,
+)
 from .common import require
 
 GOALS = {
@@ -196,7 +206,11 @@ def observe(db, cfg, review, counts):
     items = {}
     audit = live_audit.panel(db, cfg, stamp)
     followups = followup.observe(db, cfg, stamp)
-    for item in opportunities(db, cfg, review, counts, audit, followups):
+    work = list(opportunities(db, cfg, review, counts, audit, followups))
+    # Explore longer histories only in spare capacity, after observed problems and batch work.
+    if automatic.experiments(cfg["schedule"]) and not any("job" in item for item in work):
+        work.extend(improvements.context_checks(cfg, long_discussion=True))
+    for item in work:
         rank, enabled = priorities[item["goal"]]
         items[item["key"]] = {
             "rank": rank,

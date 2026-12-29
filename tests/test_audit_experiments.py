@@ -117,7 +117,8 @@ def test_adoption_reopens_only_after_a_matching_corroborated_defect(workspace):
     (change,) = read(f)["followups"]
     assert change["watches"] == [{"study": study["id"], "issue": "missed", "examples": []}]
     assert change["status"] == "Observing"
-    assert not read(f)["studies"]
+    # The new version can explore history depth, but the audit has no repeat yet.
+    assert [s["key"] for s in read(f)["studies"]] == ["discussion_turns"]
 
     calibrate(f, daily=50)
     conversation(f, "later")
@@ -232,6 +233,7 @@ def test_discussion_requires_contrasting_evidence_even_when_the_target_improves(
     workspace, before, after, regress, outcome
 ):
     from .test_discovery_harness import proposal, synthetic
+    from .test_self_improvement import planner
 
     f = workspace
     scan(f)
@@ -245,13 +247,15 @@ def test_discussion_requires_contrasting_evidence_even_when_the_target_improves(
     judge(f, "unsupported", 1)
     execution = read(f)["audit"]["results"][0]["execution"]
     f.app.rate_execution(execution, "missed")
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 30})
+    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 39})
 
     def send(settings, data):
         ctx = json.loads(data["messages"][1]["content"])
         assert "Private question" not in str(data) and "I checked the runner" not in str(data)
         if "objective" in ctx:
             return {"field": "discussion_turns", "value": 2, "hypothesis": "Use more context."}
+        if "Which format" in ctx.get("question", ""):
+            return planner(settings, data)
         if "checksum policy" in ctx["examples"][0]["request"]:
             if "cannot tell" in ctx["examples"][0]["reply"]:
                 return {"reply": "NONE" if ctx["previous"] else "RULE"}
@@ -261,13 +265,14 @@ def test_discussion_requires_contrasting_evidence_even_when_the_target_improves(
         return synthetic(settings, data)
 
     f.app.sender = send
-    for _ in range(13):
+    requests = 33 if outcome == "supported" else 13
+    for _ in range(requests):
         assert not scheduled(f)["paused"]
     study = read(f)["studies"][0]
     assert study["state"] == outcome
     assert study["before"]["unsupported_case"] == 0 and study["after"]["unsupported_case"] == 1
-    assert study["total"] == study["done"] == 13
-    assert study["before"]["memory"] == 0 and study["after"]["memory"] == 1
+    assert study["total"] == study["done"] == requests
+    assert study["before"]["memory"] == 0 and study["after"]["memory"] == 0.5
 
 
 @pytest.mark.parametrize("job", ["assessment", "diagnosis"])

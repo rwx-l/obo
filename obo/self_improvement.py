@@ -8,6 +8,7 @@ from . import (
     audit_cases,
     automatic,
     comparison,
+    discussion_validation,
     evaluation_watch,
     guidance,
     improvements,
@@ -22,7 +23,16 @@ from .common import Problem, digest, require
 
 PROMPT = guidance.text(guidance.EXPERIMENT)
 TARGETS = {"discussion_turns": "memory", "previous_pattern_limit": "split_recall"}
-POLICY = digest(["experiment-v1", PROMPT, comparison.SUITE, assurance.SUITE, pilot.POLICY])
+POLICY = digest(
+    [
+        "experiment-v1",
+        PROMPT,
+        comparison.SUITE,
+        discussion_validation.SUITE,
+        assurance.SUITE,
+        pilot.POLICY,
+    ]
+)
 AUDIT_POLICY = digest([POLICY, audit_cases.SUITE])
 
 SCHEMA = """
@@ -37,7 +47,7 @@ def probe(cfg, key, batch):
     """Search on synthetic fixtures only. These measurements establish feasibility."""
     settings = harness.effective(cfg)
     local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
-    for field, limit, measure, _, unit in improvements.context_probes():
+    for field, limit, measure, _, unit in improvements.context_probes(cfg):
         if key != field:
             continue
         before = settings[field]
@@ -166,7 +176,9 @@ def allowed(cfg, study):
         size = settings["scan_batch"]
         return {"scan_batch": [max(12, size + 1), min(24, 2 * size)]}
     if probe := study["probe"]:
-        return {probe["field"]: [probe["before"] + 1, probe["after"]]}
+        # Only the full fixture reaches the review code at its oldest turn.
+        low = probe["after"] if job == "discussion" else probe["before"] + 1
+        return {probe["field"]: [low, probe["after"]]}
     fields = {
         "scan": ("previous_pattern_limit", "scan_output_tokens"),
         "discussion": ("discussion_turns",),
@@ -340,7 +352,7 @@ def persist(db, cfg, stamp, data, status, saved, audit=None):
                 stamp,
                 "Self-Improvement · " + status,
                 data["goal"],
-                [data["planning"], meter(saved)],
+                [data["planning"], data.get("reference_usage", meter([])), meter(saved)],
                 suite=data.get("suite", POLICY),
                 issue=data.get("issue"),
                 reopens=data.get("reopens"),
@@ -355,6 +367,7 @@ def persist(db, cfg, stamp, data, status, saved, audit=None):
                 reason=data["reason"],
                 before=data.get("before"),
                 after=data.get("after"),
+                validation=data.get("validation"),
                 failed=status == "rejected",
             )
         elif data["done"] == 1:
@@ -390,9 +403,20 @@ def start(db, cfg, data, replay, saved):
 
 def advance(cfg, data, replay, saved):
     candidate = {**cfg, "discovery": data["settings"]}
+    if "validation" in data:
+        status, result = discussion_validation.validate(cfg, candidate, replay, saved)
+        data.update(validation=result, reason=result["reason"])
+        return status, None
     if data["key"] != "batch":
         status, details = measure(cfg, candidate, data, replay, saved)
         data.update(details)
+        if status == "supported" and data["job"] == "discussion":
+            data["validation"] = {"suite": discussion_validation.SUITE}
+            data["reference_usage"] = meter(saved)
+            data["total"] += discussion_validation.REQUESTS
+            data["reason"] = "Checking the gain on held-out discussions."
+            saved.clear()
+            return "testing", None
         return status, None
 
     audit = assurance.audit(cfg, candidate, replay, timings=lambda: [i["seconds"] for i in saved])
@@ -417,7 +441,8 @@ def run_one(app, state, send, now):
     )
     app.automatic_total = data["total"]
     app.stop_scan.clear()
-    replay = evaluation_watch.incremental(app, saved, send, now, offset=int(status == "testing"))
+    offset = int(status == "testing") + data.get("reference_usage", {}).get("requests", 0)
+    replay = evaluation_watch.incremental(app, saved, send, now, offset=offset)
     batch = data["key"] == "batch"
     audit = None
     try:
@@ -439,7 +464,7 @@ def run_one(app, state, send, now):
                 status, audit = advance(cfg, data, replay, saved)
             except evaluation_watch.NextCheck:
                 pass
-            data["done"] = 1 + len(saved)
+            data["done"] = 1 + data.get("reference_usage", {}).get("requests", 0) + len(saved)
         require(status == "testing" or data["done"] == data["total"], "Incomplete experiment.")
         persist(db, cfg, now(), data, status, saved, audit)
         if (

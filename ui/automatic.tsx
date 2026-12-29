@@ -220,8 +220,10 @@ export function ScheduleSettings({
         <p>
           Self-Improvement sends diagnostic counts, limits, built-in prompts,
           menu layout and synthetic examples to the selected model. A comparison
-          typically takes 9–13 requests, one per idle minute while Obo is open.
-          Usage limits or charges apply. Review recommendations in Evolution.
+          typically takes 9–13 requests. Promising discussion changes use 20
+          more for validation, up to 33 including audit cases. Obo sends one
+          request per idle minute while open. Usage limits or charges apply.
+          Review recommendations in Evolution.
         </p>
       )}
       {schedule.experiments === "trial" && (

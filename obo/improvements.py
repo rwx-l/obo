@@ -3,15 +3,21 @@
 import json
 from datetime import datetime, timedelta
 
-from . import benchmark, comparison, discovery, evaluation_watch, outcomes, pilot
+from . import automatic, benchmark, comparison, discovery, evaluation_watch, outcomes, pilot
 from . import discovery_harness as harness
 from .common import Problem
 
 
-def context_probes():
+def context_probes(cfg):
+    history = (
+        comparison.SHORT_HISTORY
+        if harness.effective(cfg)["discussion_turns"] < len(comparison.SHORT_HISTORY)
+        else comparison.HISTORY
+    )
+
     def discussion(config):
         examples, _ = comparison.CASES["Citation rule"]
-        request, _ = comparison.example_request(config, "discussion", examples)
+        request, _ = comparison.example_request(config, "discussion", examples, history=history)
         return len(json.loads(request["messages"][1]["content"])["previous"])
 
     def matching(config):
@@ -20,23 +26,25 @@ def context_probes():
         return len(matches)
 
     return (
-        ("discussion_turns", len(comparison.HISTORY), discussion, "discussion", "earlier turns"),
+        ("discussion_turns", len(history), discussion, "discussion", "earlier turns"),
         ("previous_pattern_limit", len(discovery.CLASSES), matching, "scan", "matching hints"),
     )
 
 
-def context_checks(cfg):
+def context_checks(cfg, *, long_discussion=False):
     """Measure what reaches a synthetic request before suggesting a larger limit."""
     local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
     settings = harness.effective(cfg)
-    for field, limit, measure, job, units in context_probes():
+    for field, limit, measure, job, units in context_probes(cfg):
+        if long_discussion != (job == "discussion" and limit == len(comparison.HISTORY)):
+            continue
         if settings[field] >= limit:
             continue
         proposed = harness.validate({**settings, field: limit})
         before = measure(local)
         after = measure({**local, "discovery": proposed})
         if after > before:
-            yield {
+            item = {
                 "goal": "capability",
                 "key": field,
                 "job": job,
@@ -45,8 +53,10 @@ def context_checks(cfg):
                 f"with the current setting and {after} with the proposal.",
                 "action": f"Compare {harness.LIMITS[field][0].lower()} at {settings[field]} and "
                 f"{limit}. Keeping more context can increase usage and share more history.",
-                "settings": proposed,
             }
+            if job != "discussion" or not automatic.experiments(cfg.get("schedule", {})):
+                item["settings"] = proposed
+            yield item
 
 
 def live_checks(db, cfg, stamp):
