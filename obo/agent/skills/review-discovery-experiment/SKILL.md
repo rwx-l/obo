@@ -15,9 +15,11 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
 3. For a batch trial, inspect all four replays in Overview. Check exact
    grouping, requests saved and elapsed time. Check whether scheduled scans
    met their goals and whether a later rating reversed the rollout.
-4. Compare request spending with the live outcomes in Progress. Separate
-   unrated work from confirmed successes. Look for repeated corrections,
-   prior failed settings and changes in model or workload.
+4. Open **Evolution → Progress → Live changes**. Match the trial number or
+   setting and adoption time. Compare goals, corrections, recurrences, time
+   and token use with the baseline. Check the workload and sample sizes.
+   Keep unrated requests and missing usage unknown. Use **History → Live
+   changes** to see the evidence when the status changed.
 
 Report the strongest evidence for and against the change, the remaining
 uncertainty and one next action. Preserve the current mandate and approvals.

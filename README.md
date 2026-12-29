@@ -89,7 +89,7 @@ the local check without using a model.
 | View | What to look for |
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
-| Progress | Four weeks of live outcomes and 30 days of completed experiment requests, elapsed time and reported tokens by priority. |
+| Progress | Live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
 | Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Open Overview to inspect or restore a rollout. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Mandate | Reorder or pause the five standing priorities, then **Save mandate**. Keep at least one active. Each revision applies to this project and history folder. |
@@ -124,6 +124,43 @@ and current scores can still appear. It keeps the experiment hypothesis and
 scores and omits conversation text and replay responses. **Delete reviews**
 removes the project's journal, studies, checkpoints and mandate revisions
 across history folders.
+
+### Check what changed in live use
+
+Obo checks adopted Discovery settings and delegated batch trials during
+[local improvement checks](#continuous-improvement). No extra requests or
+permissions are needed. **Evolution → Direction** highlights changes that
+need review and shows recently observed gains and rollbacks. Open
+**Progress → Live changes** for the last 30 days. Expand a change to see
+the earlier and later requests side by side.
+
+- **Batch trials** compare the full scans that qualified for that trial
+  with requests run under its trial ID. Manual scans stay separate.
+- **Adopted settings** compare each affected operation with up to 20
+  requests from the preceding 30 days. Obo matches the project, history
+  folder, worktrees, connection and exact Discovery version on each side.
+  Another adoption ends the comparison, even if you later restore the
+  same settings. Tracking starts with settings adopted in this version.
+- **Review** flags a missed goal, a failed or interrupted request, or a
+  linked step edit, reopening or reported recurrence. Decisions link to
+  the latest completed request involving the finding. Workloads can change,
+  so these associations alone cannot establish cause.
+- With at least three requests on each side and no failures, Obo also
+  flags increases above 50% in reported tokens or time per completed
+  exchange (per completed request outside scans). Time must also rise by
+  more than 0.1 seconds. Missing usage stays unknown. Tokens measure usage,
+  not the price paid.
+- **Observing** means evidence is insufficient or no gain is clear.
+  Obo reports a gain only after at least three live requests, all rated
+  as meeting their goals, with no review flags. It looks for fewer scan
+  calls per exchange or a higher goal rate against at least three earlier
+  requests with known outcomes. A gain describes the sample only.
+
+**History → Live changes** keeps a snapshot when the status, phase or
+recommended action changes. Ratings can change later results. Only the
+existing [trial safeguards](#try-a-scheduled-scan-improvement) can restore
+a delegated limit automatically. A review flag leaves manually adopted
+settings in place.
 
 ### Let Self-Improvement test a change
 

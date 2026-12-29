@@ -22,18 +22,22 @@ flowchart TD
     plan --> assess[Compare priorities and measured outcomes]
     plan --> study[Prepare Discovery experiments]
     %% asset study self-improvement.md
-    assess --> journal[Record changes in Evolution]
+    assess --> follow[Check live results after each change]
+    follow --> journal[Record changes in Evolution]
     %% asset assets integrity.md
     %% code recent improvements.py#live_checks
     %% code synthetic improvements.py#context_checks
     %% code review improvements.py#review
     %% code plan evolution.py#observe
     %% code assess evolution.py#assess
+    %% code follow followup.py#observe
     %% code journal journal.py#record
     %% Data recent Use up to 20 comparable requests per operation in the last 30 days. Flag two or more missed goals or failures.
     %% Constraints synthetic Use synthetic inputs and build requests in memory. Never send a request.
     %% Constraints review Leave settings, permissions and project files unchanged.
     %% Constraints plan Prioritise pending evaluations only within the existing schedule. Keep independent checks and rollout permissions intact.
+    %% Data follow Compare each affected operation under the exact settings or trial with its earlier requests. Keep unrated goals and missing usage unknown.
+    %% Constraints follow Report linked corrections and recurrences without inferring cause. Never change rollout authority.
     %% State journal Record objective transitions and assessments locally for the project and history folder. Omit request and reply bodies.
     %% State overview Replace previous suggestions on each check. A suggestion is not proof that a change improves accuracy.
 ```
