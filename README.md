@@ -29,8 +29,10 @@ resolved finding, check whether a person verified the fix or a model judged
 the requirement satisfied. You can inspect the evidence and reopen the
 finding from there.
 
-Overview compares today and the preceding six UTC days with the previous
-seven days. The current day can be incomplete. New requests and decisions
+Overview shows scores for today and the preceding six UTC days. It adds
+the previous seven days when that period has activity. Expand **How scores
+are calculated** for definitions. The current day can be incomplete.
+Scores without a sample in either week stay hidden. New requests and decisions
 start counting when you install this version. Existing findings retain their
 recorded state. The numbers cover this project and history folder, including
 changes of model or settings within the period.
@@ -230,8 +232,9 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Overview. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
-**Evolution → Experiments → Discussion history** shows how often a longer
-history would have included more turns. Obo checks locally when you send
+**Evolution → Experiments → Discussion history** appears when there are
+comparable requests. It shows how often a longer history would have
+included more turns. Obo checks locally when you send
 a discussion question. It applies the same evidence, connection and size
 limits as the preview. The request uses the configured history unless you
 start a [discussion history trial](#try-twelve-turns-on-live-discussions).
@@ -432,7 +435,9 @@ unfinished evaluations for the project.
 
 ### Try a scheduled scan improvement
 
-The pilot aims to use fewer requests without losing correctly grouped findings.
+**Scheduled scan improvements** appears in Overview when Obo has a proposal
+or a past evaluation. The pilot aims to use fewer requests without losing
+correctly grouped findings.
 Delegation starts off. You can run the evaluation without approving a rollout.
 
 1. **Measure the bottleneck.** Overview looks at up to 20 completed scans
@@ -1541,9 +1546,9 @@ and discussion requests exclude local file excerpts.
 
 ### Find discoveries that still need attention
 
-Open **Discoveries** to see two groups. **Review discoveries** opens
-unconfirmed findings when there are no confirmed actions. Conversation
-history stays under **More**.
+**Discoveries** opens **Suggested Improvements** first. If only unconfirmed
+findings are waiting, it opens **Problems encountered** directly. You can
+switch folders in the sidebar. Refresh keeps your selection.
 
 - **Suggested Improvements** shows the problem or reusable workflow and your recommended
   change. Choose **Edit** to revise it locally. Search matches the saved
@@ -1565,7 +1570,8 @@ history stays under **More**.
 ### Automatic verification
 
 Verification tracks what happened
-after a fix. In **Metrics → Overview**, select **Verification queue** for
+after a fix. **Metrics → Overview** shows links for groups with results.
+Select **Verification queue** for
 applied fixes that still await confirmation or **Resolved** for completed
 discoveries. You can also open the queue from **Discoveries → ⋯** to see
 the last check time or choose **Check now**.
@@ -1721,8 +1727,9 @@ along with all other review data for the project.
 
 ## Inspect skills and instructions
 
-In **Conversations**, use **Skill context** for the focused result or **View
-context** on any turn. In **Skills**, use the turn selector to compare selected
+In **Conversations**, choose **Skill context** on a turn to inspect its
+sources. Select one or more turns to show **Review skill**.
+In **Skills**, use the turn selector to compare selected
 evidence from different times or directories. Filter by name, path or scope,
 or choose a group such as **In transcript** or **Duplicate names**. Select
 a source to inspect the current file and expand **Source and version**.
