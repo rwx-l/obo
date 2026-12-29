@@ -59,6 +59,15 @@ def test_replay_targets_changed_operations_and_keeps_history_private(workspace, 
     check(f)
     assert len(f.calls) == 22 and panel(f)["discussion"] == changed
 
+    # The local harness can use a completed comparison with model scheduling off.
+    app.configure(CONNECTION)
+    summary = app.check_improvements(str(f.project), str(f.source))
+    (suggestion,) = summary["review"]["suggestions"]
+    assert "memory" in suggestion["evidence"]
+    assert suggestion["settings"] == harness.DEFAULTS
+    assert len(f.calls) == 22 and app.schedule_scope() is None
+    enable(f)
+
     # Simulate the next installed version with one changed shared instruction.
     updated = {**guidance.SOURCES, "instructions/assessment-rules.md": "Updated assessment rules"}
     rendered, _ = guidance.render(updated)
@@ -187,7 +196,7 @@ def test_evaluation_opt_in_and_report_window(workspace):
 
         page.get_by_text("1 confirmed", exact=False).first.wait_for()
         click("Settings")
-        option = page.get_by_label("Evaluate Discovery changes automatically")
+        option = page.get_by_label("Also run model benchmarks for Discovery changes")
         assert not option.is_checked() and not f.calls
         option.check()
         page.get_by_label("Automatic requests per day").fill("1")

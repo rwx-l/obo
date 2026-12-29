@@ -1018,7 +1018,7 @@ def test_identifies_agent_controls_instead_of_filenames(workspace):
     assert item["origin"] == "Registered" and not item["controls"]
 
 
-def test_discovery_and_integrity_are_builtin_harnesses(workspace):
+def test_builtin_harnesses_in_installation_and_checkout(workspace):
     def harnesses():
         return {
             Path(item["absolute"]).name
@@ -1026,7 +1026,7 @@ def test_discovery_and_integrity_are_builtin_harnesses(workspace):
             if item["classification"] == configuration.HARNESS
         }
 
-    expected = {"discovery.md", "integrity.md"}
+    expected = {"discovery.md", "integrity.md", "continuous-improvement.md"}
     assert harnesses() == expected
     checkout = workspace.project / "obo"
     shutil.copytree(guidance.ROOT, checkout / "agent")
@@ -1038,6 +1038,7 @@ def test_discovery_and_integrity_are_builtin_harnesses(workspace):
         "contracts.py",
         "benchmark.py",
         "comparison.py",
+        "improvements.py",
         "composition.py",
     ):
         shutil.copyfile(guidance.ROOT.parent / module, checkout / module)

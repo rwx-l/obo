@@ -111,6 +111,8 @@ export type Dashboard = {
 };
 type Props = {
   local?: LocalReport | null;
+  check: () => void;
+  activate: (data: Info) => void;
   integrity: () => void;
   info: Info;
   running: boolean;
@@ -412,6 +414,8 @@ function Pilot({
 }
 export function Overview({
   local,
+  check,
+  activate,
   integrity,
   info,
   open,
@@ -421,11 +425,15 @@ export function Overview({
   metrics,
   settings,
 }: Props) {
-  const [view, update] = useState<Dashboard>();
+  const [view, setView] = useState<Dashboard>();
+  function update(next: Dashboard) {
+    setView(next);
+    check();
+  }
   useEffect(() => {
     let active = true;
     call("overview").then((data) => {
-      if (active) update(data);
+      if (active) setView(data);
     });
     return () => {
       active = false;
@@ -455,6 +463,16 @@ export function Overview({
                 ? view.scanned + " of " + total + " exchanges analysed"
                 : "No exchanges indexed yet"}{" "}
               · Current project
+              {local && (
+                <>
+                  {" "}
+                  · Improvement check{" "}
+                  {new Date(local.review.checked).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </>
+              )}
             </p>
           </div>
           <span className="spacer" />
@@ -464,6 +482,7 @@ export function Overview({
         </div>
         <ScheduleAlert info={info} resume={resume} running={running} />
         <Evaluations
+          update={activate}
           local={local}
           open={integrity}
           watch={view.evaluations}

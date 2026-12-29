@@ -771,7 +771,7 @@ type Results = {
   compare_harness: HarnessComparison;
   adopt_harness: Info;
   selection_experiment: SelectionResult;
-  check_integrity: import("./evaluations").LocalReport;
+  check_improvements: import("./evaluations").LocalReport;
   agent_configuration: LibraryScan;
   preview_integrity: Preview | { cached: IntegrityReview };
   analyse_integrity: IntegrityReview;

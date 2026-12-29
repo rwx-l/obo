@@ -510,7 +510,9 @@ function App() {
       )}
       {tab === navigation.home && project && stats && (
         <Overview
-          local={localChecks}
+          local={localChecks.report}
+          check={localChecks.check}
+          activate={activate}
           integrity={() => {
             setConfigurationStart("integrity");
             select("Library");

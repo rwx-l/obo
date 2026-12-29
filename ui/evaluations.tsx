@@ -1,7 +1,18 @@
-import { useEffect, useState } from "react";
-import { call, label, type Info } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { call, label, type Info, type HarnessSettings } from "./api";
+import { DiscoveryHarness } from "./discoveryHarness";
 
 export type LocalReport = {
+  review: {
+    checked: string;
+    version: string;
+    suggestions: {
+      title: string;
+      evidence: string;
+      action: string;
+      settings?: HarnessSettings;
+    }[];
+  };
   assets: number;
   variants: number;
   warnings: number;
@@ -39,37 +50,50 @@ export type Watch = {
 };
 
 export function useLocalChecks(info: Info, home: boolean) {
-  const { project, source, worktrees } = info.config;
+  const { project, source } = info.config;
   const ready = !!info.report && !info.needs_setup;
-  const scope = JSON.stringify([project, source, worktrees]);
+  const scope = JSON.stringify(info.config);
   const [last, save] = useState<{
     scope: string;
     report: LocalReport | null;
   }>();
-  useEffect(() => {
-    if (!ready || !project || !source) return;
-    let active = true,
-      pending = false;
-    async function check() {
-      if (pending || document.querySelector('[role="dialog"]')) return;
-      pending = true;
-      try {
-        const report = await call("check_integrity", project, source);
-        if (active) save({ scope, report });
-      } catch {
-        if (active) save({ scope, report: null });
-      } finally {
-        pending = false;
-      }
+  const pending = useRef<string | undefined>(undefined);
+  const check = useCallback(async () => {
+    if (
+      !ready ||
+      !project ||
+      !source ||
+      pending.current === scope ||
+      document.querySelector('[role="dialog"]')
+    )
+      return;
+    pending.current = scope;
+    try {
+      const report = await call("check_improvements", project, source);
+      if (pending.current === scope) save({ scope, report });
+    } catch {
+      if (pending.current === scope) save({ scope, report: null });
+    } finally {
+      if (pending.current === scope) pending.current = undefined;
     }
-    if (home) void check();
+  }, [scope, project, source, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void check();
     const timer = window.setInterval(check, 300000);
     return () => {
-      active = false;
+      pending.current = undefined;
       window.clearInterval(timer);
     };
-  }, [scope, project, source, ready, home]);
-  return last?.scope === scope ? last.report : undefined;
+  }, [check, ready]);
+  useEffect(() => {
+    if (home) void check();
+  }, [home, check]);
+  return {
+    report: ready && last?.scope === scope ? last.report : undefined,
+    check,
+  };
 }
 
 function metric(value: number | null | undefined) {
@@ -162,11 +186,13 @@ function Operation({ row: r }: { row: Row }) {
 
 export function Evaluations({
   local,
+  update,
   open,
   watch,
   status,
 }: {
   local?: LocalReport | null;
+  update: (data: Info) => void;
   open: () => void;
   watch: Watch | null;
   status: Info["schedule_status"];
@@ -180,6 +206,7 @@ export function Evaluations({
   const remaining = watch?.rows.reduce((n, r) => n + r.total - r.done, 0) ?? 0;
   if (
     !watch &&
+    !local?.review.suggestions.length &&
     local !== null &&
     !Object.keys(counts).length &&
     !local?.warnings
@@ -205,6 +232,31 @@ export function Evaluations({
             {local.warnings > 0 && " · " + local.warnings + " scan warnings"}
           </small>
         )
+      )}
+      {local && local.review.suggestions.length > 0 && (
+        <details>
+          <summary>
+            Suggested improvements · {local.review.suggestions.length}
+          </summary>
+          {local.review.suggestions.map((item) => (
+            <div key={item.title}>
+              <p>
+                <strong>{item.title}</strong>
+              </p>
+              <small>{item.evidence}</small>
+              <p>{item.action}</p>
+              {item.settings && (
+                <DiscoveryHarness
+                  update={update}
+                  suggestion={{
+                    version: local.review.version,
+                    settings: item.settings,
+                  }}
+                />
+              )}
+            </div>
+          ))}
+        </details>
       )}
       {watch && (
         <>

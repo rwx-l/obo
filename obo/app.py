@@ -29,6 +29,7 @@ from . import (
     guidance,
     harness_steps,
     harnesses,
+    improvements,
     integrity,
     inventory,
     libraries,
@@ -984,6 +985,10 @@ class App:
             draft=digest(plan.text.encode()),
         )
         self.discard()
+
+    def check_improvements(self, project, source):
+        summary = self.check_integrity(project, source)
+        return {**summary, "review": improvements.review(self.db, self.config, now())}
 
     def check_integrity(self, project, source):
         require(

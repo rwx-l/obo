@@ -1,0 +1,134 @@
+"""Periodic local Discovery review. No provider calls, file writes or adoption."""
+
+import json
+from datetime import datetime, timedelta
+
+from . import benchmark, comparison, discovery, evaluation_watch, outcomes, pilot
+from . import discovery_harness as harness
+from .common import Problem
+
+
+def context_checks(cfg):
+    """Measure what reaches a synthetic request before suggesting a larger limit."""
+    local = {**cfg, "connection": cfg["connection"] or {"model": "local"}}
+    settings = harness.effective(cfg)
+
+    def discussion(config):
+        examples, _ = comparison.CASES["Citation rule"]
+        request, _ = comparison.example_request(config, "discussion", examples)
+        return len(json.loads(request["messages"][1]["content"])["previous"])
+
+    def matching(config):
+        previous = {str(i): (category, category) for i, category in enumerate(discovery.CLASSES)}
+        _, _, matches = discovery.request(config, benchmark.examples([0]), previous)
+        return len(matches)
+
+    for field, limit, measure, job, units in (
+        ("discussion_turns", len(comparison.HISTORY), discussion, "discussion", "earlier turns"),
+        ("previous_pattern_limit", len(discovery.CLASSES), matching, "scan", "matching hints"),
+    ):
+        if settings[field] >= limit:
+            continue
+        proposed = harness.validate({**settings, field: limit})
+        before = measure(local)
+        after = measure({**local, "discovery": proposed})
+        if after > before:
+            yield {
+                "job": job,
+                "title": f"{job.capitalize()} · Test more context",
+                "evidence": f"The same synthetic request included {before} of {limit} {units} "
+                f"with the current setting and {after} with the proposal.",
+                "action": f"Compare {harness.LIMITS[field][0].lower()} at {settings[field]} and "
+                f"{limit}. Keeping more context can increase usage and share more history.",
+                "settings": proposed,
+            }
+
+
+def live_checks(db, cfg, stamp):
+    """Compare only recent requests from this project's current Discovery configuration."""
+    since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
+    scope = outcomes.identity(cfg)
+    for job in harness.OPERATIONS:
+        rows = db.execute(
+            """SELECT id,state,json_extract(data,'$.verdict') AS verdict
+               FROM discovery_executions WHERE scope=? AND operation=? AND started>=?
+               AND release IS NULL AND state!='running' ORDER BY id DESC LIMIT 20""",
+            (scope, job, since),
+        ).fetchall()
+        for issue, ids, action in (
+            (
+                "missed goals",
+                [r["id"] for r in rows if r["verdict"] == "missed"],
+                (
+                    "Compare the cited requests under Evidence. Check for a shared gap in the "
+                    "prompt or selected examples before changing the harness."
+                ),
+            ),
+            (
+                "failed requests",
+                [r["id"] for r in rows if r["state"] == "failed"],
+                (
+                    "Check the connection and request limits first. Retry one failed case "
+                    "before changing the prompt."
+                ),
+            ),
+        ):
+            if len(ids) >= 2:
+                yield {
+                    "title": f"{job.capitalize()} · {len(ids)} {issue}",
+                    "evidence": f"Among the last {len(rows)} comparable requests in 30 days. "
+                    "Latest examples " + ", ".join(f"#{n}" for n in ids[:3]) + ".",
+                    "action": action,
+                }
+
+
+def review(db, cfg, stamp):
+    suggestions = list(live_checks(db, cfg, stamp))
+    try:
+        suggestions.extend(context_checks(cfg))
+    except Problem as exc:
+        suggestions.append(
+            {
+                "title": "Synthetic request check failed",
+                "evidence": str(exc),
+                "action": "Inspect the affected request in the integrity report.",
+            }
+        )
+    # Reading existing scores is independent of permission to start a model run.
+    for row in evaluation_watch.results(db, cfg):
+        result = row["result"]
+        if not result or not result["regressions"]:
+            continue
+        item = {
+            "title": f"{row['job'].capitalize()} · Lower benchmark scores",
+            "evidence": "Declined against the previous version on the same cases · "
+            + ", ".join(metric.replace("_", " ") for metric in result["regressions"]),
+            "action": "Compare the previous and current versions on the same examples.",
+        }
+        if row["changes"] == ["settings"]:
+            previous = row["previous"]["components"]["settings"]
+            item["settings"] = harness.validate({**harness.effective(cfg), **previous})
+            item["action"] = "Retest the previous settings to see whether the scores recover."
+            # Prefer the measured alternative over a second guess for the same operation.
+            suggestions = [s for s in suggestions if s.get("job") != row["job"]]
+        suggestions.append(item)
+
+    plan = pilot.proposal(db, cfg, stamp)
+    if plan:
+        latest = next(iter(pilot.history(db, cfg)), None)
+        if not latest or (
+            latest["state"] not in (*pilot.ACTIVE, "passed")
+            and latest["data"]["signature"] != plan["signature"]
+        ):
+            suggestions.append(
+                {
+                    "title": "Scan · Test larger batches",
+                    "evidence": f"{plan['splits']} of {plan['samples']} full requests left exchanges waiting.",
+                    "action": f"Compare limits of {plan['base']} and {plan['size']} under Scheduled scan improvements.",
+                }
+            )
+    return {
+        "checked": stamp,
+        "version": comparison.snapshot(cfg)["version"],
+        "suggestions": suggestions,
+    }

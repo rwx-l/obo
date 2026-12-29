@@ -173,7 +173,9 @@ LABELS = {
 MODEL_MODULES = ("model.py", "codex.py", "contracts.py")
 INTEGRITY = "system-prompts/integrity-review.md"
 INTEGRITY_HARNESS = "harnesses/integrity.md"
+IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
+    IMPROVEMENTS: ("improvements.py",),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
         "app.py",

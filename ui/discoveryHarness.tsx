@@ -248,14 +248,18 @@ function Evidence({ preview: p }: { preview: HarnessPreview }) {
 
 function Editor({
   panel,
+  initial,
   close,
   adopted,
 }: {
   panel: HarnessPanel;
+  initial?: HarnessSettings;
   close: () => void;
   adopted: (info: Info) => void;
 }) {
-  const [draft, edit] = useState<HarnessSettings>(panel.current.settings);
+  const [draft, edit] = useState<HarnessSettings>(
+    initial ?? panel.current.settings,
+  );
   const [preview, show] = useState<HarnessPreview>();
   const [result, save] = useState<HarnessComparison>();
   const [verified, verify] = useState(false);
@@ -502,7 +506,13 @@ function Editor({
   );
 }
 
-export function DiscoveryHarness({ update }: { update: (info: Info) => void }) {
+export function DiscoveryHarness({
+  update,
+  suggestion,
+}: {
+  update: (info: Info) => void;
+  suggestion?: { version: string; settings: HarnessSettings };
+}) {
   const [panel, show] = useState<HarnessPanel>();
   const [error, warn] = useState("");
   const [saved, notify] = useState(false);
@@ -510,7 +520,10 @@ export function DiscoveryHarness({ update }: { update: (info: Info) => void }) {
     warn("");
     notify(false);
     try {
-      show(await call("discovery_harness"));
+      const current = await call("discovery_harness");
+      if (suggestion && current.current.version !== suggestion.version)
+        throw Error("Discovery settings changed. Refresh Overview.");
+      show(current);
     } catch (e) {
       warn((e as Error).message);
     }
@@ -518,12 +531,14 @@ export function DiscoveryHarness({ update }: { update: (info: Info) => void }) {
   return (
     <div className="configTools">
       <button onClick={open}>
-        <SlidersHorizontal /> Settings and evaluation
+        <SlidersHorizontal />{" "}
+        {suggestion ? "Review proposed settings" : "Settings and evaluation"}
       </button>
       {saved && <small role="status">Project settings adopted.</small>}
       {error && <small role="alert">{error}</small>}
       {panel && (
         <Editor
+          initial={suggestion?.settings}
           panel={panel}
           close={() => show(undefined)}
           adopted={(info) => {

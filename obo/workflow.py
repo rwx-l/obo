@@ -12,6 +12,12 @@ from . import composition, folders, guidance, libraries, model, review_files, ro
 from .common import Problem, digest, directory, require
 
 HARNESS_ROLES = {
+    guidance.IMPROVEMENTS: (
+        "Continuous improvement",
+        "Looks for recurring problems and tests alternative Discovery settings locally.",
+        "On project activation and every five minutes while Obo is open.",
+        "Prepares suggestions. Model requests, file edits and deployment remain separate.",
+    ),
     guidance.INTEGRITY_HARNESS: (
         "Asset integrity",
         "Audits Library assets, dependencies and prompt contracts.",

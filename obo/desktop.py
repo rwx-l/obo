@@ -49,6 +49,7 @@ ACTIONS = frozenset(
         "detach_file",
         "agent_configuration",
         "check_integrity",
+        "check_improvements",
         "preview_integrity",
         "analyse_integrity",
         "configuration_detail",

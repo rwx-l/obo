@@ -39,7 +39,12 @@ def scope(cfg):
 
 
 def queue(db, cfg):
-    if not cfg.get("schedule", {}).get("evaluate") or not cfg.get("connection"):
+    if cfg.get("schedule", {}).get("evaluate"):
+        yield from _records(db, cfg)
+
+
+def _records(db, cfg):
+    if not cfg.get("connection"):
         return
     for job, components in targets(cfg):
         key = cfg["project"], cfg["source"], job, scope(cfg)
@@ -73,9 +78,9 @@ def total(cfg, job):
     return 2 * len(comparison.CASES)
 
 
-def panel(db, cfg):
+def results(db, cfg):
     rows = []
-    for key, data in queue(db, cfg):
+    for key, data in _records(db, cfg):
         job = key[2]
         result = data["latest"] if current(data) else None
         previous = data["prior"] if result else data["latest"]
@@ -93,6 +98,13 @@ def panel(db, cfg):
                 "total": total(cfg, job),
             }
         )
+    return rows
+
+
+def panel(db, cfg):
+    if not cfg.get("schedule", {}).get("evaluate"):
+        return None
+    rows = results(db, cfg)
     if not rows:
         return None
     return {

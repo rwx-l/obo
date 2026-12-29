@@ -136,6 +136,10 @@ export function ScheduleSettings({
           )}
         </>
       )}
+      <small>
+        Obo checks for improvements locally every five minutes in all modes. The
+        checks use no model requests.
+      </small>
       {connected && (
         <label>
           <input
@@ -145,7 +149,7 @@ export function ScheduleSettings({
               change({ ...schedule, evaluate: e.target.checked })
             }
           />
-          Evaluate Discovery changes automatically
+          Also run model benchmarks for Discovery changes
         </label>
       )}
       {schedule.evaluate && (
