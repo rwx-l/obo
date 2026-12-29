@@ -233,7 +233,8 @@ Choose **Settings → Discovery experiments** with a model connected, then
 **Evolution → Experiments → Discussion history** shows how often a longer
 history would have included more turns. Obo checks locally when you send
 a discussion question. It applies the same evidence, connection and size
-limits as the preview. The request still uses the configured history.
+limits as the preview. The request uses the configured history unless you
+start a [discussion history trial](#try-twelve-turns-on-live-discussions).
 The execution record adds only the proposed limit and the number of extra
 turns that fit. This check makes no additional provider requests.
 
@@ -308,6 +309,44 @@ pauses scheduling. Adoption still requires your approval.
 These tests measure specific decisions under controlled conditions. A
 longer history may also send more of your conversation to the provider.
 Review the proposed limit and check live outcomes after any change.
+
+### Try twelve turns on live discussions
+
+In **Evolution → Experiments**, choose **Start 12-turn trial** to let
+the provider see up to twelve earlier turns instead of eight when you send
+a discussion question. This can increase token charges.
+The trial adds no requests. If you separately enabled live audits, a sampled
+discussion can include the extra history in its audit too.
+
+Obo offers one trial per supported study with model comparisons enabled.
+The study must have validated the change from eight to twelve on the current
+configuration. At least one recent request must have had room for extra
+history. If fewer than three qualify, the trial can measure costs and
+catch regressions but cannot produce an adoption recommendation.
+
+- **Check the preview.** The discussion shows when the trial adds history.
+  Obo includes only consecutive turns that fit the request and match the
+  current evidence and connection. If the history changes, review the
+  updated preview before sending again.
+- **Compare affected requests.** Obo saves the IDs of the qualifying
+  earlier requests at the start. It compares them with trial requests that
+  actually include extra history. Open **Rate affected requests** to record
+  goals. **Progress → Live changes** also shows corrections, recurrences,
+  time and reported tokens. Related questions can share history, and the
+  workloads can differ.
+- **Stop at any time.** Choose **Stop trial** or let it end after ten
+  longer requests or 30 days, whichever comes first. A configuration or
+  schedule change ends the trial. A failed or interrupted request, missed
+  goal, linked step edit, reopening or recurrence stops it too. With at
+  least three requests per side, Obo stops for a rise above 50% in mean
+  reported tokens or time per request. A time increase must also exceed
+  0.1 seconds. Checks run before sending, including after a restart.
+- **Review the result.** The saved setting stays at eight. **Consider
+  adoption** requires at least three fully rated requests per side, a
+  baseline miss, every longer request meeting its goal, complete timing
+  and token data and no regression. Later ratings and corrections can
+  change this advice. Review the proposed settings to adopt twelve
+  explicitly. An inconclusive comparison leaves the benefit unknown.
 
 ### Test a reported defect
 

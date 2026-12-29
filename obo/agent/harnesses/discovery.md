@@ -134,7 +134,8 @@ flowchart TD
     %% asset discuss ../system-prompts/discovery-discussion.md
     %% code discuss discussion.py#prepare
     %% code history discussion.py#recent
-    %% Data history Keep only consecutive turns with matching evidence and provider settings, up to the configured limit.
+    %% Data history Keep only consecutive turns with matching evidence and provider settings, up to the configured limit or the approved trial limit.
+    %% Constraints history Check trial authority before preview and send. Require a fresh preview if the outgoing history or trial changed.
     %% code ask app.py#send_discussion
     %% code saveReply discussion.py#save
     %% note saveReply Store the conversation locally. Replies cannot apply changes.

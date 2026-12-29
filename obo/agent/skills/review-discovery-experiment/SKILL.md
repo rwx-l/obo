@@ -21,6 +21,11 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
    Flag a time increase only if it exceeds both 50% and 0.1 seconds.
    Missing token data leaves the comparison inconclusive. Retain the
    existing limit if validation is incomplete.
+   For an approved eight to twelve turn trial, compare only requests where
+   more history fit. Recommend reviewing adoption only after the trial ends
+   with at least three fully rated requests per side, at least one earlier
+   miss, all longer requests meeting their goals, complete time and token
+   data and no regression. Explain that workloads can differ.
 4. For a batch trial, inspect all four replays in Overview. Check exact
    grouping, requests saved and elapsed time. Check whether scheduled scans
    met their goals and whether a later rating reversed the rollout.

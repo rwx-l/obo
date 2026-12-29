@@ -17,6 +17,9 @@ flowchart TD
     confirm --> record
     verify --> pilot[Check delegated scan trial]
     record --> review[Review live evidence]
+    record --> consent[Offer a discussion trial]
+    consent --> monitor[Monitor longer requests]
+    monitor --> review
     %% code evidence self_improvement.py#observe
     %% code probe self_improvement.py#probe
     %% asset propose ../system-prompts/experiment.md
@@ -26,6 +29,10 @@ flowchart TD
     %% code confirm discussion_validation.py#validate
     %% code record journal.py#record
     %% code pilot pilot.py#decide
+    %% code consent history_trial.py#decide
+    %% code monitor history_trial.py#maintain
+    %% Constraints consent Require a supported eight to twelve turn study, current affected requests and explicit approval for this project. Keep the saved setting unchanged.
+    %% Data monitor Compare only affected requests. Stop after ten longer requests or 30 days. Stop sooner on withdrawal, configuration change, failure, missed goal, correction, recurrence or excessive usage.
     %% asset review ../skills/review-discovery-experiment/SKILL.md
     %% Constraints propose Send aggregate diagnostics and settings only. No conversations, credentials or answer keys.
     %% Constraints replay Use the scheduled request budget and stop on errors.
