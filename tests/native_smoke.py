@@ -53,11 +53,26 @@ def choose(window, index, folder):
 
 
 def check_prompt_labels(window):
-    wait_for(window, "!!document.querySelector('nav [aria-expanded]:enabled')", True, "project")
-    window.run_js('document.querySelector("nav [aria-expanded]").click()')
-    wait_for(window, "!!document.querySelector('.tools')", True, "more menu")
-    window.run_js("""Array.from(document.querySelectorAll(".tools button")).find(
-        b => b.textContent === "Library").click()""")
+    window.run_js('document.querySelector("nav [aria-label=Settings]").click()')
+    wait_for(window, "!!document.querySelector('.dialog')", True, "settings")
+    window.run_js("""Array.from(document.querySelectorAll(".dialog button")).find(
+        b => b.textContent.includes("Start tutorial")).click()""")
+    visible = """Array.from(document.querySelectorAll('[role="dialog"]'))
+        .filter(d => d.getClientRects().length && getComputedStyle(d).visibility === "visible")
+        .map(d => d.getAttribute("aria-label"))"""
+    wait_for(window, visible, ["Using Obo"], "tutorial without stacked settings")
+    window.run_js('document.querySelector("dialog.tutorial header .link").click()')
+    wait_for(window, visible, ["User manual"], "manual without stacked tutorial")
+    wait_for(
+        window,
+        'document.querySelector(".manualText h3")?.textContent',
+        "Weekly briefing",
+        "manual topic",
+    )
+    window.run_js('document.querySelector("dialog.tutorial header .icon").click()')
+    wait_for(window, visible, ["Project settings"], "restored settings")
+    window.run_js("""Array.from(document.querySelectorAll(".dialog button")).find(
+        b => b.textContent === "Agent files").click()""")
     wait_for(window, "!!document.querySelector('.configuration .result')", True, "prompt list")
     window.run_js("""Array.from(document.querySelectorAll(".configuration .result")).find(
         b => b.textContent.includes("Discovery assessment")).click()""")
@@ -150,7 +165,8 @@ def main():
             window.run_js('document.querySelector(".dialog footer button").click()')
             wait_for(window, 'document.querySelector(".dialog") === null', True, "indexed project")
             codex = 'document.querySelector("nav button[aria-label=Codex]")'
-            wait_for(window, f"!!{codex}", True, "Codex tab")
+            wait_for(window, "!!document.querySelector('.evBrief')", True, "Evolution on startup")
+            assert not (fixture.project / "started").exists()
             window.run_js(f"{codex}.click()")
             for _ in range(60):
                 if (fixture.project / "started").exists():
@@ -158,15 +174,10 @@ def main():
                 time.sleep(0.1)
             if not (fixture.project / "started").exists():
                 raise RuntimeError("Codex did not get an interactive terminal in the project.")
-            window.run_js('document.querySelector("nav [aria-expanded]").click()')
-            wait_for(
-                window,
-                'document.querySelector("nav [aria-expanded]").getAttribute("aria-expanded")',
-                "true",
-                "more menu",
-            )
-            window.run_js("""Array.from(document.querySelectorAll("nav button")).find(
-                b => b.textContent === "Conversations").click()""")
+            window.run_js('document.querySelector("nav [aria-label=Evolution]").click()')
+            wait_for(window, "!!document.querySelector('.evHeading .link')", True, "evidence")
+            window.run_js("""Array.from(document.querySelectorAll(".evHeading button")).find(
+                b => b.textContent.includes("Find evidence")).click()""")
             count = 'document.querySelectorAll(".turn").length'
             wait_for(window, count, 3, "fixture transcript")
             window.run_js("window.location.href='data:text/html,untrusted'")
@@ -178,6 +189,15 @@ def main():
             window.run_js(f"{codex}.click()")
             wait_for(window, "!!document.querySelector('.codexBar')", True, "terminal status")
             assert not window.evaluate_js("!!document.querySelector('.codexBar select')")
+            window.run_js('document.querySelector("nav [aria-label=Docs]").click()')
+            tour = 'document.querySelector("dialog.tutorial[open]")'
+            wait_for(
+                window, f"{tour}?.getAttribute('aria-label')", "User manual", "docs over Codex"
+            )
+            window.run_js(f"{tour}.querySelector('header .link').click()")
+            wait_for(window, f"{tour}?.getAttribute('aria-label')", "Using Obo", "tutorial")
+            window.run_js(f"{tour}.querySelector('header .icon').click()")
+            wait_for(window, f"!!{tour}", False, "return to Codex")
             check_terminal(window, fixture.project)
             finished.append(True)
         except RuntimeError as exc:

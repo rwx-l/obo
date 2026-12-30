@@ -170,9 +170,9 @@ def overhead(check):
 def regression(check):
     live = check["live"]
     if live["missed"] or live["failed"]:
-        return "Check missed goals and failed requests in Overview."
+        return "Check missed goals and failed requests in Evolution history."
     if live["corrections"] or live["recurred"]:
-        return "Inspect linked corrections or recurrences in Overview before crediting a gain."
+        return "Inspect linked corrections or recurrences in Evolution history before crediting a gain."
     if increases := list(overhead(check)):
         measures = " and ".join(increases)
         return f"Check the increase in {measures} against the workload."

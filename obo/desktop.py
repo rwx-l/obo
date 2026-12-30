@@ -231,7 +231,7 @@ class Bridge:
                     draft = drafts.saved(self._app.db, self._app.config, args[0], report)
                     require(
                         draft and draft["skill_draft"] == args[1],
-                        "Draft changed. Refresh Discoveries.",
+                        "Draft changed. Refresh Evolution.",
                     )
                     result = copy_draft(draft["skill_draft"])
                 elif action == "register_harness":

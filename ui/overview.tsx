@@ -1,15 +1,8 @@
-import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  ChevronRight,
-  Clock3,
-  FlaskConical,
-} from "lucide-react";
+import { useState } from "react";
+import { FlaskConical } from "lucide-react";
 import { call, type Info } from "./api";
-import { ScheduleAlert } from "./automatic";
 import "./overview.css";
-import { Evaluations, type LocalReport, type Watch } from "./evaluations";
+import { type Watch } from "./evaluations";
 
 type Operation = {
   operation: string;
@@ -110,16 +103,10 @@ export type Dashboard = {
   pilot: { history: Release[]; proposal: Plan | null };
 };
 type Props = {
-  local?: LocalReport | null;
-  check: () => void;
-  activate: (data: Info) => void;
-  integrity: () => void;
   info: Info;
   running: boolean;
-  resume: () => void;
-  open: (id?: string) => void;
+  open: (id: string) => void;
   conversation: (id: string) => void;
-  metrics: () => void;
   settings: () => void;
 };
 function duration(n: number | null) {
@@ -132,21 +119,6 @@ function duration(n: number | null) {
         : (n / 60).toFixed(1) + " min";
 }
 const stamp = (s: string) => s.slice(0, 16).replace("T", " ");
-function summary(p: Period) {
-  const { worked = 0, recurred = 0 } = p.actions;
-  const met = p.operations.reduce((n, r) => n + r.met, 0);
-  const rated = p.operations.reduce((n, r) => n + r.met + r.missed, 0);
-  const attempts = p.operations.reduce((n, r) => n + r.attempts, 0);
-  const scan = p.operations.find((r) => r.operation === "scan");
-  return {
-    goals: rated ? met + " / " + rated : "—",
-    checks: worked + recurred ? worked + " / " + (worked + recurred) : "—",
-    actions: Object.values(p.actions).reduce((n, x) => n + x, 0),
-    failed: p.operations.reduce((n, r) => n + r.failed, 0),
-    attempts,
-    seconds: scan?.units ? duration((scan.seconds ?? 0) / scan.units) : "—",
-  };
-}
 function ScoreCell({ value }: { value: Score }) {
   return (
     <td>
@@ -252,7 +224,7 @@ function Evidence({ release: r }: { release: Release }) {
     </details>
   );
 }
-function Pilot({
+export function Pilot({
   view,
   info,
   running,
@@ -291,6 +263,7 @@ function Pilot({
       setBusy(false);
     }
   }
+  if (!proposal && !latest) return null;
   return (
     <section className="pilot">
       <div className="row">
@@ -412,366 +385,192 @@ function Pilot({
     </section>
   );
 }
-export function Overview({
-  local,
-  check,
-  activate,
-  integrity,
-  info,
+export function RequestEvidence({
+  expanded,
+  view,
   open,
   conversation,
   running,
-  resume,
-  metrics,
-  settings,
-}: Props) {
-  const [view, setView] = useState<Dashboard>();
-  function update(next: Dashboard) {
-    setView(next);
-    check();
-  }
-  useEffect(() => {
-    let active = true;
-    call("overview").then((data) => {
-      if (active) setView(data);
-    });
-    return () => {
-      active = false;
-    };
-  }, [info]);
-  if (!view) return <main className="pad">Loading Overview…</main>;
-  const current = summary(view.current),
-    prior = summary(view.previous);
-  const attention = view.findings.filter((c) =>
-    ["verify", "followup", "inbox"].includes(c.bucket),
-  );
-  const resolved = view.findings.filter((c) => c.bucket === "resolved");
-  const total = view.scanned + view.pending;
+  update,
+}: Pick<Props, "open" | "conversation" | "running"> & {
+  expanded: boolean;
+  view: Dashboard;
+  update: (next: Dashboard) => void;
+}) {
   const lookup = new Map(view.findings.map((c) => [c.id, c]));
-  const peak = Math.max(
-    ...view.current.operations.map((o) => o.seconds ?? 0),
-    0.001,
-  );
   return (
-    <main className="overview scroll">
-      <div className="overviewBody">
-        <div className="row">
-          <div>
-            <h2>Discovery overview</h2>
-            <p>
-              {total
-                ? view.scanned + " of " + total + " exchanges analysed"
-                : "No exchanges indexed yet"}{" "}
-              · Current project
-              {local && (
-                <>
-                  {" "}
-                  · Improvement check{" "}
-                  {new Date(local.review.checked).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </>
-              )}
-            </p>
-          </div>
-          <span className="spacer" />
-          <button onClick={metrics}>
-            All metrics <ArrowRight />
-          </button>
-        </div>
-        <ScheduleAlert info={info} resume={resume} running={running} />
-        <Evaluations
-          update={activate}
-          local={local}
-          open={integrity}
-          watch={view.evaluations}
-          status={info.schedule_status}
-        />
-        <section className="scoreboard">
-          <div className="row">
-            <h3>Last 7 days</h3>
-            <span className="spacer" />
-            <small>Compared with the previous 7 days · UTC</small>
-          </div>
-          <div className="scores">
-            {[
-              ["Goals met", current.goals, prior.goals],
-              ["Successful fix checks", current.checks, prior.checks],
-              ["Human decisions", current.actions, prior.actions],
-              ["Time per exchange", current.seconds, prior.seconds],
-              [
-                "Failed or interrupted",
-                current.attempts
-                  ? current.failed + " / " + current.attempts
-                  : "—",
-                prior.attempts ? prior.failed + " / " + prior.attempts : "—",
-              ],
-            ].map(([label, value, previous]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-                <small>Previously {previous}</small>
-              </div>
-            ))}
-          </div>
-          <small>
-            Goals count rated requests only. Fix checks count reported successes
-            out of successes and recurrences. Model judgments are separate. Scan
-            time includes failed attempts.
-          </small>
-        </section>
-        <div className="overviewGrid">
-          <section>
-            <div className="row">
-              <h3>Needs attention</h3>
-              <span className="spacer" />
-              <button className="link" onClick={() => open()}>
-                All discoveries <ArrowRight />
-              </button>
-            </div>
-            {view.pending > 0 && info.config.schedule?.mode !== "automatic" && (
-              <button className="finding" onClick={() => open()}>
-                {view.pending} pending{" "}
-                {view.pending === 1 ? "exchange" : "exchanges"}
-                <ChevronRight />
-              </button>
-            )}
-            {!attention.length &&
-              (!view.pending || info.config.schedule?.mode === "automatic") && (
-                <p>No findings need a decision.</p>
-              )}
-            {attention.slice(0, 4).map((c) => (
-              <button key={c.id} className="finding" onClick={() => open(c.id)}>
-                <span>
-                  {c.title}
-                  <small>{c.reason || "Review the next step"}</small>
-                </span>
-                <ChevronRight />
-              </button>
-            ))}
-            {attention.length > 4 && (
-              <button className="link" onClick={() => open()}>
-                View all {attention.length} open findings
-              </button>
-            )}
-          </section>
-          <section>
-            <div className="row">
-              <Clock3 />
-              <h3>Time by operation</h3>
-            </div>
-            {!view.current.operations.length && (
-              <p>Run Discovery to start measuring request time.</p>
-            )}
-            {view.current.operations.map((o) => (
-              <div key={o.operation} className="timeRow">
-                <div className="row">
-                  <strong>{o.operation}</strong>
-                  <span className="spacer" />
-                  {o.completed}/{o.attempts} complete · {duration(o.seconds)}
-                </div>
-                <div>
-                  <span
-                    style={{ width: (100 * (o.seconds ?? 0)) / peak + "%" }}
-                  />
-                </div>
-              </div>
-            ))}
-            <small>Last 7 days · Request through validation and saving</small>
-          </section>
-        </div>
-        <section>
-          <div className="row">
-            <CheckCircle2 />
-            <h3>Resolved findings · {resolved.length}</h3>
-          </div>
-          {!resolved.length && (
-            <p>
-              No resolved findings yet. Check a fix in a fresh session to record
-              the outcome.
-            </p>
-          )}
-          {resolved.map((c) => (
-            <button key={c.id} className="finding" onClick={() => open(c.id)}>
-              <span>
-                {c.title}
-                <small>
-                  {c.outcome === "worked"
-                    ? "Verified by user"
-                    : c.outcome === "judged"
-                      ? "Model judgment"
-                      : c.reason}
-                </small>
-              </span>
-              <ChevronRight />
-            </button>
-          ))}
-        </section>
-        <Pilot
-          view={view}
-          update={update}
-          info={info}
-          running={running}
-          settings={settings}
-        />
+    <>
+      {(view.executions.length > 0 || view.decisions.length > 0) && (
         <section>
           <h3>Evidence</h3>
-          <details>
-            <summary>Live requests · Latest {view.executions.length}</summary>
-            {view.executions.map((r) => (
-              <details key={r.id}>
-                <summary>
-                  #{r.id} · {stamp(r.started)} UTC · {r.operation} ·{" "}
-                  {r.data.result ?? r.state} · {duration(r.seconds)}
-                </summary>
-                <p>
-                  {r.data.automatic ? "Scheduled" : "Manual"} ·{" "}
-                  {r.data.provider} · {r.data.model} · {r.units} examples ·{" "}
-                  {r.data.tokens == null
-                    ? "Tokens unknown"
-                    : r.data.tokens + " tokens"}{" "}
-                  {r.release
-                    ? (r.operation === "discussion"
-                        ? "· History trial · Study #"
-                        : "· Evaluation #") + r.release
-                    : ""}
-                </p>
-                {r.data.patterns.map(
-                  (key) =>
-                    lookup.has(key) && (
-                      <button
-                        key={key}
-                        className="link"
-                        onClick={() => open(key)}
-                      >
-                        {lookup.get(key)?.title}
-                      </button>
-                    ),
-                )}
-                {r.data.refs && (
-                  <details>
-                    <summary>Source exchanges</summary>
-                    <div className="row refs">
-                      {r.data.refs.map((ref, index) => (
-                        <button
-                          className="link"
-                          key={ref}
-                          onClick={() => conversation(ref)}
-                        >
-                          E{index + 1}
-                        </button>
-                      ))}
-                    </div>
-                  </details>
-                )}
-                {r.state === "complete" && (
-                  <div className="row rating">
-                    <label htmlFor={"verdict" + r.id}>
-                      Did this request meet its goal?
-                    </label>
-                    <select
-                      id={"verdict" + r.id}
-                      disabled={running}
-                      value={r.data.verdict ?? "unknown"}
-                      onChange={async (event) =>
-                        update(
-                          await call(
-                            "rate_execution",
-                            r.id,
-                            event.target.value,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="unknown">Unknown</option>
-                      <option value="met">Goal met</option>
-                      <option value="missed">Missed goal</option>
-                    </select>
-                    {r.release && r.operation === "discussion" && (
-                      <small>
-                        A missed goal stops an active history trial.
-                      </small>
-                    )}
-                    {r.release &&
-                      r.operation === "scan" &&
-                      view.pilot.history.some(
-                        (p) =>
-                          p.id === r.release &&
-                          ["trial", "deployed"].includes(p.state),
-                      ) && (
-                        <small>A miss restores the original batch limit.</small>
-                      )}
-                  </div>
-                )}
-                <dl>
-                  {(
-                    [
-                      "version",
-                      "dependencies",
-                      "prompt",
-                      "contract",
-                      "input",
-                      "assets",
-                    ] as const
-                  ).map(
+          {view.executions.length > 0 && (
+            <details open={expanded}>
+              <summary>Live requests · Latest {view.executions.length}</summary>
+              {view.executions.map((r) => (
+                <details key={r.id}>
+                  <summary>
+                    #{r.id} · {stamp(r.started)} UTC · {r.operation} ·{" "}
+                    {r.data.result ?? r.state} · {duration(r.seconds)}
+                  </summary>
+                  <p>
+                    {r.data.automatic ? "Scheduled" : "Manual"} ·{" "}
+                    {r.data.provider} · {r.data.model} · {r.units} examples ·{" "}
+                    {r.data.tokens == null
+                      ? "Tokens unknown"
+                      : r.data.tokens + " tokens"}{" "}
+                    {r.release
+                      ? (r.operation === "discussion"
+                          ? "· History trial · Study #"
+                          : "· Evaluation #") + r.release
+                      : ""}
+                  </p>
+                  {r.data.patterns.map(
                     (key) =>
-                      r.data[key] && (
-                        <div key={key}>
-                          <dt>{key}</dt>
-                          <dd>
-                            <code>{r.data[key]}</code>
-                          </dd>
-                        </div>
+                      lookup.has(key) && (
+                        <button
+                          key={key}
+                          className="link"
+                          onClick={() => open(key)}
+                        >
+                          {lookup.get(key)?.title}
+                        </button>
                       ),
                   )}
-                </dl>
-                <details>
-                  <summary>Component versions and settings</summary>
-                  <table>
-                    <tbody>
-                      {Object.entries(r.data.components).map(([name, hash]) => (
-                        <tr key={name}>
-                          <td>{name}</td>
-                          <td>
-                            <code>{hash}</code>
-                          </td>
-                        </tr>
-                      ))}
-                      {Object.entries(r.data.settings).map(([name, value]) => (
-                        <tr key={name}>
-                          <td>{name.replaceAll("_", " ")}</td>
-                          <td>{value}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {r.data.refs && (
+                    <details>
+                      <summary>Source exchanges</summary>
+                      <div className="row refs">
+                        {r.data.refs.map((ref, index) => (
+                          <button
+                            className="link"
+                            key={ref}
+                            onClick={() => conversation(ref)}
+                          >
+                            E{index + 1}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {r.state === "complete" && (
+                    <div className="row rating">
+                      <label htmlFor={"verdict" + r.id}>
+                        Did this request meet its goal?
+                      </label>
+                      <select
+                        id={"verdict" + r.id}
+                        disabled={running}
+                        value={r.data.verdict ?? "unknown"}
+                        onChange={async (event) =>
+                          update(
+                            await call(
+                              "rate_execution",
+                              r.id,
+                              event.target.value,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="unknown">Unknown</option>
+                        <option value="met">Goal met</option>
+                        <option value="missed">Missed goal</option>
+                      </select>
+                      {r.release && r.operation === "discussion" && (
+                        <small>
+                          A missed goal stops an active history trial.
+                        </small>
+                      )}
+                      {r.release &&
+                        r.operation === "scan" &&
+                        view.pilot.history.some(
+                          (p) =>
+                            p.id === r.release &&
+                            ["trial", "deployed"].includes(p.state),
+                        ) && (
+                          <small>
+                            A miss restores the original batch limit.
+                          </small>
+                        )}
+                    </div>
+                  )}
+                  <dl>
+                    {(
+                      [
+                        "version",
+                        "dependencies",
+                        "prompt",
+                        "contract",
+                        "input",
+                        "assets",
+                      ] as const
+                    ).map(
+                      (key) =>
+                        r.data[key] && (
+                          <div key={key}>
+                            <dt>{key}</dt>
+                            <dd>
+                              <code>{r.data[key]}</code>
+                            </dd>
+                          </div>
+                        ),
+                    )}
+                  </dl>
+                  <details>
+                    <summary>Component versions and settings</summary>
+                    <table>
+                      <tbody>
+                        {Object.entries(r.data.components).map(
+                          ([name, hash]) => (
+                            <tr key={name}>
+                              <td>{name}</td>
+                              <td>
+                                <code>{hash}</code>
+                              </td>
+                            </tr>
+                          ),
+                        )}
+                        {Object.entries(r.data.settings).map(
+                          ([name, value]) => (
+                            <tr key={name}>
+                              <td>{name.replaceAll("_", " ")}</td>
+                              <td>{value}</td>
+                            </tr>
+                          ),
+                        )}
+                      </tbody>
+                    </table>
+                  </details>
                 </details>
-              </details>
-            ))}
-          </details>
-          <details>
-            <summary>Human decisions · Latest {view.decisions.length}</summary>
-            <p>
-              Request numbers link to the last operation involving the finding.
-            </p>
-            {view.decisions.map((d, i) => (
-              <button
-                className="finding"
-                key={i}
-                disabled={!d.pattern || !lookup.has(d.pattern)}
-                onClick={() => d.pattern && open(d.pattern)}
-              >
-                {stamp(d.created)} UTC · {d.action} ·{" "}
-                {d.pattern
-                  ? (lookup.get(d.pattern)?.title ?? "Earlier finding")
-                  : "Request feedback"}{" "}
-                {d.execution ? "· #" + d.execution : ""}
-              </button>
-            ))}
-          </details>
+              ))}
+            </details>
+          )}
+          {view.decisions.length > 0 && (
+            <details>
+              <summary>
+                Human decisions · Latest {view.decisions.length}
+              </summary>
+              <p>
+                Request numbers link to the last operation involving the
+                finding.
+              </p>
+              {view.decisions.map((d, i) => (
+                <button
+                  className="finding"
+                  key={i}
+                  disabled={!d.pattern || !lookup.has(d.pattern)}
+                  onClick={() => d.pattern && open(d.pattern)}
+                >
+                  {stamp(d.created)} UTC · {d.action} ·{" "}
+                  {d.pattern
+                    ? (lookup.get(d.pattern)?.title ?? "Earlier finding")
+                    : "Request feedback"}{" "}
+                  {d.execution ? "· #" + d.execution : ""}
+                </button>
+              ))}
+            </details>
+          )}
         </section>
-      </div>
-    </main>
+      )}
+    </>
   );
 }

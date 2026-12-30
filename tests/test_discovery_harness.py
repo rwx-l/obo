@@ -207,8 +207,8 @@ def test_harness_comparison_in_window(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Harnesses")
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         for operation in ("Assessment", "Diagnosis", "Discussion", "Scan"):

@@ -733,7 +733,7 @@ function Asset({
                   {!item.skill && (
                     <small>
                       {harness
-                        ? "Review this attachment separately in Discoveries."
+                        ? "Review this attachment from its finding in Evolution."
                         : "Review attaches this file to the discovery."}
                       {item.lines &&
                         " The request starts with just the selected definition."}

@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  Archive,
   ArrowUpRight,
   BookOpen,
   ChevronDown,
@@ -9,11 +8,8 @@ import {
   FileText,
   History,
   Lightbulb,
-  Inbox,
-  ListChecks,
   MessagesSquare,
   MoreHorizontal,
-  ScanSearch,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
@@ -34,7 +30,6 @@ import {
 } from "./api";
 import { SkillDraft, InstallDraft } from "./skillDraft";
 import type { useVerification } from "./verification";
-import { ScheduleAlert } from "./automatic";
 import { Dialog, Fold } from "./common";
 import { Diff } from "./diff";
 import { HarnessCard } from "./harnesses";
@@ -46,13 +41,9 @@ import { DiscoveryReview, type ReviewStart } from "./discoveryReview";
 
 type Props = {
   info: Info;
-  initialFolder: DiscoveryFolder;
   initialPattern: string;
   configuration: (card: Pattern) => void;
   monitor: ReturnType<typeof useVerification>;
-  resume: () => void;
-  running: boolean;
-  refreshSchedule: () => void;
   open: (ref: string) => void;
   selected: string[];
   settings: () => void;
@@ -143,85 +134,38 @@ function Options({
   );
 }
 
-function DiscoveryOptions({
-  batch,
-  archive,
-  verification,
-  recheck,
-}: {
-  batch: ScanBatch;
-  archive: () => void;
-  verification: () => void;
-  recheck?: () => void;
-}) {
-  const [history, show] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+export function AnalysisHistory({ batch }: { batch: ScanBatch }) {
   return (
-    <>
-      <Options label="Discovery options" trigger={trigger}>
-        <button onClick={verification}>
-          <ClipboardCheck /> Verification queue
-        </button>
-        <button onClick={archive}>
-          <Archive /> Archived discoveries
-        </button>
-        <button onClick={() => show(true)}>
-          <History /> Analysis history
-        </button>
-        {recheck && (
-          <button onClick={recheck}>
-            <ScanSearch /> Recheck unmatched exchanges
-          </button>
-        )}
-      </Options>
-      {history && (
-        <Dialog
-          title="Analysis history"
-          close={() => {
-            show(false);
-            trigger.current?.focus();
-          }}
-        >
-          <div className="pad scroll">
-            <strong>
-              {batch.scanned} of {batch.scanned + batch.pending} analysed
-            </strong>
-            {!batch.runs.length && <p>No analysis runs yet.</p>}
-            <p>
-              Up to 20 recent runs for this project and history folder. Patterns
-              include possible improvements seen in just one conversation.
-            </p>
-            {batch.runs.map((run, index) => (
-              <article className="runEntry" key={index}>
-                <div className="row">
-                  <strong>{status[run.state]}</strong>
-                  <small>{new Date(run.started).toLocaleString()}</small>
-                </div>
-                {run.trigger_reason && (
-                  <div>Automatic · {run.trigger_reason}</div>
-                )}
-                <div>{runSummary(run)}</div>
-                {run.error && <p className="notice">{run.error}</p>}
-                {run.state === "interrupted" && (
-                  <p>Obo closed before finishing the selection.</p>
-                )}
-              </article>
-            ))}
+    <details>
+      <summary>
+        Analysis history · {batch.scanned} of {batch.scanned + batch.pending}{" "}
+        analysed
+      </summary>
+      {!batch.runs.length && <p>No analysis runs yet.</p>}
+      {batch.runs.map((run, index) => (
+        <article className="runEntry" key={index}>
+          <div className="row">
+            <strong>{status[run.state]}</strong>
+            <small>{new Date(run.started).toLocaleString()}</small>
           </div>
-        </Dialog>
-      )}
-    </>
+          {run.trigger_reason && <div>Automatic · {run.trigger_reason}</div>}
+          <div>{runSummary(run)}</div>
+          {run.error && <p className="notice">{run.error}</p>}
+          {run.state === "interrupted" && (
+            <p>Obo closed before finishing the selection.</p>
+          )}
+        </article>
+      ))}
+    </details>
   );
 }
 
 const folders = {
-  inbox: "Suggested Improvements",
-  verify: "Problems encountered",
-  archive: "Archived discoveries",
-  followup: "Verification queue",
+  inbox: "Confirmed improvement",
+  verify: "Investigate",
+
+  followup: "Awaiting verification",
 };
-export type DiscoveryFolder = "inbox" | "followup" | "resolved";
-type Folder = keyof typeof folders;
 
 function folderFor(card: Pattern) {
   return card.bucket === "inbox" ||
@@ -235,85 +179,6 @@ function cardLabel(card: Pattern) {
   if (card.bucket === "resolved") return "Resolved";
   if (card.bucket === "dismissed") return "Dismissed";
   return folders[card.bucket];
-}
-
-function EmptyFolder({
-  folder,
-  searching,
-  model,
-  switchTo,
-  counts,
-  pending,
-}: {
-  folder: Folder;
-  searching: boolean;
-  model: boolean;
-  switchTo: (folder: Folder) => void;
-  counts: Record<Folder, number>;
-  pending: number;
-}) {
-  function content(): [string, string, "verify"?] {
-    if (searching)
-      return folder === "followup"
-        ? ["No matching fixes", "Try another file or category."]
-        : [
-            "No matching discoveries",
-            "Try another title, category or next step.",
-          ];
-    switch (folder) {
-      case "followup":
-        return [
-          "Verification queue clear",
-          "Obo checks for applied fixes and changes to previously verified files automatically.",
-        ];
-      case "archive":
-        return [
-          "No archived discoveries",
-          "Resolved, dismissed and earlier discoveries will appear here.",
-        ];
-      case "verify":
-        return [
-          "Nothing to review",
-          "Uncertain or outdated advice will appear here for a fresh check.",
-        ];
-      case "inbox":
-        if (counts.verify)
-          return [
-            "No suggested improvements",
-            counts.verify === 1
-              ? "Check whether one reported problem still happens."
-              : `Check whether ${counts.verify} reported problems still happen.`,
-            "verify",
-          ];
-        if (!model)
-          return [
-            "Connect a model for discovery",
-            "Choose a model in Settings. Indexing stays local.",
-          ];
-        if (pending)
-          return [
-            "No actionable discoveries",
-            "Review pending exchanges for improvements to specs, instructions, skills, harnesses or system prompts.",
-          ];
-        return [
-          "Nothing needs your attention",
-          "Confirmed improvements to specs, instructions, skills, harnesses or system prompts will appear here.",
-        ];
-    }
-  }
-  const [heading, hint, next] = content();
-  return (
-    <div className="empty">
-      <ScanSearch />
-      <h2>{heading}</h2>
-      <p>{hint}</p>
-      {next && (
-        <button className="primary" onClick={() => switchTo(next)}>
-          Review discoveries
-        </button>
-      )}
-    </div>
-  );
 }
 
 function FixRecord({ fix }: { fix: Fix }) {
@@ -341,12 +206,6 @@ function FixRecord({ fix }: { fix: Fix }) {
       )}
     </div>
   );
-}
-
-function checkLabel(fix: Fix) {
-  return fix.review
-    ? "File matches · Test needed"
-    : "Saved to Library · Test needed";
 }
 
 function VerifyChange({
@@ -523,153 +382,28 @@ function Verification({
   );
 }
 
-function outcome(completed: number, added: number) {
-  const analysed =
-    "Analysed " +
-    completed +
-    (completed === 1 ? " exchange. " : " exchanges. ");
-  return (
-    analysed +
-    (added === 0
-      ? "No new discoveries."
-      : added === 1
-        ? "1 new discovery."
-        : added + " new discoveries.")
-  );
-}
-
-export function Discoveries({
+export function Finding({
   info,
-  initialFolder,
   initialPattern,
   configuration,
   monitor,
   open,
   selected,
   settings,
-  resume,
-  running,
-  refreshSchedule,
 }: Props) {
-  const [batch, queue] = useState<ScanBatch>();
   const [review, launch] = useState<{
     start: ReviewStart;
     step?: string;
     detail: Discovery;
     turns: Turn[];
   }>();
-  const [selection, choose] = useState<{
-    batch: ScanBatch;
-    recheck: boolean;
-  }>();
-  const model = info.config.connection?.model;
   const { snapshot, error: checkError, checking, check } = monitor;
   const cards = snapshot?.cards;
-  const fixes = snapshot?.reviews ?? [];
+  const card = cards?.find((c) => c.id === initialPattern);
+  const folder = card ? folderFor(card) : undefined;
   const [message, announce] = useState("");
-  const previousCards = useRef<Pattern[]>([]);
-  useEffect(() => {
-    if (!cards) return;
-    const previous = new Map(
-      previousCards.current.map((c) => [c.id, c.bucket]),
-    );
-    previousCards.current = cards;
-    const reopened = cards.filter(
-      (c) =>
-        c.bucket === "verify" &&
-        ["resolved", "followup"].includes(previous.get(c.id) ?? ""),
-    );
-    const closed = cards.filter(
-      (c) =>
-        c.bucket === "resolved" &&
-        c.fix?.judgment &&
-        ["inbox", "followup"].includes(previous.get(c.id) ?? ""),
-    );
-    if (closed.length)
-      announce(
-        "Resolved by model judgment. See Metrics → Resolved for the evidence.",
-      );
-    else if (reopened.length)
-      announce("A fix needs another look. See Problems encountered.");
-  }, [cards]);
-  const beforeScan = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => announce(""), 6000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
-  const [folder, setFolder] = useState<Folder>(
-    initialFolder === "resolved" ? "archive" : initialFolder,
-  );
-  const [resolvedOnly, filterResolved] = useState(initialFolder === "resolved");
-  const [query, search] = useState("");
-  const follow = useRef(initialPattern);
-  const [current, select] = useState("");
   const [detail, show] = useState<Discovery>();
   const [revision, bump] = useState(0);
-  const counts = { inbox: 0, verify: 0, archive: 0, followup: fixes.length };
-  for (const c of cards ?? []) counts[folderFor(c)]++;
-  const last = batch?.runs[0];
-  function folderButton(name: Folder, Icon: typeof Inbox) {
-    return (
-      <button
-        key={name}
-        aria-label={folders[name]}
-        aria-pressed={folder === name}
-        onClick={() => {
-          announce("");
-          switchTo(name);
-        }}
-      >
-        <Icon /> {folders[name]} <span>{counts[name]}</span>
-      </button>
-    );
-  }
-  const needle = query.trim().toLocaleLowerCase();
-  useEffect(() => {
-    if (!counts[folder]) search("");
-  }, [counts[folder]]);
-  const matchingFixes =
-    folder === "followup"
-      ? fixes.filter((e) =>
-          (e.name + " " + e.classification + " " + e.outcome)
-            .toLocaleLowerCase()
-            .includes(needle),
-        )
-      : [];
-  const fix =
-    matchingFixes.find((e) => e.id === current) ??
-    (cards?.some((c) => c.id === current && c.bucket === "followup")
-      ? undefined
-      : matchingFixes[0]);
-  const filtered = cards?.filter(
-    (c) =>
-      folderFor(c) === folder &&
-      (!resolvedOnly || c.bucket === "resolved") &&
-      (
-        c.title +
-        " " +
-        (c.classification ?? "") +
-        " " +
-        c.reason +
-        " " +
-        (c.fix?.path ?? "") +
-        " " +
-        (c.action ?? c.previous_action ?? "") +
-        (folder === "archive" ? " " + cardLabel(c) : "")
-      )
-        .toLocaleLowerCase()
-        .includes(needle),
-  );
-  function switchTo(next: Folder, id = "") {
-    filterResolved(false);
-    setFolder(next);
-    search("");
-    select(id);
-  }
-  const card = fix
-    ? undefined
-    : filtered?.find((c) => c.id === current) || filtered?.[0];
   const key = card?.id;
   const dismissed = card?.bucket === "dismissed";
   const resolved = card?.bucket === "resolved";
@@ -681,7 +415,7 @@ export function Discoveries({
   async function reopen() {
     if (!card) return;
     await call("resolve_discovery", card.id, card.version, false);
-    follow.current = card.id;
+
     bump((n) => n + 1);
   }
   async function decide(action?: string) {
@@ -697,34 +431,12 @@ export function Discoveries({
     } else {
       await call("resolve_discovery", card.id, card.version, false);
     }
-    follow.current = card.id;
+
     bump((n) => n + 1);
   }
   useEffect(() => {
-    let active = true;
-    Promise.all([call("scan_batch"), check()]).then(([next, result]) => {
-      if (!active) return;
-      queue(next);
-      if (!result) return;
-      const rows = result.cards;
-      const previous = beforeScan.current;
-      beforeScan.current = null;
-      if (previous && next.runs[0]?.state === "complete") {
-        const added = rows.filter((row) => !previous.has(row.id));
-        announce(outcome(next.runs[0].completed, added.length));
-        const first =
-          added.find((row) => row.bucket === "inbox") ??
-          added.find((row) => row.bucket === "verify");
-        if (first) switchTo(folderFor(first), first.id);
-      }
-      const updated = rows.find((c) => c.id === follow.current);
-      if (updated) switchTo(folderFor(updated), updated.id);
-      follow.current = "";
-    });
-    return () => {
-      active = false;
-    };
-  }, [info, revision, check]);
+    if (revision) void check();
+  }, [revision, check]);
   useEffect(() => {
     let active = true;
     if (!key) show(undefined);
@@ -740,22 +452,22 @@ export function Discoveries({
     card && (
       <header>
         <div>
-          <div className="eyebrow">
-            {folder === "inbox" ? (
-              card.classification
-            ) : (
-              <>
-                {cardLabel(card)} · {card.count}{" "}
-                {card.count === 1 ? "conversation" : "conversations"}
-              </>
-            )}
-          </div>
+          {folder === "verify" && (
+            <div className="eyebrow">
+              {card.classification ?? "Category undetermined"}
+            </div>
+          )}
+          {folder !== "verify" && (
+            <div className="eyebrow">
+              {folder === "inbox" ? card.classification : cardLabel(card)}
+            </div>
+          )}
           <h2>{card.title}</h2>
           {card.target &&
             (card.bucket === "verify" || card.bucket === "inbox") && (
               <button
                 className="link discoveryTarget"
-                title="Find this target in the Library"
+                title="Inspect the affected file"
                 onClick={() => configuration(card)}
               >
                 Target · {card.target} <ArrowUpRight aria-hidden="true" />
@@ -772,13 +484,11 @@ export function Discoveries({
               {tools}
               {card.classification && (
                 <button onClick={() => configuration(card)}>
-                  Browse Library
+                  Inspect agent files
                 </button>
               )}
               {folder === "inbox" && (
-                <button onClick={() => decide()}>
-                  Move back to Problems encountered
-                </button>
+                <button onClick={() => decide()}>Reassess finding</button>
               )}
               <button onClick={dismiss}>Dismiss pattern</button>
             </Options>
@@ -795,129 +505,7 @@ export function Discoveries({
       </header>
     );
   return (
-    <section className="split discoveries">
-      <aside>
-        <div className="pad">
-          <div className="row">
-            <h2>Discoveries</h2>
-            {batch && (
-              <DiscoveryOptions
-                batch={batch}
-                archive={() => switchTo("archive")}
-                verification={() => switchTo("followup")}
-                recheck={
-                  model && !running && batch.scanned
-                    ? async () => {
-                        const missed = await call("scan_batch", 0, true);
-                        if (missed.pending)
-                          choose({ batch: missed, recheck: true });
-                        else announce("No unmatched exchanges to recheck.");
-                      }
-                    : undefined
-                }
-              />
-            )}
-          </div>
-          <div className="scanQueue">
-            <ScheduleAlert info={info} resume={resume} running={running} />
-            {last &&
-              last.state !== "complete" &&
-              !info.schedule_status?.paused && (
-                <div className="notice">
-                  <strong>{status[last.state]}</strong>
-                  {last.error && <div>{last.error}</div>}
-                  <div>Unfinished exchanges stay pending.</div>
-                </div>
-              )}
-            {!model ? (
-              <button onClick={settings}>Connect a model</button>
-            ) : (
-              batch &&
-              batch.pending > 0 && (
-                <button
-                  className="primary"
-                  disabled={running}
-                  onClick={() => {
-                    announce("");
-                    choose({ batch, recheck: false });
-                  }}
-                >
-                  Review {batch.pending} pending{" "}
-                  {batch.pending === 1 ? "exchange" : "exchanges"}
-                </button>
-              )
-            )}
-          </div>
-          <div className="discoveryFolders">
-            {folderButton("inbox", Inbox)}
-            {folderButton("verify", ListChecks)}
-            {(folder === "archive" || folder === "followup") && (
-              <div className="eyebrow">
-                {resolvedOnly ? "Resolved" : folders[folder]}
-              </div>
-            )}
-          </div>
-          {counts[folder] > 0 && (
-            <input
-              type="search"
-              className="discoverySearch"
-              aria-label={"Search " + folders[folder]}
-              placeholder={
-                folder === "followup"
-                  ? "Search fixes"
-                  : folder === "archive"
-                    ? "Search archived discoveries"
-                    : "Search discoveries"
-              }
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          )}
-        </div>
-        <div className="scroll results">
-          {matchingFixes.map((entry) => (
-            <button
-              key={entry.id}
-              onClick={() => select(entry.id)}
-              className={"result " + (entry.id === fix?.id ? "active" : "")}
-            >
-              <span className="row">
-                <small>{entry.created.slice(0, 10)}</small>
-                <span className="badge">
-                  {entry.matches ? "Test needed" : "File changed"}
-                </span>
-              </span>
-              <strong className="snippet">{entry.name}</strong>
-              <small>
-                {entry.classification} · {entry.outcome}
-              </small>
-            </button>
-          ))}
-          {filtered?.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => select(c.id)}
-              className={"result " + (c.id === card?.id ? "active" : "")}
-            >
-              <span className="row">
-                <small>
-                  {c.count} {c.count === 1 ? "conversation" : "conversations"}
-                </small>
-                {folder === "archive" && (
-                  <span className="badge">{cardLabel(c)}</span>
-                )}
-              </span>
-              <strong className="snippet">{c.title}</strong>
-              {folder === "verify" && (
-                <small>{c.classification ?? "Category undetermined"}</small>
-              )}
-              {folder === "followup" && (
-                <small>{c.fix && checkLabel(c.fix)}</small>
-              )}
-            </button>
-          ))}
-        </div>
-      </aside>
+    <section className="discoveries singleFinding">
       <main>
         {(folder === "followup" || (!cards && checkError)) && (
           <div className="verificationBar">
@@ -952,15 +540,6 @@ export function Discoveries({
               ? "Waiting to retry verification."
               : "Checking local history…"}
           </div>
-        ) : fix ? (
-          <Verification
-            key={fix.id}
-            matches={fix.matches}
-            id={fix.id}
-            open={open}
-            selected={selected}
-            changed={() => bump((n) => n + 1)}
-          />
         ) : card?.bucket === "followup" &&
           card.fix?.review &&
           !card.fix.external ? (
@@ -972,21 +551,10 @@ export function Discoveries({
             changed={() => bump((n) => n + 1)}
           />
         ) : !card ? (
-          resolvedOnly && !needle ? (
-            <div className="empty">
-              <CircleCheck />
-              <h2>No resolved discoveries</h2>
-            </div>
-          ) : (
-            <EmptyFolder
-              folder={folder}
-              searching={!!needle}
-              pending={batch?.pending ?? 0}
-              counts={counts}
-              model={!!model}
-              switchTo={switchTo}
-            />
-          )
+          <div className="empty">
+            This finding is no longer available. Return to Evolution to see
+            current work.
+          </div>
         ) : detail?.id !== card.id ? (
           renderHeader()
         ) : card.bucket === "followup" && card.fix ? (
@@ -999,7 +567,6 @@ export function Discoveries({
               open={open}
               refresh={() => bump((n) => n + 1)}
               onDraftClose={() => {
-                follow.current = card.id;
                 bump((n) => n + 1);
               }}
             />
@@ -1018,7 +585,6 @@ export function Discoveries({
             decide={decide}
             dismiss={dismiss}
             installed={() => {
-              follow.current = card.id;
               bump((n) => n + 1);
             }}
             review={async (start, turns, reload) => {
@@ -1037,7 +603,7 @@ export function Discoveries({
                 );
                 return;
               }
-              follow.current = card.id;
+
               show(
                 "recommendation" in result
                   ? { ...detail, assessment: result, assessment_attempt: null }
@@ -1060,27 +626,11 @@ export function Discoveries({
           }}
         />
       )}
-      {selection && (
-        <Scan
-          initial={selection.batch}
-          recheck={selection.recheck}
-          failed={() => bump((n) => n + 1)}
-          subscription={info.config.connection?.provider === "codex"}
-          close={() => choose(undefined)}
-          done={() => {
-            beforeScan.current = new Set(cards?.map((c) => c.id));
-            refreshSchedule();
-            choose(undefined);
-            switchTo("inbox");
-            bump((n) => n + 1);
-          }}
-        />
-      )}
     </section>
   );
 }
 
-function Scan({
+export function Scan({
   initial,
   recheck,
   failed,
@@ -1469,7 +1019,7 @@ function NextAction({
           disabled={!step.trim() || step.length > 2000}
           onClick={() => decide(step.trim())}
         >
-          Move to Suggested Improvements
+          Confirm improvement
         </button>
         <button onClick={() => setStep(undefined)}>Cancel</button>
       </div>
@@ -2106,7 +1656,12 @@ function Evidence({
             {discussButton}
           </InboxSummary>
         )}
-        {inbox && (
+        {inbox && !latest && (!automatic || automatic === "off") && (
+          <button className="link" onClick={settings}>
+            Set up automatic review
+          </button>
+        )}
+        {inbox && (latest || (automatic && automatic !== "off")) && (
           <section className="assessmentPrompt" aria-label="Automatic review">
             <h3>Automatic review</h3>
             {latest ? (
@@ -2135,17 +1690,10 @@ function Evidence({
                   </button>
                 )}
               </>
-            ) : automatic && automatic !== "off" ? (
+            ) : (
               <p>
                 Obo will look for a matching file on the next available
                 automatic check. Any edit needs your approval.
-              </p>
-            ) : (
-              <p>
-                Off for this project.{" "}
-                <button className="link" onClick={settings}>
-                  Set up automatic review
-                </button>
               </p>
             )}
           </section>

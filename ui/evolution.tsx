@@ -10,10 +10,40 @@ import { call, label, type Info, type HarnessSettings } from "./api";
 import { DiscoveryHarness } from "./discoveryHarness";
 import type { LocalReport, Watch } from "./evaluations";
 import { LiveAudits, issues, type Audit } from "./liveAudits";
+import { Dialog } from "./common";
+import { CardHeading, Improvements, type WorkProps } from "./improvements";
+import { Pilot, RequestEvidence, type Dashboard } from "./overview";
+import { Quality } from "./metrics";
+import { Evaluations } from "./evaluations";
+import { ScheduleStatus } from "./automatic";
+import { Benchmarks } from "./benchmarks";
+import type { ProjectMetrics } from "./api";
 import "./evolution.css";
 
 type Priority = { id: string; enabled: boolean };
+type Investigation = {
+  id: number;
+  key: string;
+  title: string;
+  status: string;
+  action: string;
+  evidence: string;
+  attempts: number[];
+  requests?: number;
+  ratings?: { id: number; verdict: string }[];
+  tests: { missed?: boolean; unnecessary?: boolean };
+  rechecks: Record<string, { positions?: number[]; unavailable?: boolean }>;
+};
+type ProblemReview = {
+  problem: string;
+  cause: string | null;
+  fix: string | null;
+  check: string;
+};
 type Objective = {
+  review?: ProblemReview;
+  review_pending?: boolean;
+  review_deferred?: boolean;
   key: string;
   title: string;
   evidence: string;
@@ -103,6 +133,9 @@ type Study = Evidence & {
   };
 };
 type EventData = Evidence & {
+  investigation?: Investigation;
+  review?: ProblemReview;
+  evidence?: string;
   check?: FollowUp;
   study?: number;
   title?: string;
@@ -148,6 +181,8 @@ export type EvolutionReport = {
   labels: Record<string, string>;
   mandate: { revision: number; created: string | null; goals: Priority[] };
   studies: Study[];
+  investigations: Investigation[];
+  investigation_sources: Record<string, string[]>;
   plan: Objective[];
   suspended: Objective[];
   assessment: string[];
@@ -160,54 +195,33 @@ export type EvolutionReport = {
   effort: Record<string, Usage>;
   history: Entry[];
 };
-const tabs = [
-  "Direction",
-  "Progress",
-  "Experiments",
-  "History",
-  "Mandate",
-] as const;
+const tabs = ["Direction", "Progress", "History"] as const;
+export type Section = (typeof tabs)[number];
 const stamp = (date: string) => date.slice(0, 16).replace("T", " ") + " UTC";
 const duration = (n: number | null) =>
   n == null ? "—" : n < 1 ? Math.round(n * 1000) + " ms" : n.toFixed(1) + " s";
 const fraction = (n: number, total: number) =>
   total ? n + " / " + total : "—";
-const version = (n: number) => (n ? "Revision " + n : "Default mandate");
+const version = (n: number) => (n ? "Revision " + n : "Default priorities");
 
-function Mandate({
-  view,
-  save,
+export function PriorityList({
+  goals,
+  labels,
+  edit,
+  busy = false,
 }: {
-  view: EvolutionReport;
-  save: (goals: Priority[]) => Promise<void>;
+  goals: Priority[];
+  labels: Record<string, string>;
+  edit: (next: Priority[]) => void;
+  busy?: boolean;
 }) {
-  const { mandate, labels } = view;
-  const [draft, set] = useState<Priority[]>();
-  const [busy, wait] = useState(false);
-  const [message, notify] = useState("");
-  const goals = draft ?? mandate.goals;
-  function edit(next: Priority[]) {
-    set(next);
-    notify("");
-  }
   function move(index: number, to: number) {
     const next = [...goals];
     next.splice(to, 0, ...next.splice(index, 1));
     edit(next);
   }
   return (
-    <section>
-      <h3>Standing priorities</h3>
-      <p>
-        Move the most important goals to the top. Pausing a priority suspends
-        its objectives in the plan. If scheduled benchmarks are enabled, active
-        objectives move related operations ahead in the queue. All checks,
-        scoring rules, budgets and rollout permissions stay in effect.
-      </p>
-      <small>
-        {version(mandate.revision)}{" "}
-        {mandate.created && " · " + stamp(mandate.created)}
-      </small>
+    <>
       {goals.map((g, i) => (
         <div className="evPriority" key={g.id}>
           <span>{i + 1}</span>
@@ -243,6 +257,40 @@ function Mandate({
           </button>
         </div>
       ))}
+    </>
+  );
+}
+
+function Mandate({
+  view,
+  save,
+}: {
+  view: EvolutionReport;
+  save: (goals: Priority[]) => Promise<void>;
+}) {
+  const { mandate, labels } = view;
+  const [draft, set] = useState<Priority[]>();
+  const [busy, wait] = useState(false);
+  const [message, notify] = useState("");
+  const goals = draft ?? mandate.goals;
+  function edit(next: Priority[]) {
+    set(next);
+    notify("");
+  }
+  return (
+    <section>
+      <h3>Standing priorities</h3>
+      <p>
+        Move the most important goals to the top. Pausing a priority suspends
+        its objectives in the plan. If scheduled benchmarks are enabled, active
+        objectives move related operations ahead in the queue. All checks,
+        scoring rules, budgets and rollout permissions stay in effect.
+      </p>
+      <small>
+        {version(mandate.revision)}{" "}
+        {mandate.created && " · " + stamp(mandate.created)}
+      </small>
+      <PriorityList goals={goals} labels={labels} edit={edit} busy={busy} />
       <div className="row">
         <button
           className="primary"
@@ -256,7 +304,7 @@ function Mandate({
             try {
               await save(goals);
               set(undefined);
-              notify("Mandate saved.");
+              notify("Priorities saved.");
             } catch (e) {
               notify((e as Error).message);
             } finally {
@@ -264,7 +312,7 @@ function Mandate({
             }
           }}
         >
-          Save mandate
+          Save priorities
         </button>
         <button
           disabled={busy || !draft}
@@ -375,10 +423,10 @@ function Comparison({ check }: { check: FollowUp }) {
 
 function LiveChanges({
   checks,
-  overview,
+  requests,
 }: {
   checks: FollowUp[];
-  overview: () => void;
+  requests: () => void;
 }) {
   if (!checks.length) return null;
   return (
@@ -400,8 +448,8 @@ function LiveChanges({
             <time>{stamp(check.created)}</time>
           </summary>
           <Comparison check={check} />
-          <button className="link" onClick={overview}>
-            Open Overview <ArrowUpRight />
+          <button className="link" onClick={requests}>
+            Review requests <ArrowUpRight />
           </button>
         </details>
       ))}
@@ -446,10 +494,10 @@ function BriefChanges({
 
 function Progress({
   view,
-  overview,
+  requests,
 }: {
   view: EvolutionReport;
-  overview: () => void;
+  requests: () => void;
 }) {
   const rows: [string, (w: Week) => string | number][] = [
     ["Live requests", (w) => w.attempts],
@@ -462,40 +510,49 @@ function Progress({
     ["Human decisions", (w) => w.actions],
     ["Scan time per exchange", (w) => duration(w.seconds)],
   ];
+  const active = view.progress.some(
+    (w) => w.attempts || w.actions || w.worked || w.recurred,
+  );
   return (
     <>
-      <LiveChanges checks={view.followups} overview={overview} />
+      <LiveChanges checks={view.followups} requests={requests} />
       <section>
         <h3>Live outcomes</h3>
-        <p>
-          Four weeks by start date in UTC. The latest week includes today. A
-          dash means there is no usable sample.
-        </p>
-        <table>
-          <thead>
-            <tr>
-              <th>Week starting</th>
-              {view.progress.map((w) => (
-                <th key={w.start}>{w.start}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([name, read]) => (
-              <tr key={name}>
-                <th>{name}</th>
-                {view.progress.map((w) => (
-                  <td key={w.start}>{read(w)}</td>
+        {!active ? (
+          <p>No requests or decisions in the last four weeks.</p>
+        ) : (
+          <>
+            <p>
+              Four weeks by start date in UTC. The latest week includes today. A
+              dash means there is no usable sample.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Week starting</th>
+                  {view.progress.map((w) => (
+                    <th key={w.start}>{w.start}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(([name, read]) => (
+                  <tr key={name}>
+                    <th>{name}</th>
+                    {view.progress.map((w) => (
+                      <td key={w.start}>{read(w)}</td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <small>
-          Across versions and model settings. Unrated requests and inconclusive
-          fixes stay out of success rates. Decision counts include ratings and
-          reviews.
-        </small>
+              </tbody>
+            </table>
+            <small>
+              Across versions and model settings. Unrated requests and
+              inconclusive fixes stay out of success rates. Decision counts
+              include ratings and reviews.
+            </small>
+          </>
+        )}
       </section>
       <Effort view={view} />
     </>
@@ -503,12 +560,13 @@ function Progress({
 }
 
 function Effort({ view }: { view: EvolutionReport }) {
+  if (!Object.values(view.effort).some((u) => u.runs)) return null;
   return (
     <section>
       <h3>Experiment spending · 30 days</h3>
       <p>
-        Priorities in mandate order. Completed experiments are grouped by what
-        they tested, including manual runs.
+        In priority order. Completed experiments are grouped by what they
+        tested, including manual runs.
       </p>
       <table>
         <thead>
@@ -545,6 +603,63 @@ function Effort({ view }: { view: EvolutionReport }) {
         tracking began. Missing usage stays unknown.
       </small>
     </section>
+  );
+}
+
+function InvestigationDetails({ item }: { item: Investigation }) {
+  return (
+    <>
+      <p>{item.evidence}</p>
+      {item.tests.missed != null && (
+        <small>
+          Synthetic correction · {item.tests.missed ? "Detected" : "Missed"}
+          {item.tests.unnecessary != null && (
+            <>
+              {" "}
+              · No-change control ·{" "}
+              {item.tests.unnecessary ? "Passed" : "Failed"}
+            </>
+          )}
+        </small>
+      )}
+      {Object.entries(item.rechecks).map(([id, result]) => (
+        <small key={id}>
+          Recheck #{id} ·{" "}
+          {result.unavailable
+            ? "Evidence unavailable"
+            : result.positions?.length
+              ? "Possible omission at " +
+                result.positions.map((p) => "E" + p).join(", ")
+              : "No finding"}
+        </small>
+      ))}
+      <p>{item.action}</p>
+      {item.requests != null && (
+        <small>Investigation checks · {item.requests} model requests</small>
+      )}
+    </>
+  );
+}
+
+function ProblemAdvice({ review }: { review: ProblemReview }) {
+  return (
+    <div className="evAdvice">
+      <small>Model review · Unverified</small>
+      <p>{review.problem}</p>
+      {review.cause && (
+        <p>
+          <strong>Possible cause</strong> · {review.cause}
+        </p>
+      )}
+      {review.fix && (
+        <p>
+          <strong>Suggested fix</strong> · {review.fix}
+        </p>
+      )}
+      <p>
+        <strong>How to check</strong> · {review.check}
+      </p>
+    </div>
   );
 }
 
@@ -701,7 +816,7 @@ function HistoryTrial({
           <details>
             <summary>Rate affected requests</summary>
             <p>
-              Use request numbers in Overview to review the evidence. A missed
+              Use request numbers in History to review the evidence. A missed
               goal at 12 turns stops the trial.
             </p>
             {current.ratings?.map((r) => (
@@ -770,14 +885,16 @@ function Studies({
         )}
       </p>
       {policy !== "off" && status?.paused && (
-        <p role="alert">{status.paused} Resume in Overview.</p>
+        <p role="alert">{status.paused} Resume in Direction.</p>
       )}
-      <small>
-        Local checks measure what fits in a request. Model comparisons test one
-        change on synthetic cases. Only delegated batch trials can affect
-        scheduled scans automatically.
-      </small>
-      {usage && (
+      {policy !== "off" && (
+        <small>
+          Problem reviews use aggregate measurements and appear in Direction.
+          Comparisons use synthetic cases. Only delegated batch trials can
+          change scheduled scans automatically.
+        </small>
+      )}
+      {usage && (usage.measured > 0 || usage.unknown > 0) && (
         <article>
           <h4>
             Discussion history · {usage.current} → {usage.candidate} turns
@@ -793,7 +910,7 @@ function Studies({
                 {usage.extra_turns === 1 ? "turn" : "turns"} in total).
               </>
             ) : (
-              "No comparable discussion requests measured yet."
+              "No comparable requests."
             )}
             {usage.unknown > 0 && <> Missing measurements · {usage.unknown}.</>}
           </p>
@@ -812,12 +929,7 @@ function Studies({
           </small>
         </article>
       )}
-      {!view.studies.length && (
-        <p>
-          No current objectives need an experiment. Obo checks again every five
-          minutes.
-        </p>
-      )}
+      {!view.studies.length && <p>No experiments queued.</p>}
       {view.studies.map((s) => (
         <article key={s.id}>
           <small>
@@ -885,6 +997,7 @@ function Journal({
       ? ["experiment", "rollout"].includes(e.kind)
       : !filter || filter === e.kind,
   );
+  if (experiments && !rows.length) return null;
   return (
     <section>
       <div className="evHeading">
@@ -905,6 +1018,8 @@ function Journal({
             <option value="">All events</option>
             {[
               "objective",
+              "problem",
+              "investigation",
               "mandate",
               "experiment",
               "study",
@@ -914,9 +1029,15 @@ function Journal({
               "assessment",
             ].map((k) => (
               <option key={k} value={k}>
-                {k === "followup"
-                  ? "Live changes"
-                  : k[0].toUpperCase() + k.slice(1)}
+                {k === "investigation"
+                  ? "Investigations"
+                  : k === "problem"
+                    ? "Problem reviews"
+                    : k === "followup"
+                      ? "Live changes"
+                      : k === "mandate"
+                        ? "Priorities"
+                        : k[0].toUpperCase() + k.slice(1)}
               </option>
             ))}
           </select>
@@ -939,7 +1060,7 @@ function Journal({
               {d.requests != null && (
                 <small>
                   {d.failed ? "Review results · " : ""}
-                  {d.requests} requests
+                  {d.requests} {d.requests === 1 ? "request" : "requests"}
                 </small>
               )}
             </summary>
@@ -954,6 +1075,13 @@ function Journal({
                     </li>
                   ))}
                 </ol>
+              </>
+            )}
+            {d.investigation && <InvestigationDetails item={d.investigation} />}
+            {d.review && (
+              <>
+                <p>{d.evidence}</p>
+                <ProblemAdvice review={d.review} />
               </>
             )}
             {d.objective && (
@@ -1033,29 +1161,53 @@ function Journal({
   );
 }
 
-type Props = {
+type Props = WorkProps & {
+  tab: Section;
+  select: (tab: Section) => void;
   conversation: (ref: string) => void;
   project: string;
   source: string;
   info: Info;
   local: LocalReport | null | undefined;
   activate: (info: Info) => void;
-  overview: () => void;
   integrity: () => void;
   settings: () => void;
 };
-export function Evolution({
-  conversation,
-  project,
-  source,
-  local,
-  info,
-  activate,
-  overview,
-  integrity,
-  settings,
-}: Props) {
-  const [tab, select] = useState<(typeof tabs)[number]>("Direction");
+export function Evolution(props: Props) {
+  const {
+    conversation,
+    project,
+    source,
+    local,
+    info,
+    activate,
+    integrity,
+    settings,
+    tab,
+    select,
+    monitor,
+    running,
+    open,
+  } = props;
+  const panel = useRef<HTMLElement>(null);
+  const [priorities, edit] = useState(false);
+  const [study, experiment] = useState<number | "all">();
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [study, tab]);
+  const [dashboard, setDashboard] = useState<Dashboard>();
+  const [metrics, setMetrics] = useState<ProjectMetrics>();
+  const [showRequests, focusRequests] = useState(false);
+  function requests() {
+    focusRequests(true);
+    select("History");
+    experiment(undefined);
+  }
+  function update(next: Dashboard) {
+    setDashboard(next);
+    void refresh();
+    void monitor.check();
+  }
   const [view, show] = useState<EvolutionReport>();
   const [error, warn] = useState("");
   const sequence = useRef(0);
@@ -1074,9 +1226,25 @@ export function Evolution({
   useEffect(() => {
     void refresh();
   }, [project, source, local, info]);
+  useEffect(() => {
+    let active = true;
+    if (!view) return;
+    if (tab === "History" || study)
+      call("overview").then((d) => {
+        if (active) setDashboard(d);
+      });
+    if (tab === "Progress" || study)
+      call("metrics").then((d) => {
+        if (active) setMetrics(d);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, tab, study, monitor.snapshot]);
   const exceptions = view?.audit.results.filter((r) => r.review).length ?? 0;
   const lead = view?.plan[0];
   const week = view?.progress[0];
+  const hasObjectives = !!lead || !!view?.suspended.length;
   const experiments =
     view?.history.filter(
       (e) => e.kind === "experiment" && week && e.created >= week.start,
@@ -1088,19 +1256,39 @@ export function Evolution({
     ["settings", "experiment", "rollout"].includes(e.kind),
   );
   return (
-    <main className="overview evolution" aria-label="Evolution">
+    <main
+      ref={panel}
+      className="overview scroll evolution"
+      aria-label="Evolution"
+    >
       <div className="overviewBody">
         <div className="evHeading">
           <h2>Evolution</h2>
-          {view && <small>Discovery · Checked {stamp(view.checked)}</small>}
-          <button onClick={refresh}>
+          {view && <small>Checked {stamp(view.checked)}</small>}
+          <button disabled={!view} onClick={() => edit(true)}>
+            Edit priorities
+          </button>
+          <button
+            onClick={() => {
+              void refresh();
+              void monitor.check();
+            }}
+          >
             <RefreshCw />
             Check now
           </button>
         </div>
         <div className="evTabs">
           {tabs.map((t) => (
-            <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>
+            <button
+              key={t}
+              aria-pressed={t === tab}
+              onClick={() => {
+                focusRequests(false);
+                experiment(undefined);
+                select(t);
+              }}
+            >
               {t}
             </button>
           ))}
@@ -1109,36 +1297,87 @@ export function Evolution({
         {!view && !error && <p>Checking Discovery…</p>}
         {view && (
           <>
-            {tab === "Direction" && week && (
+            {study && (
+              <div className="evHeading">
+                <button className="link" onClick={() => experiment(undefined)}>
+                  ← Back to {tab}
+                </button>
+                <h3>Experiments</h3>
+              </div>
+            )}
+            {!study && tab === "Direction" && week && (
               <>
                 <section className="evBrief">
-                  <div className="row">
-                    <Compass />
-                    <h3>Weekly briefing</h3>
-                  </div>
-                  <p>
-                    {lead ? (
-                      <>
-                        First priority with evidence ·{" "}
-                        <strong>{view.labels[lead.goal]}</strong>. {lead.title}.
-                      </>
-                    ) : (
-                      "No active objectives. Local checks will continue while Obo is open."
-                    )}
-                  </p>
-                  <small>
-                    {week.attempts} live requests ·{" "}
-                    {week.met + week.missed
-                      ? fraction(week.met, week.met + week.missed) +
-                        " rated goals met"
-                      : "No rated goals"}{" "}
-                    · {week.actions} human decisions · {week.failed} failed or
-                    interrupted requests
-                  </small>
-                  <small>
-                    {experiments.length} completed experiments · {flagged} with
-                    a regression, blocked trial or missed benchmark target
-                  </small>
+                  <CardHeading title="Weekly briefing" icon={<Compass />} />
+                  {monitor.snapshot && (
+                    <p>
+                      <strong>Right now</strong> ·{" "}
+                      {[
+                        monitor.work.attention
+                          ? monitor.work.attention +
+                            (monitor.work.attention === 1
+                              ? " decision needed"
+                              : " decisions needed")
+                          : "",
+                        monitor.work.pending
+                          ? monitor.work.pending + " awaiting verification"
+                          : "",
+                        monitor.work.resolved.length
+                          ? monitor.work.resolved.length +
+                            " resolved in this project"
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "No open findings in this project."}
+                    </p>
+                  )}
+                  {lead ? (
+                    <p>
+                      Next objective · <strong>{lead.title}</strong>
+                      <small>{view.labels[lead.goal]}</small>
+                    </p>
+                  ) : (
+                    <p>
+                      {view.suspended.length
+                        ? "All current objectives are suspended."
+                        : "No active objectives. Obo continues checking Discovery while open."}
+                    </p>
+                  )}
+                  {week.worked + week.recurred > 0 && (
+                    <small>
+                      {fraction(week.worked, week.worked + week.recurred)}{" "}
+                      tested fixes worked this week
+                    </small>
+                  )}
+                  {(week.attempts > 0 || week.actions > 0) && (
+                    <small>
+                      {week.attempts} live{" "}
+                      {week.attempts === 1 ? "request" : "requests"}
+                      {week.met + week.missed > 0 &&
+                        ` · ${fraction(week.met, week.met + week.missed)} rated goals met`}
+                      {week.actions > 0 &&
+                        ` · ${week.actions} human ${week.actions === 1 ? "decision" : "decisions"}`}
+                      {week.failed > 0 && (
+                        <strong className="attention">
+                          {" "}
+                          · {week.failed} failed or interrupted
+                        </strong>
+                      )}
+                    </small>
+                  )}
+                  {experiments.length > 0 && (
+                    <small>
+                      {experiments.length} completed{" "}
+                      {experiments.length === 1 ? "experiment" : "experiments"}
+                      {flagged > 0 && (
+                        <strong className="attention">
+                          {" "}
+                          · {flagged} with a regression, blocked trial or missed
+                          benchmark target
+                        </strong>
+                      )}
+                    </small>
+                  )}
                   {(exceptions > 0 ||
                     (view.audit.enabled && view.audit.blocked)) && (
                     <button className="link" onClick={() => select("Progress")}>
@@ -1160,135 +1399,239 @@ export function Evolution({
                     </small>
                   )}
                 </section>
-                <div className="evGrid">
+                {view.investigations.length > 0 && (
                   <section>
-                    <h3>Current objectives · {view.plan.length}</h3>
-                    {!lead && (
-                      <p>
-                        {view.suspended.length
-                          ? "All current objectives are suspended."
-                          : "Obo looks for missed goals, repeat edits, context gaps, avoidable requests and slower scans."}
-                      </p>
-                    )}
-                    {view.plan.map((item) => (
-                      <article key={item.key}>
-                        <small>
-                          {item.status} · {view.labels[item.goal]}
-                        </small>
+                    <CardHeading
+                      title="Investigations"
+                      count={view.investigations.length}
+                    />
+                    {view.investigations.map((item) => (
+                      <article key={item.id}>
+                        <small>Self-Improvement · {item.status}</small>
                         <h4>{item.title}</h4>
-                        <p>{item.evidence}</p>
-                        <p>{item.action}</p>
-                        <small>Success criteria · {item.criteria}</small>
-                        {view.studies
-                          .filter((s) => s.key === item.key)
-                          .map((s) => (
-                            <button
-                              className="link"
-                              key={s.id}
-                              onClick={() => select("Experiments")}
-                            >
-                              Study #{s.id} · {label(s.state)} <ArrowUpRight />
-                            </button>
-                          ))}
-                        {item.usage && (
-                          <small>
-                            Matching experiments in 30 days · {item.usage.runs}{" "}
-                            runs · {item.usage.requests} requests ·{" "}
-                            {duration(item.usage.seconds)} ·{" "}
-                            {item.usage.tokens == null
-                              ? "Tokens unknown"
-                              : item.usage.tokens + " tokens"}
-                          </small>
+                        <InvestigationDetails item={item} />
+                        {item.ratings && (
+                          <details>
+                            <summary>Check original scans</summary>
+                            {item.ratings.map((r) => (
+                              <div key={r.id}>
+                                <label className="evCount">
+                                  Scan #{r.id}
+                                  <select
+                                    aria-label={"Scan #" + r.id}
+                                    disabled={running}
+                                    value={r.verdict}
+                                    onChange={async (event) => {
+                                      try {
+                                        update(
+                                          await call(
+                                            "rate_execution",
+                                            r.id,
+                                            event.target.value,
+                                          ),
+                                        );
+                                      } catch (error) {
+                                        warn((error as Error).message);
+                                      }
+                                    }}
+                                  >
+                                    <option value="unknown">Unknown</option>
+                                    <option value="met">Goal met</option>
+                                    <option value="missed">Missed goal</option>
+                                  </select>
+                                </label>
+                                <div className="row refs">
+                                  {view.investigation_sources[r.id]?.map(
+                                    (ref, i) => (
+                                      <button
+                                        key={ref}
+                                        className="link"
+                                        onClick={() => conversation(ref)}
+                                      >
+                                        E{i + 1}
+                                      </button>
+                                    ),
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </details>
                         )}
-                        {item.settings ? (
-                          <DiscoveryHarness
-                            update={activate}
-                            suggestion={{
-                              version: view.version,
-                              settings: item.settings,
-                            }}
-                          />
-                        ) : (
-                          <button
-                            className="link"
-                            onClick={
-                              item.key === "integrity" ? integrity : overview
-                            }
-                          >
-                            {item.key === "integrity"
-                              ? "Inspect integrity"
-                              : "Open Overview"}{" "}
-                            <ArrowUpRight />
-                          </button>
+                        {item.attempts.map((id) =>
+                          view.studies.some((s) => s.id === id) ? (
+                            <button
+                              key={id}
+                              className="link"
+                              onClick={() => experiment(id)}
+                            >
+                              Study #{id} <ArrowUpRight />
+                            </button>
+                          ) : (
+                            <small key={id}>Study #{id} · See History</small>
+                          ),
                         )}
                       </article>
                     ))}
-                    {view.suspended.length > 0 && (
-                      <details>
-                        <summary>Suspended · {view.suspended.length}</summary>
-                        {view.suspended.map((i) => (
-                          <p key={i.key}>
-                            <strong>{i.title}</strong> · {i.evidence}
-                            <small>
-                              {view.mandate.goals.find((g) => g.id === i.goal)
-                                ?.enabled
-                                ? i.action
-                                : "Priority paused in Mandate."}
-                            </small>
-                          </p>
-                        ))}
-                      </details>
-                    )}
                   </section>
-                  <div className="evSide">
+                )}
+                <Improvements {...props} history={false} refresh={refresh} />
+                <div className={hasObjectives ? "evGrid" : undefined}>
+                  {hasObjectives && (
                     <section>
-                      <h3>Improvement review</h3>
-                      {view.assessment.map((n) => (
-                        <p key={n}>{n}</p>
+                      {lead && (
+                        <CardHeading
+                          title="Current objectives"
+                          count={view.plan.length}
+                        />
+                      )}
+                      {view.plan.map((item) => (
+                        <article key={item.key}>
+                          <small>
+                            {item.status} · {view.labels[item.goal]}
+                          </small>
+                          <h4>{item.title}</h4>
+                          <p>{item.evidence}</p>
+                          <p>{item.action}</p>
+                          <small>Success criteria · {item.criteria}</small>
+                          {item.review && (
+                            <ProblemAdvice review={item.review} />
+                          )}
+                          {item.review_pending && (
+                            <small>
+                              Model review queued · One request when the
+                              schedule allows.
+                            </small>
+                          )}
+                          {item.review_deferred && (
+                            <small>
+                              Evidence changed since the last review. See
+                              Problem reviews in History.
+                            </small>
+                          )}
+                          {view.studies
+                            .filter((s) => s.key === item.key)
+                            .map((s) => (
+                              <button
+                                className="link"
+                                key={s.id}
+                                onClick={() => experiment(s.id)}
+                              >
+                                Study #{s.id} · {label(s.state)}{" "}
+                                <ArrowUpRight />
+                              </button>
+                            ))}
+                          {item.usage && (
+                            <small>
+                              Matching experiments in 30 days ·{" "}
+                              {item.usage.runs} runs · {item.usage.requests}{" "}
+                              requests · {duration(item.usage.seconds)} ·{" "}
+                              {item.usage.tokens == null
+                                ? "Tokens unknown"
+                                : item.usage.tokens + " tokens"}
+                            </small>
+                          )}
+                          {item.settings ? (
+                            <DiscoveryHarness
+                              update={activate}
+                              suggestion={{
+                                version: view.version,
+                                settings: item.settings,
+                              }}
+                            />
+                          ) : (
+                            <button
+                              className="link"
+                              onClick={
+                                item.key === "integrity"
+                                  ? integrity
+                                  : item.key === "batch"
+                                    ? () => experiment("all")
+                                    : requests
+                              }
+                            >
+                              {item.key === "integrity"
+                                ? "Inspect integrity"
+                                : item.key === "batch"
+                                  ? "Review trial"
+                                  : "Review requests"}{" "}
+                              <ArrowUpRight />
+                            </button>
+                          )}
+                        </article>
                       ))}
-                      <button
-                        className="link"
-                        onClick={() => select("Progress")}
-                      >
-                        Compare outcomes <ArrowUpRight />
-                      </button>
+                      {view.suspended.length > 0 && (
+                        <details>
+                          <summary>Suspended · {view.suspended.length}</summary>
+                          {view.suspended.map((i) => (
+                            <p key={i.key}>
+                              <strong>{i.title}</strong> · {i.evidence}
+                              <small>
+                                {view.mandate.goals.find((g) => g.id === i.goal)
+                                  ?.enabled
+                                  ? i.action
+                                  : "Priority paused."}
+                              </small>
+                            </p>
+                          ))}
+                        </details>
+                      )}
                     </section>
-                    <section>
-                      <h3>Priorities · 30 days</h3>
-                      <small>Experiment requests in mandate order</small>
-                      {view.mandate.goals.map(({ id, enabled }) => (
-                        <div className="evCount" key={id}>
-                          <span>
-                            {view.labels[id]}
-                            {!enabled && " · paused"}
-                          </span>
-                          <strong>{view.effort[id].requests}</strong>
-                        </div>
-                      ))}
-                      <button
-                        className="link"
-                        onClick={() => select("Mandate")}
-                      >
-                        Edit priorities <ArrowUpRight />
-                      </button>
-                    </section>
-                  </div>
+                  )}
+                  <section>
+                    <CardHeading title="Improving Discovery" />
+                    <button className="link" onClick={() => experiment("all")}>
+                      Experiments <ArrowUpRight />
+                    </button>
+                    {view.assessment.map((n) => (
+                      <p key={n}>{n}</p>
+                    ))}
+                    <button className="link" onClick={() => select("Progress")}>
+                      Compare outcomes <ArrowUpRight />
+                    </button>
+                  </section>
                 </div>
               </>
             )}
-            {tab === "Progress" && (
+            {!study && tab === "Progress" && (
               <>
+                {metrics && <Quality data={metrics} />}
+                <button className="link" onClick={() => experiment("all")}>
+                  Experiments <ArrowUpRight />
+                </button>
+
                 <LiveAudits
                   audit={view.audit}
                   conversation={conversation}
                   settings={settings}
                   refresh={refresh}
                 />
-                <Progress view={view} overview={overview} />
+                <Progress view={view} requests={requests} />
+                {metrics && info.schedule_status && (
+                  <ScheduleStatus
+                    info={info}
+                    running={running}
+                    resume={props.resume}
+                    last={metrics.last_run}
+                  />
+                )}
               </>
             )}
-            {tab === "Experiments" && (
+            {study && (
               <>
+                {study !== "all" && (
+                  <button onClick={() => experiment("all")}>
+                    Show all experiments
+                  </button>
+                )}
+                {dashboard && (
+                  <Pilot
+                    view={dashboard}
+                    running={running}
+                    info={info}
+                    settings={settings}
+                    update={update}
+                  />
+                )}
                 <HistoryTrial
                   view={view}
                   refresh={refresh}
@@ -1308,57 +1651,84 @@ export function Evolution({
                   }}
                 />
                 <Studies
-                  view={view}
+                  view={
+                    study === "all"
+                      ? view
+                      : {
+                          ...view,
+                          studies: view.studies.filter((s) => s.id === study),
+                        }
+                  }
                   info={info}
                   settings={settings}
                   activate={activate}
                 />
-                <section>
-                  <h3>Current Discovery evaluations</h3>
-                  <p>
-                    {info.config.schedule?.evaluate
-                      ? "Scheduled benchmarks enabled."
-                      : "Scheduled benchmarks off. Existing results remain available."}
-                  </p>
-                  {view.evaluations.map((r) => (
-                    <div key={r.job} className="evCount">
-                      <strong>{r.job}</strong>
-                      <span>
-                        {r.result
-                          ? r.result.regressions.length
-                            ? "Regression · " + r.result.regressions.join(", ")
-                            : r.result.misses.length
-                              ? "Below target · " + r.result.misses.join(", ")
-                              : "Full scores"
-                          : r.done + " / " + r.total + " requests"}
-                      </span>
-                    </div>
-                  ))}
-                  <button className="link" onClick={overview}>
-                    Review checks and batch trials <ArrowUpRight />
-                  </button>
-                </section>
+                {dashboard && (
+                  <Evaluations
+                    local={local}
+                    update={activate}
+                    open={integrity}
+                    watch={dashboard.evaluations}
+                    status={info.schedule_status}
+                  />
+                )}
+                {metrics && (
+                  <details>
+                    <summary>Benchmarks</summary>
+                    <Benchmarks
+                      runs={metrics.benchmarks}
+                      saved={(benchmarks) =>
+                        setMetrics({ ...metrics, benchmarks })
+                      }
+                    />
+                  </details>
+                )}
                 <Journal key="experiments" view={view} experiments />
               </>
             )}
-            {tab === "History" && <Journal key="history" view={view} />}
-            {tab === "Mandate" && (
-              <Mandate
-                view={view}
-                save={async (goals) => {
-                  ++sequence.current;
-                  const data = await call(
-                    "save_mandate",
-                    project,
-                    source,
-                    view.mandate.revision,
-                    goals,
-                  );
-                  ++sequence.current;
-                  show(data);
-                  warn("");
-                }}
-              />
+            {!study && tab === "History" && (
+              <>
+                {showRequests && !dashboard && <p>Loading request history…</p>}
+                {!showRequests && (
+                  <Improvements {...props} history refresh={refresh} />
+                )}
+                {dashboard && (
+                  <RequestEvidence
+                    expanded={showRequests}
+                    view={dashboard}
+                    open={open}
+                    conversation={conversation}
+                    running={running}
+                    update={update}
+                  />
+                )}
+                {showRequests && (
+                  <Improvements {...props} history refresh={refresh} />
+                )}
+                <Journal key="history" view={view} />
+              </>
+            )}
+            {priorities && (
+              <Dialog title="Edit priorities" close={() => edit(false)}>
+                <div className="scroll pad">
+                  <Mandate
+                    view={view}
+                    save={async (goals) => {
+                      ++sequence.current;
+                      const data = await call(
+                        "save_mandate",
+                        project,
+                        source,
+                        view.mandate.revision,
+                        goals,
+                      );
+                      ++sequence.current;
+                      show(data);
+                      warn("");
+                    }}
+                  />
+                </div>
+              </Dialog>
             )}
           </>
         )}

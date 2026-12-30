@@ -110,7 +110,7 @@ def preview(app, key, version, text):
         and report["classification"] == "Skill improvement"
         and version == report["version"] == discovery.version(rows, report)
         and app.discovery_bucket(key, version, report, rows) in ("verify", "inbox", "followup"),
-        "This draft is no longer current. Refresh Discoveries before saving.",
+        "This draft is no longer current. Refresh Evolution before saving.",
     )
     path = destination(state, text)
     root = path.parent.parent

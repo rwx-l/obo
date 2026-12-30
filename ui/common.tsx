@@ -8,6 +8,7 @@ import {
   type CodexStatus,
   type Info,
 } from "./api";
+import { Help } from "./about";
 import { ScheduleSettings, scheduledTests } from "./automatic";
 
 export function Dialog({
@@ -104,11 +105,17 @@ function connection(cfg: Partial<Config>) {
 
 export function Settings({
   info,
+  tutorial,
   draft,
   close,
   activate,
   deleted,
+  files,
+  report,
 }: {
+  tutorial: () => void;
+  files: () => void;
+  report: () => void;
   info: Info;
   draft: Draft;
   close: () => void;
@@ -124,6 +131,7 @@ export function Settings({
       review: "off",
       evaluate: false,
       audit: false,
+      recheck_empty: false,
       experiments: "off",
     }));
   }
@@ -164,6 +172,21 @@ export function Settings({
     resetConsent();
   }
   const blocked = cfg.missing.some((k) => ["project", "source"].includes(k));
+  const permissions = [];
+  if (schedule.mode === "automatic") {
+    permissions.push("automatic scans");
+    if (schedule.review && schedule.review !== "off")
+      permissions.push("source reviews");
+  }
+  if (schedule.evaluate) permissions.push("synthetic evaluations");
+  if (schedule.audit)
+    permissions.push("live audits of sampled inputs and replies");
+  if (schedule.experiments && schedule.experiments !== "off")
+    permissions.push("scheduled problem reviews and model comparisons");
+  if (schedule.recheck_empty)
+    permissions.push("rechecking previously scanned exchanges");
+  if (schedule.experiments === "trial")
+    permissions.push("automatic batch trials");
   return (
     <Dialog
       title={first ? "Set up Obo" : "Project settings"}
@@ -175,6 +198,9 @@ export function Settings({
             ? "Obo filled in the folders it could find. Check the paths before indexing."
             : "Saved folders stay in use until you change them. Use a default to switch back."}
         </p>
+        <button className="link" onClick={tutorial}>
+          Start tutorial <ChevronRight />
+        </button>
         {(["project", "source"] as const).map((k, i) => {
           const label = ["Project", "Codex history"][i];
           const suggested = k === "project" ? undefined : cfg.defaults[k];
@@ -252,6 +278,15 @@ export function Settings({
             </div>
           );
         })}
+        {!first && (
+          <div className="row">
+            <button onClick={files}>Agent files</button>
+            <small>
+              Inspect instructions, manage harnesses and check integrity for the
+              active project.
+            </small>
+          </div>
+        )}
         <h3>Local Library</h3>
         <p>
           Obo keeps skills here across projects. Project copies are separate.
@@ -329,6 +364,7 @@ export function Settings({
           change={scheduleDiscovery}
           connected={mode !== "off"}
         />
+        {!first && <Help info={info} report={report} library={files} />}
         {!first && (
           <Fold title="Manage local data">
             <p>
@@ -371,15 +407,9 @@ export function Settings({
         <span>
           {blocked
             ? "Change or remove unavailable folders to continue."
-            : schedule.audit
-              ? "Saving authorises scheduled requests including live audits of sampled inputs and replies."
-              : schedule.mode === "automatic"
-                ? schedule.review && schedule.review !== "off"
-                  ? "Saving authorises automatic scans and source reviews. Edits require approval."
-                  : "Saving authorises automatic model requests for pending history."
-                : scheduledTests(schedule)
-                  ? "Saving authorises automatic model requests for synthetic evaluations."
-                  : "Local data stays in your private state directory."}
+            : permissions.length
+              ? "Saving allows " + permissions.join(", ") + "."
+              : "Local data stays in your private state directory."}
         </span>
         <button
           className="primary"
@@ -405,6 +435,7 @@ export function Settings({
                     : schedule),
                   evaluate: !!schedule.evaluate,
                   audit: !!schedule.audit,
+                  recheck_empty: !!schedule.recheck_empty,
                   experiments: schedule.experiments ?? "off",
                   daily:
                     schedule.mode === "automatic" || scheduledTests(schedule)

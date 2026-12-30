@@ -186,8 +186,8 @@ def test_step_editor_in_library(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Harnesses")
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).first.click()
         click("Select exchanges")

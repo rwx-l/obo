@@ -25,6 +25,273 @@ from .support import (
 playwright = pytest.importorskip("playwright.sync_api")
 
 
+def test_two_workspaces_open_on_evolution(workspace):
+    from .test_configuration import configuration_page
+
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(workspace.app, None).invoke)
+        nav = page.get_by_role("navigation")
+        playwright.expect(nav.get_by_role("button", name="Evolution")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        playwright.expect(nav.locator("button[aria-pressed]")).to_have_text(["Evolution", "Codex"])
+        assert not nav.get_by_role("button", name="More").count()
+        assert not page.get_by_label("Codex terminal").count()
+        page.get_by_role("heading", name="Weekly briefing").wait_for()
+        assert page.locator(".evTabs button").all_text_contents() == [
+            "Direction",
+            "Progress",
+            "History",
+        ]
+        assert not workspace.calls
+        browser.close()
+
+
+def test_direction_help_stays_inside_each_card(workspace):
+    from .test_configuration import configuration_page
+
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(workspace.app, None).invoke)
+        page.get_by_role("heading", name="Weekly briefing").wait_for()
+        assert not page.get_by_role("button", name="Guide", exact=True).count()
+        for title, phrase in (
+            ("Weekly briefing", "no weekly deadline"),
+            ("Needs attention", "pending exchanges"),
+            ("Improving Discovery", "Compare outcomes"),
+        ):
+            card = page.locator("section").filter(
+                has=page.get_by_role("heading", name=title, exact=True)
+            )
+            toggle = card.get_by_role("button", name="Explain " + title)
+            playwright.expect(toggle).to_have_attribute("aria-expanded", "false")
+            toggle.click()
+            playwright.expect(toggle).to_have_attribute("aria-expanded", "true")
+            note = card.get_by_role("note")
+            playwright.expect(note).to_contain_text(phrase)
+            assert toggle.get_attribute("aria-controls") == note.get_attribute("id")
+            playwright.expect(page.get_by_role("dialog")).to_have_count(0)
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / f"help-{title}.png")
+            if title == "Needs attention":
+                toggle.click()
+            else:
+                page.keyboard.press("Escape")
+            playwright.expect(note).to_be_hidden()
+            playwright.expect(toggle).to_be_focused()
+        assert not workspace.calls
+        browser.close()
+
+
+def open_docs(page):
+    page.get_by_role("navigation").get_by_role("button", name="Docs").click()
+    return page.get_by_role("dialog", name="User manual")
+
+
+def test_docs_opens_the_offline_manual_and_returns_to_the_tutorial(workspace):
+    from .test_configuration import configuration_page
+
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(workspace.app, None).invoke)
+        manual = open_docs(page)
+        manual.get_by_role("heading", name="Start here").wait_for()
+        topics = manual.get_by_role("group", name="Manual topics")
+        topics.get_by_role("button", name="Weekly briefing", exact=True).click()
+        manual.get_by_role("heading", name="Weekly briefing", exact=True).wait_for()
+        if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+            page.screenshot(path=Path(directory) / "manual-briefing.png")
+        playwright.expect(manual).to_contain_text("today and the previous six days")
+        manual.get_by_role("article").get_by_role(
+            "button", name="Needs attention", exact=True
+        ).click()
+        playwright.expect(manual).to_contain_text("Investigate")
+        search = manual.get_by_role("searchbox", name="Search manual")
+        search.fill("weekly verification")
+        topics.get_by_role("button", name="Awaiting verification", exact=True).click()
+        playwright.expect(manual).to_contain_text("Problem recurred")
+        playwright.expect(manual).to_contain_text("Inconclusive")
+        if directory:
+            page.screenshot(path=Path(directory) / "manual-verification.png")
+        manual.get_by_role("button", name="Back", exact=True).click()
+        manual.get_by_role("heading", name="Needs attention", exact=True).wait_for()
+        for row in topics.get_by_role("button").all():
+            row.click()
+            article = manual.get_by_role("article")
+            playwright.expect(article).to_have_accessible_name(row.inner_text())
+            assert article.evaluate("el => el.scrollWidth <= el.clientWidth")
+            if directory and row.inner_text() == "Needs attention":
+                article.get_by_role("table").scroll_into_view_if_needed()
+                page.screenshot(path=Path(directory) / "manual-attention.png")
+        page.keyboard.press("Escape")
+        playwright.expect(page.get_by_role("button", name="Docs")).to_be_focused()
+        open_docs(page).get_by_role("button", name="Start tutorial").click()
+        tour = page.get_by_role("dialog", name="Using Obo")
+        tour.get_by_role("button", name="Verify results").click()
+        tour.get_by_label("Outcome").select_option("worked")
+        tour.get_by_role("button", name="User manual").click()
+        manual.get_by_role("heading", name="Awaiting verification", exact=True).wait_for()
+        playwright.expect(page.locator('[role="dialog"]:visible')).to_have_count(1)
+        manual.get_by_role("button", name="Back to tutorial").click()
+        playwright.expect(tour.get_by_label("Outcome")).to_have_value("worked")
+        assert not workspace.calls
+        browser.close()
+
+
+def test_using_obo_walkthrough_keeps_practice_decisions_out_of_the_project(workspace):
+    from .test_configuration import configuration_page
+    from .test_evolution import read
+
+    before = read(workspace)["mandate"]
+    pending = workspace.app.scan_batch()["refs"]
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(workspace.app, None).invoke)
+        page.get_by_role("heading", name="Weekly briefing").wait_for()
+        open_docs(page).get_by_role("button", name="Start tutorial").click()
+        tour = page.get_by_role("dialog", name="Using Obo")
+        frame = tour.bounding_box()
+        footer = tour.locator("footer").bounding_box()
+
+        def button(name):
+            return tour.get_by_role("button", name=name, exact=True)
+
+        def chapter(name):
+            playwright.expect(tour.get_by_role("heading", name=name, exact=True)).to_be_visible()
+            assert tour.bounding_box() == frame
+            assert tour.locator("footer").bounding_box() == footer
+            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
+                page.screenshot(path=Path(directory) / f"tutorial-{name}.png")
+
+        chapter("Understand Evolution")
+        button("Next").click()
+        chapter("Set your priorities")
+        button("Move Reduce human intervention up").click()
+        button("Save priorities").click()
+        chapter("Discover opportunities")
+        playwright.expect(button("Preview discovery")).to_be_disabled()
+        tour.get_by_label("Tuesday", exact=False).uncheck()
+        button("Preview discovery").click()
+        playwright.expect(tour).not_to_contain_text("private meeting notes")
+        button("Back").click()
+        playwright.expect(tour.get_by_label("Tuesday", exact=False)).not_to_be_checked()
+        button("Preview discovery").click()
+        button("Analyse").click()
+        chapter("Review improvements")
+        button("Accept").click()
+        tour.get_by_text("Accepted", exact=True).wait_for()
+        button("Apply").click()
+        chapter("Verify results")
+        playwright.expect(button("Save outcome")).to_be_disabled()
+        tour.get_by_label("Outcome").select_option("worked")
+        button("Save outcome").click()
+        chapter("Measure progress")
+        tour.get_by_text("Resolved", exact=True).wait_for()
+        tour.get_by_label("Did this request meet its goal?").select_option("missed")
+        playwright.expect(tour).to_contain_text("3 / 4")
+        button("Next").click()
+        chapter("Manage autonomy")
+        tour.get_by_label("Automatic discovery").select_option("automatic")
+        playwright.expect(tour).to_contain_text("existing and future")
+        button("Next").click()
+        chapter("Use Codex")
+        button("Finish").click()
+        playwright.expect(tour).to_have_count(0)
+        assert read(workspace)["mandate"] == before
+        assert workspace.app.scan_batch()["refs"] == pending
+        assert workspace.app.config["schedule"]["mode"] == "manual"
+        assert not workspace.calls and not workspace.app.reviews()
+        assert not workspace.app.overview()["executions"]
+        browser.close()
+
+
+def test_tutorial_chapters_open_directly_and_return_to_the_current_view(workspace):
+    from .test_configuration import configuration_page
+
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(workspace.app, None).invoke)
+        progress = page.get_by_role("button", name="Progress", exact=True)
+        progress.click()
+        open_docs(page).get_by_role("button", name="Start tutorial").click()
+        tour = page.get_by_role("dialog", name="Using Obo")
+        chapters = tour.get_by_role("group", name="Chapters").get_by_role("button")
+        playwright.expect(chapters).to_have_count(8)
+        for index in reversed(range(8)):
+            entry = chapters.nth(index)
+            entry.click()
+            playwright.expect(entry).to_have_attribute("aria-current", "step")
+            playwright.expect(tour.get_by_role("heading", level=3)).to_have_text(
+                entry.get_attribute("aria-label")
+            )
+        page.keyboard.press("Escape")
+        playwright.expect(tour).to_have_count(0)
+        playwright.expect(progress).to_have_attribute("aria-pressed", "true")
+        browser.close()
+
+
+def test_standalone_proposal_is_visible_from_codex_and_can_be_undone(tmp_path):
+    from .test_configuration import configuration_page
+
+    f = Fixture(tmp_path)
+    try:
+        f.setup()
+        f.proposal()
+        f.calls.clear()
+        with playwright.sync_playwright() as pw:
+            browser, page = configuration_page(pw, Bridge(f.app, None).invoke)
+            page.get_by_role("button", name="Codex", exact=True).click()
+            page.get_by_role("navigation").get_by_title("Needs attention").wait_for()
+            page.get_by_role("button", name="Evolution").click()
+            page.locator("button.finding").filter(has_text="Proposed").click()
+            page.get_by_role("button", name="Accept", exact=True).click()
+            page.get_by_role("button", name="Apply", exact=True).click()
+            page.get_by_text("Follow-up · untested").wait_for()
+            assert NEW in f.path.read_text()
+            page.get_by_role("button", name="Back to Direction").click()
+            page.get_by_role("heading", name="Awaiting verification").wait_for()
+            page.get_by_role("button", name="Explain Awaiting verification").click()
+            playwright.expect(page.get_by_role("note")).to_contain_text("fresh session")
+            playwright.expect(page.get_by_role("dialog")).to_have_count(0)
+            page.get_by_role("button", name="History", exact=True).click()
+            page.locator("button.finding").filter(has_text="release").first.click()
+            page.get_by_role("button", name="Undo", exact=True).click()
+            page.get_by_text("undone", exact=True).wait_for()
+            assert OLD in f.path.read_text() and not f.calls
+            browser.close()
+    finally:
+        f.app.close()
+
+
+def test_evolution_shows_work_when_it_exists(workspace):
+    from .test_configuration import configuration_page
+
+    app = workspace.app
+    with playwright.sync_playwright() as pw:
+        browser, page = configuration_page(pw, Bridge(app, None).invoke)
+
+        def click(name):
+            page.get_by_role("button", name=name, exact=True).click()
+
+        click("Evolution")
+        page.get_by_text("Review 2 pending exchanges").wait_for()
+        assert not page.locator(".scores, .pilot, .timeRow").count()
+        assert not page.get_by_role("heading", name="Evidence").count()
+        click("Evolution")
+        page.get_by_text("No active objectives.", exact=False).wait_for()
+        assert not page.get_by_text("Current objectives", exact=False).count()
+        click("Experiments")
+        page.get_by_text("Local checks only", exact=True).wait_for()
+        assert not page.locator(".evCount").count()
+        assert not workspace.calls
+
+        app.sender = lambda *_: {"patterns": []}
+        app.analyse_scan(app.preview_scan(app.scan_batch()["refs"])["token"])
+        click("History")
+        page.get_by_text("Live requests · Latest 1").click()
+        page.locator(".overview details details summary").filter(has_text="· scan ·").click()
+        page.get_by_label("Did this request meet its goal?").select_option("met")
+        click("Direction")
+        page.get_by_text("1 / 1 rated goals met", exact=False).wait_for()
+        browser.close()
+
+
 @pytest.mark.skipif(not Path("obo/assets/app.js").exists(), reason="Build UI first")
 def test_window(tmp_path, monkeypatch):
     fixture = Fixture(tmp_path)
@@ -103,6 +370,20 @@ def test_window(tmp_path, monkeypatch):
             assert not fixture.app.config and not fixture.app.report
             page.locator('[data-picker="source"]').click()
             page.get_by_text(str(alternate), exact=True).wait_for()
+            setup = page.get_by_role("dialog", name="Set up Obo")
+            panel = setup.locator(".scroll").first
+            panel.evaluate("el => el.scrollTop = 35")
+            position = panel.evaluate("el => el.scrollTop")
+            click("Start tutorial")
+            screenshot("setup-tutorial")
+            playwright.expect(setup).to_be_hidden()
+            playwright.expect(page.locator('[role="dialog"]:visible')).to_have_count(1)
+            click("Next")
+            click("Close tutorial")
+            playwright.expect(setup.get_by_role("button", name="Start tutorial")).to_be_focused()
+            assert panel.evaluate("el => el.scrollTop") == position
+            page.get_by_text(str(alternate), exact=True).wait_for()
+            assert not fixture.app.config and fixture.app.report is None
             page.locator(".path").nth(1).get_by_text("Use default").click()
             page.get_by_text(str(fixture.source), exact=True).wait_for()
             page.get_by_role("heading", name="Local Library").wait_for()
@@ -136,9 +417,10 @@ def test_window(tmp_path, monkeypatch):
             click("Save and index")
             page.get_by_role("dialog").wait_for(state="detached")
             assert not fixture.app.config["worktrees"]
-            click("More")
-            click("Conversations")
-            click("Skill context")
+            click("Evolution")
+            click("Direction")
+            click("Find evidence")
+            page.locator(".turn.focused").get_by_text("Skill context").click()
             page.get_by_text("What could have shaped this turn?").wait_for()
             screenshot("inventory")
             click("Inspect external instructions")
@@ -157,8 +439,9 @@ def test_window(tmp_path, monkeypatch):
                 """document.querySelector('[aria-label="Your assessment"]').value === 'Followed'"""
             )
             screenshot("instructions")
-            click("More")
-            click("Conversations")
+            click("Evolution")
+            click("Direction")
+            click("Find evidence")
             page.get_by_label("Search conversations").fill("spdx-json")
             click("Search")
             page.locator("main mark").first.wait_for()
@@ -196,9 +479,10 @@ def test_window(tmp_path, monkeypatch):
             click("Undo")
             page.get_by_text("undone", exact=True).first.wait_for()
             assert OLD in fixture.path.read_text()
-            click("More")
-            click("Conversations")
-            click("Skill context")
+            click("Evolution")
+            click("Direction")
+            click("Find evidence")
+            page.locator(".turn.focused").get_by_text("Skill context").click()
             click("external · File read")
             page.get_by_text("Transcript paths are never opened directly.", exact=False).wait_for()
             assert not page.get_by_role("button", name="Register with Obo").count()
@@ -252,8 +536,9 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).first.click()
 
-            click("More")
-            click("Conversations")
+            click("Evolution")
+            click("Direction")
+            click("Find evidence")
             page.locator(".turn").first.wait_for()
             click("Settings")
             selector = page.get_by_label("Model connection")
@@ -267,8 +552,8 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             assert selector.input_value() == "codex"
             selector.select_option("off")
             click("Close")
-            click("More")
-            click("Library")
+            click("Settings")
+            click("Agent files")
             click("Skills")
             page.locator(".configuration .result").filter(has_text="audit/SKILL.md").click()
             click("Open in Skills")
@@ -277,8 +562,8 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             assert not page.locator("aside .result:visible").count()
             click("Show all turns")
             page.locator(".caption", has_text="Recent turns").wait_for()
-            click("More")
-            click("Library")
+            click("Settings")
+            click("Agent files")
             click("Skills")
             page.locator(".configuration .result").filter(has_text="release/SKILL.md").click()
             click("Open in Skills")
@@ -313,7 +598,9 @@ def test_subscription_settings_and_preview(tmp_path, monkeypatch):
             assert "API use" not in dialog.inner_text()
             click("Back")
             click("Skip review")
-            page.get_by_text("0 selected", exact=True).wait_for()
+            page.locator(".turn.focused").wait_for()
+            assert not page.locator("footer:visible").count()
+            assert not page.get_by_role("button", name="Selected", exact=True).count()
             assert not fixture.app.reviews() and not fixture.calls
             click("Select")
             click("Review skill")
@@ -365,15 +652,9 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
-            page.get_by_role("heading", name="Discoveries", exact=True).wait_for()
+            click("Evolution")
             nav = page.get_by_role("navigation")
-            assert nav.get_by_role("button", name="Conversations").count() == 0
-            click("More")
-            nav.get_by_role("button", name="Improvement history").wait_for()
-            assert not nav.get_by_role("button", name="Skills", exact=True).count()
-            nav.get_by_role("button", name="Library", exact=True).wait_for()
-            page.keyboard.press("Escape")
+            assert not nav.get_by_role("button", name="More").count()
             page.get_by_role("button", name="Review 1 pending exchange").wait_for()
             conversation(f, "second", skill=f.path)
             page.clock.fast_forward(301000)
@@ -414,15 +695,13 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             assert not page.get_by_role("progressbar").count()
             page.clock.fast_forward(10000)
             assert not page.get_by_text("1 new discovery.", exact=False).count()
-            assert not page.get_by_role("button", name="Analysis history").count()
-            click("Discovery options")
-            click("Analysis history")
-            history = page.get_by_role("dialog", name="Analysis history")
-            history.get_by_text("2 of 2 analysed", exact=True).wait_for()
-            history.get_by_text("1 pattern", exact=False).wait_for()
-            history.get_by_text("API rate limit", exact=False).wait_for()
-            history.get_by_role("button", name="Close").click()
-            page.get_by_text("2 conversations", exact=True).first.wait_for()
+            click("History")
+            history = page.locator("details").filter(has_text="2 of 2 analysed")
+            history.locator("summary").click()
+            history.get_by_text("1 pattern", exact=False).first.wait_for()
+            history.get_by_text("API rate limit", exact=False).first.wait_for()
+            click("Direction")
+            page.locator("button.finding").filter(has_text="Investigate").first.click()
             report = page.get_by_role("region", name="Discovery assessment")
             finding = page.get_by_role("region", name="Scan finding")
             playwright.expect(finding).to_contain_text(PACKAGE_OBSERVATION)
@@ -441,7 +720,7 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             assert not evidence.get_by_role("checkbox").count()
             assert "of 2 selected" not in evidence.inner_text()
             page.get_by_text("pip install pytest", exact=True).first.wait_for()
-            assert "compatibility jobs" not in page.locator(".results").first.inner_text()
+            assert "compatibility jobs" not in page.locator("header h2").first.inner_text()
             assert page.get_by_text("Cited in assessment").count() == 2
             page.get_by_text("File read · L3").first.wait_for()
             if directory := os.getenv("OBO_TEST_CAPTURE", ""):
@@ -450,9 +729,9 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             click("Still an issue")
             step = page.get_by_role("textbox", name="Next action")
             step.fill(" ")
-            assert page.get_by_role("button", name="Move to Suggested Improvements").is_disabled()
+            assert page.get_by_role("button", name="Confirm improvement").is_disabled()
             step.fill("Use uv in the main installation job.")
-            click("Move to Suggested Improvements")
+            click("Confirm improvement")
             step = page.get_by_role("region", name="Confirmed improvement")
             step.get_by_role("heading", name="Recommended change").wait_for()
             playwright.expect(
@@ -470,10 +749,11 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             editor.fill(updated)
             click("Save next step")
             step.get_by_text(updated).wait_for()
-            search = page.get_by_role("searchbox")
-            search.fill("NIGHTLY-CI")
+            click("Back to Direction")
+            click("History")
+            page.get_by_role("searchbox", name="Search improvements").fill("NIGHTLY-CI")
+            page.locator("button.finding").filter(has_text="Review change").first.click()
             step.get_by_text(updated).wait_for()
-            search.fill("")
             click("Discuss fix")
             dialog = page.get_by_role("dialog", name="Discuss fix")
             consent = dialog.get_by_role("checkbox", name="Include my saved next step", exact=False)
@@ -514,35 +794,30 @@ def test_discoveries_open_locally_and_investigate_only_on_approval(tmp_path):
             assert "of 2 selected" not in evidence.inner_text()
             click("More actions")
             page.get_by_role("button", name="Diagnose separately…").wait_for()
-            click("Move back to Problems encountered")
+            click("Reassess finding")
             click("Still an issue")
             assert page.get_by_role("textbox", name="Next action").input_value() == updated
-            click("Move to Suggested Improvements")
+            click("Confirm improvement")
             step.get_by_role("heading", name="Recommended change").wait_for()
             assert len(f.calls) == 1
             assert not page.get_by_role("button", name="Mark resolved").count()
             click("More actions")
-            click("Move back to Problems encountered")
+            click("Reassess finding")
             page.get_by_role("button", name="Still an issue").wait_for()
             click("More actions")
             click("Dismiss pattern")
-            click("Suggested Improvements")
-            page.get_by_text("Nothing needs your attention").wait_for()
-            assert not page.get_by_role("main").get_by_role("button").count()
-            assert not page.get_by_role("searchbox").count()
-            assert not page.get_by_role("button", name="Resolved").count()
-            click("Discovery options")
-            click("Archived discoveries")
-            page.get_by_role("button", name="Restore pattern").wait_for()
-            assert not report.is_visible()
-            assert not page.get_by_role("button", name="Diagnose separately…").count()
-            search = page.get_by_role("searchbox", name="Search Archived discoveries")
+            click("Back to History")
+            click("Direction")
+            page.get_by_text("No findings need a decision.").wait_for()
+            click("History")
+            search = page.get_by_role("searchbox", name="Search improvements")
             search.fill("unrelated")
-            page.get_by_text("No matching discoveries").wait_for()
+            page.get_by_text("No matches.").wait_for()
             search.fill("PREFER UV")
+            page.locator("button.finding").filter(has_text="Dismissed").first.click()
+            assert not report.is_visible()
             assert len(f.calls) == 1
             click("Restore pattern")
-            click("Problems encountered")
             page.get_by_text("Supporting evidence", exact=True).click()
             click("More actions")
             click("Diagnose separately…")
@@ -619,7 +894,7 @@ def test_discovery_selection_spans_pages_and_one_approval_runs_the_queue(tmp_pat
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
+            click("Evolution")
             click("Review 15 pending exchanges")
             page.get_by_text("15 of 15 selected").wait_for()
             click("Clear selection")
@@ -651,6 +926,7 @@ def test_discovery_selection_spans_pages_and_one_approval_runs_the_queue(tmp_pat
             assert "Example " + excluded not in json.dumps(f.calls)
             assert f.app.scan_batch()["items"][0]["text"] == "Example " + excluded
             assert f.app.discoveries()[0]["count"] == 15
+            page.locator("button.finding").filter(has_text="Investigate").first.click()
             page.get_by_text("The model matched an earlier pattern", exact=False).wait_for()
             page.get_by_text("Supporting evidence", exact=True).click()
             assert page.get_by_role("button", name="Open citation", exact=False).count() == 3
@@ -663,11 +939,9 @@ def test_discovery_selection_spans_pages_and_one_approval_runs_the_queue(tmp_pat
             # An inbox from before automatic assessments still has its original evidence.
             with f.app.db:
                 f.app.db.execute("DELETE FROM discovery_assessments")
-            click("More")
-            click("Conversations")
-            click("Discoveries")
-            click("Discovery options")
-            click("Archived discoveries")
+            click("Back to Direction")
+            click("History")
+            page.locator("button.finding").filter(has_text="Earlier analysis").first.click()
             page.get_by_text("Assess this discovery").wait_for()
             click("Preview assessment")
             dialog.get_by_text("Discovery assessment", exact=False).first.wait_for()
@@ -683,7 +957,7 @@ def test_discovery_selection_spans_pages_and_one_approval_runs_the_queue(tmp_pat
             click("Analyse")
             page.get_by_role("region", name="Discovery assessment").wait_for()
             assert json.loads(f.calls[-1]["messages"][1]["content"]) == filtered
-            page.locator(".results").get_by_text("Instruction improvement").wait_for()
+            assert f.app.discoveries()[0]["classification"] == "Instruction improvement"
             assert len(f.calls) == 3
             assert f.app.scan_batch()["pending"] == 1
             f.app.sender = lambda _, data: {
@@ -736,14 +1010,15 @@ def test_discuss_fix_keeps_context_and_draft_after_failure(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
-            click("Review discoveries")
+            click("Evolution")
+            click("Refresh")
+            page.locator("button.finding").filter(has_text="Investigate").first.click()
             click("Discuss fix")
             dialog = page.get_by_role("dialog", name="Discuss fix")
             dialog.get_by_text("What can we verify from the current setup?").wait_for()
             assert "compatibility jobs" not in dialog.inner_text()
             dialog.get_by_text("Current Obo navigation").click()
-            dialog.get_by_text("Obo opens Overview.", exact=False).wait_for()
+            dialog.get_by_text("Obo opens Evolution for findings", exact=False).wait_for()
             draft = dialog.get_by_role("textbox", name="Message")
             draft.fill("How about the fallback job?")
             click("Preview request")
@@ -832,10 +1107,10 @@ def test_discovery_review_and_verification(tmp_path, resolved):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
-            click("Problems encountered")
+            click("Evolution")
+            page.locator("button.finding").filter(has_text="Investigate").first.click()
             click("Still an issue")
-            click("Move to Suggested Improvements")
+            click("Confirm improvement")
             step = page.get_by_role("region", name="Confirmed improvement")
             step.get_by_role("heading", name="Recommended change").wait_for()
             headers = page.locator(".inboxDetails > details > summary")
@@ -892,30 +1167,32 @@ def test_discovery_review_and_verification(tmp_path, resolved):
             click("Close")
             assert not page.get_by_role("button", name="Verification queue", exact=True).count()
             assert not page.get_by_role("button", name="Mark resolved").count()
-            click("Metrics" if resolved else "Discovery options")
-            click("Verification queue")
+            click("Back to Direction")
+            page.locator("button.finding").filter(has_text="Verify fix").first.click()
             page.get_by_text("Check in a fresh session").wait_for()
             page.get_by_label("Outcome").select_option("inconclusive")
             page.get_by_placeholder("Observation").fill("Need another run.")
             click("Save outcome")
             page.get_by_text("Follow-up · inconclusive").wait_for()
-            click("Suggested Improvements")
-            click("Discovery options")
-            click("Verification queue")
+            click("Back to Direction")
+            page.locator("button.finding").filter(has_text="Verify fix").first.click()
             page.get_by_text("Follow-up · inconclusive").wait_for()
             if directory := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=Path(directory) / "verification.png")
             page.get_by_label("Outcome").select_option("worked")
             page.get_by_placeholder("Observation").fill("New session produced CycloneDX.")
             click("Save outcome")
-            page.get_by_text("Verification queue clear").wait_for()
-            click("Suggested Improvements")
-            assert not page.get_by_role("button", name="Verification queue", exact=True).count()
+            click("Back to Direction")
+            page.get_by_text("Resolved findings", exact=True).wait_for()
+            click("Explain Resolved findings")
+            playwright.expect(page.get_by_role("note")).to_contain_text("Reopen")
+            playwright.expect(page.get_by_role("dialog")).to_have_count(0)
+            assert not page.get_by_role("heading", name="Awaiting verification").count()
             assert NEW in f.path.read_text()
-            click("Refresh")
-            click("Discovery options")
-            click("Archived discoveries")
-            page.get_by_role("button", name="release · applied · worked", exact=False).click()
+            click("History")
+            page.locator("button.finding").filter(has_text="release").filter(
+                has_text="Worked"
+            ).first.click()
             assert (
                 page.get_by_placeholder("Observation").input_value()
                 == "New session produced CycloneDX."
@@ -958,7 +1235,7 @@ def test_one_conversation_stays_private_until_feedback_recurs(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
+            click("Evolution")
             click("Review 2 pending exchanges")
             # Identical follow-ups can be distinguished and selected by the preceding reply.
             items = page.get_by_role("checkbox", name="Use uv instead of pip.")
@@ -974,7 +1251,7 @@ def test_one_conversation_stays_private_until_feedback_recurs(tmp_path):
             assert "For the CI job" not in dialog.inner_text()
             click("Analyse")
             page.get_by_text("Analysed 1 exchange. No new discoveries.").wait_for()
-            assert "Seen once" not in page.locator("aside").first.inner_text()
+            assert "Seen once" not in page.get_by_role("main").inner_text()
             assert not page.get_by_text("Prefer uv for packages").count()
             assert not page.get_by_role("searchbox").count()
             assert len(f.calls) == 1
@@ -983,6 +1260,7 @@ def test_one_conversation_stays_private_until_feedback_recurs(tmp_path):
             click("Analyse")
             page.get_by_text("Analysed 1 exchange. 1 new discovery.").wait_for()
             assert not page.get_by_role("button", name="Mark resolved").count()
+            page.locator("button.finding").filter(has_text="Prefer uv for packages").click()
             page.get_by_role("heading", name="Prefer uv for packages").wait_for()
             assert len(f.calls) == 2
             browser.close()
@@ -1020,7 +1298,7 @@ def test_schedule_notifies_then_analyses_across_tabs(tmp_path):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Discoveries")
+            click("Evolution")
             page.get_by_role("button", name="Review 1 pending exchange").wait_for()
             click("Settings")
             mode = page.get_by_label("Automatic discovery", exact=True)
@@ -1031,10 +1309,10 @@ def test_schedule_notifies_then_analyses_across_tabs(tmp_path):
             click("Save and index")
             page.get_by_text("Ready for approval").wait_for()
             assert not page.get_by_text("Exchange threshold", exact=True).count()
-            click("Metrics")
+            click("Progress")
             page.get_by_text("Exchange threshold", exact=True).wait_for()
             page.get_by_text("1/5 conversations", exact=False).wait_for()
-            click("Discoveries")
+            click("Evolution")
             assert not f.calls
             click("Settings")
             mode.select_option("automatic")
@@ -1047,30 +1325,30 @@ def test_schedule_notifies_then_analyses_across_tabs(tmp_path):
             page.get_by_text("Test quota reached.", exact=True).wait_for(state="hidden")
             assert not page.get_by_text("automatic requests left today", exact=False).count()
             assert not page.get_by_text("on compaction", exact=False).count()
-            click("Metrics")
+            click("Progress")
             page.get_by_text("1 of 3 automatic requests left today").wait_for()
             page.get_by_text("on compaction", exact=False).wait_for()
-            assert page.get_by_role("main").evaluate("el => el.scrollHeight <= el.clientHeight")
+            assert page.get_by_role("main").evaluate("el => el.scrollWidth <= el.clientWidth")
             if directory := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=Path(directory) / "schedule-metrics.png")
-            click("More")
-            click("Conversations")
+            click("Evolution")
+            click("Direction")
+            click("Find evidence")
             conversation(f, "second")
             page.clock.fast_forward(61000)
             page.get_by_role("button", name="Daily limit reached").wait_for()
             assert len(f.calls) == 3
-            click("Discoveries")
-            click("Problems encountered")
-            page.get_by_text("2 conversations", exact=True).first.wait_for()
-            click("Discovery options")
-            click("Analysis history")
+            click("Evolution")
+            page.locator("button.finding").filter(has_text="Investigate").first.wait_for()
+            click("History")
+            page.locator("summary", has_text="Analysis history").click()
             page.get_by_text("Automatic · Exchange threshold").first.wait_for()
             browser.close()
     finally:
         f.app.close()
 
 
-def test_metrics_activity_and_project_switch(tmp_path, monkeypatch):
+def test_progress_and_project_switch(tmp_path, monkeypatch):
     monkeypatch.setattr("obo.app.now", lambda: "2026-12-26T12:00:00+00:00")
     f = Fixture(tmp_path)
     try:
@@ -1090,60 +1368,19 @@ def test_metrics_activity_and_project_switch(tmp_path, monkeypatch):
             def click(name):
                 page.get_by_role("button", name=name, exact=True).click()
 
-            click("Metrics")
-            page.get_by_text("0 of 1 exchanges analysed").wait_for()
-            click("7 days")
-            page.get_by_text("No turns in the last 7 days.").wait_for()
-            click("30 days")
+            click("Evolution")
+            page.get_by_text("Review 1 pending exchange").wait_for()
             conversation(f, "second")
             click("Refresh")
-            page.get_by_text("0 of 2 exchanges analysed").wait_for()
-            metrics = page.get_by_role("main")
-            assert metrics.evaluate("el => el.scrollHeight <= el.clientHeight")
-            page.get_by_text("Collecting data").wait_for()
-            page.get_by_role("button", name="Open conversations for 2026-12-02").hover()
-            if directory := os.getenv("OBO_TEST_CAPTURE", ""):
-                page.screenshot(path=Path(directory) / "metrics.png")
-            panel = page.locator(".scanPerformance")
-            panel.locator("summary").click()
-            panel.get_by_text("— / 5m", exact=True).first.wait_for()
-            original = f.app.metrics
-            timings = original()["performance"]
-
-            def measured():
-                return {**original(), "performance": timings}
-
-            with monkeypatch.context() as patch:
-                patch.setattr(f.app, "metrics", measured)
-                timings.update(completed=5, exchanges=10, median_seconds=15, per_minute=8)
-                for peak, speed, limits, trigger in [
-                    (299, 8, 0, None),
-                    (300, 8, 0, "Peak daily scan time"),
-                    (299, 0.4, 0, "Est. time for 2 pending"),
-                    (299, 8, 1, None),
-                    (299, 8, 2, "Quota or rate errors"),
-                ]:
-                    timings.update(
-                        peak_seconds=peak, per_minute=speed, limits=limits, failures=limits
-                    )
-                    click("Refresh")
-                    panel.get_by_text(
-                        "Benchmark MiniLM" if trigger is not None else "Below review thresholds"
-                    ).wait_for()
-                    if trigger is not None:
-                        panel.locator("dl div").filter(has_text=trigger).locator(
-                            "dd.caution"
-                        ).wait_for()
-            panel.locator("summary").click()
-            click("Open conversations for 2026-12-02 · 4 turns")
-            assert page.get_by_label("From", exact=True).input_value() == "2026-12-02"
-            assert page.get_by_label("Through", exact=True).input_value() == "2026-12-02"
-            click("Metrics")
+            page.get_by_text("Review 2 pending exchanges").wait_for()
+            click("Progress")
+            page.get_by_role("heading", name="Review and fix outcomes").wait_for()
+            assert not page.get_by_label("Conversation activity").count()
             page.get_by_label("Active project").select_option(str(other))
-            page.get_by_text("No turns in the last 30 days.").wait_for()
-            page.get_by_text("0 of 0 exchanges analysed").wait_for()
-            click("Open Discoveries")
-            page.get_by_role("heading", name="Discoveries", exact=True).wait_for()
+            page.get_by_role("heading", name="Weekly briefing").wait_for()
+            assert not page.get_by_role("main", name="Codex terminal").count()
+            page.get_by_text("No findings need a decision.").wait_for()
+            assert not page.get_by_text("Review 2 pending exchanges").count()
             assert not f.calls
             browser.close()
     finally:
@@ -1163,8 +1400,8 @@ def test_navigate_skill_diff(tmp_path):
             page.set_content(document())
             page.evaluate("""() => {window.pywebview={api:{invoke:window.invoke}};
                             dispatchEvent(new Event("pywebviewready"))}""")
-            page.get_by_role("button", name="More", exact=True).click()
-            page.get_by_role("button", name="Library", exact=True).click()
+            page.get_by_role("button", name="Settings", exact=True).click()
+            page.get_by_role("button", name="Agent files", exact=True).click()
             page.get_by_role("button", name="Skills", exact=True).click()
             page.locator(".configuration .result").filter(has_text="release/SKILL.md").click()
             page.get_by_role("button", name="Edit", exact=True).click()
@@ -1217,20 +1454,17 @@ def test_about_pages_explain_the_active_project_locally(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("About")
-        main = page.get_by_role("main")
-        main.get_by_role("heading", name="History indexer", exact=True).wait_for()
-        main.get_by_text(str(workspace.source), exact=True).wait_for()
+        click("Settings")
+        dialog = page.get_by_role("dialog")
         for topic, phrase in [
+            ("History indexer", str(workspace.source)),
             ("Scheduler", "Manual"),
             ("Discovery harness", "Diagnosis"),
             ("Agent engineering", "System prompt"),
         ]:
-            click(topic)
-            main.get_by_role("heading", name=topic, exact=True).wait_for()
-            playwright.expect(main).to_contain_text(phrase)
-            assert main.evaluate("el => el.scrollWidth <= el.clientWidth")
+            dialog.get_by_text(topic, exact=True).click()
+            dialog.locator("details[open]").filter(has_text=phrase).first.wait_for()
+            assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
         assert not workspace.calls
         browser.close()
 
@@ -1252,8 +1486,8 @@ def test_find_in_page(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Instructions")
         page.locator(".configuration .result").filter(has_text="AGENTS.md").click()
         content = page.get_by_label("Asset contents")

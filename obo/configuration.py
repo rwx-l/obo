@@ -654,6 +654,7 @@ class Configuration:
             for document, prompt in (
                 (guidance.INTEGRITY_HARNESS, guidance.INTEGRITY),
                 (guidance.EXPERIMENT_HARNESS, guidance.EXPERIMENT),
+                (guidance.EXPERIMENT_HARNESS, guidance.PROBLEM_REVIEW),
             ):
                 parent = by_path.get(folder / document)
                 child = by_path.get(folder / prompt)

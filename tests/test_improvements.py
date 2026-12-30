@@ -101,13 +101,13 @@ def test_default_timer_runs_across_tabs_and_prepares_review(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        page.get_by_text("Suggested improvements · 1").wait_for()
-        assert page.evaluate("window.checks") == 1
-        click("Discoveries")
+        page.wait_for_function("window.checks===1")
+        click("Codex")
         page.clock.fast_forward(301000)
         page.wait_for_function("window.checks===2")
-        click("Project overview")
-        page.get_by_text("Suggested improvements · 1").click()
+        click("Evolution")
+        page.wait_for_function("window.checks===3")
+        page.get_by_text("0 of 2 earlier turns", exact=False).first.wait_for()
         click("Review proposed settings")
         assert page.get_by_label("Discussion turns kept").input_value() == "2"
         page.clock.fast_forward(301000)

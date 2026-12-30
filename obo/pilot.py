@@ -16,7 +16,7 @@ CREATE INDEX IF NOT EXISTS pilot_scope ON discovery_pilots(project,id);
 """
 ACTIVE = ("trial", "deployed")
 POLICY = "scheduled-batch-v1"
-STALE = "Discovery settings or evidence changed. Refresh Overview."
+STALE = "Discovery settings or evidence changed. Refresh Evolution."
 
 
 def scope(cfg):

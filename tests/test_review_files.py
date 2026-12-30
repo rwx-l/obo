@@ -174,8 +174,8 @@ def test_harness_review_in_discoveries(workspace, inbox):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         page.get_by_role("button", name="Choose harness file").wait_for()
         assert not page.get_by_role("region", name="Review files").count()
         assert not page.get_by_role("region", name="Current Obo setup").count()
@@ -204,7 +204,7 @@ def test_harness_review_in_discoveries(workspace, inbox):
         page.get_by_text("Supporting evidence", exact=True).click()
         if inbox:
             click("Still an issue")
-            click("Move to Suggested Improvements")
+            click("Confirm improvement")
             page.get_by_role("region", name="Confirmed improvement").wait_for()
         click("Choose harness file")
         page.get_by_role("dialog").get_by_text(str(path), exact=True).first.wait_for()
@@ -239,15 +239,16 @@ def test_harness_review_in_discoveries(workspace, inbox):
         click("Apply")
         click("Close")
         assert path.read_text() == "install = 'uv add pytest'"
-        click("Discovery options")
-        click("Verification queue")
+        click("Back to Direction")
+        page.locator("button.finding").filter(has_text="Verify fix").first.click()
         page.get_by_label("Outcome").select_option("worked")
         page.get_by_placeholder("Observation").fill("Used uv.")
         click("Save outcome")
-        page.get_by_text("Verification queue clear").wait_for()
-        click("Discovery options")
-        click("Archived discoveries")
-        page.get_by_role("button", name="runner.py · applied · worked", exact=False).click()
+        click("Back to Direction")
+        click("History")
+        page.locator("button.finding").filter(has_text="runner.py").filter(
+            has_text="Worked"
+        ).first.click()
         click("Undo")
         page.get_by_text("undone", exact=True).wait_for()
         assert path.read_text() == "install = 'pip install pytest'"
@@ -468,8 +469,8 @@ def test_manage_suggested_harness_in_window(workspace):
             if directory := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=Path(directory) / (name + ".png"))
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Harnesses")
         source = page.get_by_label("Operation behavior")
         playwright.expect(source).to_contain_text("Request an agent response")
@@ -478,8 +479,8 @@ def test_manage_suggested_harness_in_window(workspace):
         playwright.expect(source).not_to_contain_text("agent.run")
         assert not page.get_by_role("button", name="View full file").count()
         assert not f.app.harness_library()["items"]
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         click("Browse harnesses")
         click("Attach to discovery")
         click("Register harness")
@@ -491,8 +492,8 @@ def test_manage_suggested_harness_in_window(workspace):
         duplicate.parent.mkdir()
         duplicate.write_text("# Legacy runner\ninstall = 'pip install pytest'\n")
         legacy = f.app.register_harness(duplicate)
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         harness = page.get_by_role("region", name="Harness", exact=True)
         harness.get_by_text("Attached", exact=True).wait_for()
         click("Manage")

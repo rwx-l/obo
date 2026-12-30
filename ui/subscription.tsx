@@ -202,7 +202,7 @@ function Reserve({
       <small>
         Pause this project’s automatic discovery when a Codex window reaches the
         reserve or limits cannot be checked. Use 0 to turn off. Resume in
-        Discoveries. Manual requests stay available.
+        Evolution. Manual requests stay available.
       </small>
     </section>
   );

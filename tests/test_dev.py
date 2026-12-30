@@ -88,10 +88,10 @@ def test_reload_waits_for_running_call_and_dialog(dev):
         pending.clear()
         assert pending.wait(2)
         dev.window.load_html.assert_not_called()
-        dev.window.evaluate_js.return_value = "Metrics"
+        dev.window.evaluate_js.return_value = "Evolution"
         reload.join(3)
         dev.window.load_html.assert_called_once()
-        assert 'data-resume="Metrics"' in dev.window.load_html.call_args.args[0]
+        assert 'data-resume="Evolution"' in dev.window.load_html.call_args.args[0]
     finally:
         release.set()
 

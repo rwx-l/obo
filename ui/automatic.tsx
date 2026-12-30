@@ -171,7 +171,7 @@ export function ScheduleSettings({
           menu layout to the selected model. The initial baseline uses 17
           requests at default settings. Changes rerun affected operations, one
           request per idle minute while Obo is open. Usage limits or charges
-          apply. See Overview for results.
+          apply. See Evolution for results.
         </p>
       )}
       {connected && (
@@ -205,6 +205,8 @@ export function ScheduleSettings({
               change({
                 ...schedule,
                 experiments: e.target.value as Schedule["experiments"],
+                recheck_empty:
+                  e.target.value === "off" ? false : schedule.recheck_empty,
               })
             }
           >
@@ -219,12 +221,38 @@ export function ScheduleSettings({
       {schedule.experiments && schedule.experiments !== "off" && (
         <p>
           Self-Improvement sends diagnostic counts, limits, built-in prompts,
-          menu layout and synthetic examples to the selected model. A comparison
-          typically takes 9–13 requests. Promising discussion changes use 20
-          more for validation, up to 33 including audit cases. Obo sends one
-          request per idle minute while open. Usage limits or charges apply.
-          Review recommendations in Evolution.
+          menu layout and synthetic examples to the selected model. Problem
+          reviews use one request each to suggest a fix or a check from counts
+          and timings. They send no conversation text. A comparison typically
+          takes 9–13 requests. Promising discussion changes use 20 more for
+          validation, up to 33 including audit cases. Obo sends one request per
+          idle minute while open. Usage limits or charges apply. Review
+          recommendations in Evolution.
         </p>
+      )}
+      {connected && schedule.experiments && schedule.experiments !== "off" && (
+        <>
+          <p>
+            Empty scans can trigger two synthetic checks and up to two
+            comparison attempts.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!schedule.recheck_empty}
+              onChange={(e) =>
+                change({ ...schedule, recheck_empty: e.target.checked })
+              }
+            />
+            Recheck empty scans
+          </label>
+          <small>
+            Allow up to three additional scheduled requests per investigation.
+            Obo resends excerpts of previously scanned exchanges to the selected
+            model without earlier finding titles. The original results and
+            ratings stay unchanged.
+          </small>
+        </>
       )}
       {schedule.experiments === "trial" && (
         <p>
@@ -232,7 +260,8 @@ export function ScheduleSettings({
           replays. Obo may double the batch up to 24 exchanges, one larger batch
           per check for three batches, then all eligible scans for the rest of a
           30-day window. Missed goals, failed, interrupted or slow requests
-          restore the original limit. Restore it anytime in Overview.
+          restore the original limit. Restore it anytime in Evolution →
+          Experiments.
         </p>
       )}
       {(automatic || scheduledTests(schedule)) && (

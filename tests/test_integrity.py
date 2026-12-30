@@ -128,8 +128,8 @@ def test_library_integrity_report_opens_assets_and_reviews_selected_text(workspa
         def click(label):
             page.get_by_role("button", name=label, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Integrity report")
         page.get_by_text("Conflicting directives", exact=True).wait_for()
         click("Review these assets")

@@ -1,0 +1,100 @@
+.tutorial .manualIndex {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--soft);
+  padding: 14px 10px 0;
+  border-right: 1px solid var(--line);
+}
+.manualIndex input {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.manualBody .manualIndex .scroll {
+  padding: 0 0 10px;
+}
+.manualIndex button {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  white-space: normal;
+  border: 0;
+  background: transparent;
+}
+.manualIndex button[aria-current] {
+  color: var(--blue);
+  background: #e4ebff;
+}
+.manualIndex p {
+  padding: 8px;
+}
+.manualText :is(h4, div h3) {
+  margin: 22px 0 8px;
+  font-size: 16px;
+  letter-spacing: -0.2px;
+}
+.manualText strong {
+  font-weight: 650;
+}
+.manualText :is(ol, ul) {
+  padding-left: 21px;
+}
+.manualText li {
+  line-height: 1.6;
+  margin: 0 0 10px;
+}
+.manualText li::marker {
+  color: var(--blue);
+  font-weight: 600;
+}
+.manualText code {
+  display: inline;
+  font: 0.94em monospace;
+  color: #25439b;
+  background: #f0f4fe;
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+.manualText pre code {
+  padding: 0;
+  background: transparent;
+}
+.manualText table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.55;
+}
+.manualText :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.manualText th {
+  background: var(--soft);
+  font-weight: 630;
+}
+.manualText td:first-child {
+  width: 28%;
+  font-weight: 550;
+}
+.manualText .manualJump {
+  display: inline;
+  background: none;
+  white-space: normal;
+  text-align: left;
+  font: inherit;
+  color: var(--blue);
+  border: none;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 740px) {
+  .tutorial .manualBody {
+    grid-template-columns: minmax(150px, 30%) 1fr;
+    grid-template-rows: 1fr;
+  }
+}

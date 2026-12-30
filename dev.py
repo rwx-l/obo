@@ -21,13 +21,14 @@ TITLE = "Obo · Development"
 READY = """(() => {
   if (document.querySelector('[role="dialog"], textarea, input:focus, nav [aria-expanded="true"]'))
     return null;
-  return document.querySelector('.app')?.dataset.resume || document.body.dataset.resume || 'Overview';
+  return document.querySelector('.app')?.dataset.resume || document.body.dataset.resume || 'Evolution';
 })()"""
 
 
 def sources(root):
     paths = [
         *root.joinpath("ui").rglob("*"),
+        root / "docs/user-manual.md",
         *root.joinpath("obo/agent").rglob("*.md"),
         root / "obo/agent/model-requests.toml",
         *root.joinpath("obo/evaluation").glob("*.json"),

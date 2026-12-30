@@ -102,7 +102,7 @@ def live_checks(db, cfg, stamp):
     scope = outcomes.identity(cfg)
     for job in harness.OPERATIONS:
         rows = db.execute(
-            """SELECT id,state,json_extract(data,'$.verdict') AS verdict
+            """SELECT id,state,units,json_extract(data,'$.verdict') AS verdict
                FROM discovery_executions WHERE scope=? AND operation=? AND started>=?
                AND release IS NULL AND state!='running' ORDER BY id DESC LIMIT 20""",
             (scope, job, since),
@@ -126,7 +126,7 @@ def live_checks(db, cfg, stamp):
             ),
         ):
             if len(ids) >= 2:
-                yield {
+                item: dict[str, object] = {
                     "key": f"{job}-{issue}",
                     "examples": ids[:3],
                     "sample_size": len(rows),
@@ -137,6 +137,15 @@ def live_checks(db, cfg, stamp):
                     "Latest examples " + ", ".join(f"#{n}" for n in ids[:3]) + ".",
                     "action": action,
                 }
+                if issue == "failed requests":
+                    item["diagnostics"] = {
+                        "operation": job,
+                        "failed_requests": len(ids),
+                        "total_requests": len(rows),
+                        "failed_units": sum(r["units"] for r in rows if r["state"] == "failed"),
+                        "total_units": sum(r["units"] for r in rows),
+                    }
+                yield item
 
 
 def review(db, cfg, stamp):

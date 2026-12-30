@@ -42,36 +42,6 @@ main.overview {
 .overview section > button.primary {
   margin: 10px 0;
 }
-.overview .scores,
-.overviewGrid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
-}
-.overview .scores {
-  margin: 16px 0;
-}
-.overview .scores > div {
-  font-size: 13px;
-  color: #506078;
-  border-left: 1px solid var(--line);
-  padding-left: 20px;
-}
-.overview .scores > div:first-child {
-  padding-left: 0;
-  border: 0;
-}
-.overview .scores strong {
-  display: block;
-  font-size: 26px;
-  color: var(--ink);
-  letter-spacing: -0.5px;
-  font-weight: 620;
-  font-variant-numeric: tabular-nums;
-}
-.overviewGrid {
-  grid-template-columns: 1.3fr 1fr;
-}
 .overview .finding {
   border: 0;
   border-top: 1px solid var(--line);
@@ -89,26 +59,6 @@ main.overview {
 .overview .finding small {
   font-weight: 400;
   margin-top: 2px;
-}
-.overview .timeRow {
-  margin: 12px 0;
-}
-.overview .timeRow strong,
-.overview dt {
-  text-transform: capitalize;
-  color: var(--ink);
-}
-.overview .timeRow > div + div {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--soft);
-  margin-top: 5px;
-}
-.overview .timeRow > div + div span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #4b70da;
 }
 .overview .pilot > .row strong {
   font-size: 13px;
@@ -171,38 +121,11 @@ main.overview {
 .overview details[open] > summary::before {
   content: "▾";
 }
-.overview .scores > div {
-  display: flex;
-  flex-direction: column;
-}
-.overview .scores > div span {
-  flex: 1;
-}
-.overview .overviewBody > div:first-child p {
-  margin: 4px 0;
-}
-.overview .scores strong {
-  margin-top: 4px;
-}
-
 @media (max-width: 850px) {
   .overviewBody {
     padding: 16px;
   }
   .overview section {
     padding: 16px;
-  }
-  .overview .scores {
-    grid-template-columns: 1fr 1fr;
-  }
-  .overview .scores > div {
-    border: 0;
-    padding-left: 0;
-  }
-  .overviewGrid {
-    grid-template-columns: 1fr;
-  }
-  nav button[aria-label] svg:not(:only-child) {
-    display: none;
   }
 }

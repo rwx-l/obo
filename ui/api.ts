@@ -32,6 +32,7 @@ export type Schedule = {
   mode: "manual" | "notify" | "automatic";
   evaluate?: boolean;
   audit?: boolean;
+  recheck_empty?: boolean;
   experiments?: "off" | "compare" | "trial";
   review?: "off" | "propose" | "resolve";
   conversations: number;
@@ -491,9 +492,8 @@ export type Discussion = {
     current_obo: {
       navigation: {
         home: string;
-        discoveries?: string;
+        evolution?: string;
         terminal?: string;
-        metrics?: string;
         more: string[];
       } | null;
     };
@@ -805,6 +805,7 @@ type Results = {
   run_benchmark: BenchmarkResult[];
   discoveries: Pattern[];
   verification_queue: {
+    entries: Entry[];
     cards: Pattern[];
     reviews: (Entry & { matches: boolean })[];
     checked: string;

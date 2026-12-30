@@ -121,13 +121,14 @@ def test_operator_can_review_and_redirect_work_offline(workspace):
 
         click("Evolution")
         page.get_by_text("0 of 2 earlier turns", exact=False).first.wait_for()
-        click("Mandate")
+        click("Edit priorities")
         click("Move Expand agent capabilities up")
-        click("Save mandate")
-        page.get_by_text("Mandate saved.").wait_for()
+        click("Save priorities")
+        page.get_by_text("Priorities saved.").wait_for()
+        click("Close")
         assert read(f)["mandate"]["goals"][1]["id"] == "capability"
         click("History")
-        page.get_by_text("Mandate revised", exact=True).wait_for()
+        page.get_by_text("Priorities revised", exact=True).wait_for()
         for tab in ("Progress", "Experiments", "Direction"):
             click(tab)
             if (folder := os.getenv("OBO_TEST_CAPTURE")) is not None:

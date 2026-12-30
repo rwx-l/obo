@@ -189,8 +189,8 @@ def test_route_window(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         page.locator(".configuration .result").filter(has_text="discover.md").click()
         panel = page.get_by_role("region", name="Possible call order")
         pw.expect(panel.locator('[aria-current="step"]')).to_have_count(3)

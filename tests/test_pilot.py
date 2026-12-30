@@ -199,7 +199,8 @@ def test_overview_window(workspace):
     f.app.sender = labelled
     with pw.sync_playwright() as runtime:
         browser, page = configuration_page(runtime, Bridge(f.app, None).invoke)
-        page.get_by_role("heading", name="Discovery overview").wait_for()
+        page.get_by_role("button", name="Evolution").click()
+        page.get_by_role("button", name="Experiments").click()
         assert not f.calls
         if (folder := os.getenv("OBO_TEST_CAPTURE")) is not None:
             page.screenshot(path=f"{folder}/home.png")
@@ -218,12 +219,12 @@ def test_overview_window(workspace):
         page.get_by_role("button", name="Delegate scheduled scans").click()
         page.get_by_role("button", name="Restore original limit").click()
         page.get_by_text("User restored the original batch limit.", exact=True).first.wait_for()
+        page.get_by_role("button", name="History", exact=True).click()
         page.get_by_text("Live requests ·", exact=False).first.click()
         page.locator(".overview details details summary").filter(has_text="· scan ·").first.click()
         page.get_by_label("Did this request meet its goal?").first.select_option("met")
-        pw.expect(page.locator(".scores strong").first).to_have_text("1 / 1")
-        page.get_by_role("button", name="All discoveries").click()
-        page.get_by_role("heading", name="Discoveries", exact=True).wait_for()
+        page.get_by_role("button", name="Direction", exact=True).click()
+        page.get_by_text("1 / 1 rated goals met", exact=False).wait_for()
         browser.close()
 
 

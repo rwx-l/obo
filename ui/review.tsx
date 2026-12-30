@@ -1,3 +1,4 @@
+import { SkillConflicts } from "./deployments";
 import {
   type ReactNode,
   useEffect,
@@ -10,7 +11,6 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
-  History,
   Search,
   Undo2,
   X,
@@ -613,8 +613,7 @@ export function Skills({
               ))}
               {!shown.length && (
                 <p>
-                  Find and select turns in Conversations, then choose Review
-                  skill.
+                  Find and select turns in Evolution, then choose Review skill.
                 </p>
               )}
               {!!shown.length && (
@@ -647,7 +646,7 @@ export function Skills({
               {!!shown.length && (
                 <button
                   onClick={skip}
-                  title="Clear the selection and return to Conversations without saving"
+                  title="Clear the selection and return to the evidence picker without saving"
                 >
                   Skip review
                 </button>
@@ -1029,56 +1028,6 @@ type DetailProps = Shared & {
   details?: Details;
   restart: (r: string[]) => void;
 };
-export function Improvements({
-  details,
-  entries,
-  inspect,
-  open,
-  selected,
-  restart,
-}: DetailProps) {
-  const r = details?.review;
-  return (
-    <section className="split">
-      <aside>
-        <div className="pad">
-          <h2>Improvements</h2>
-          <small>{entries.length} saved reviews</small>
-        </div>
-        <div className="scroll results">
-          {entries.map((e) => (
-            <button
-              key={e.id}
-              className={"result " + (r?.id === e.id ? "active" : "")}
-              onClick={() => inspect(e.id)}
-            >
-              <div className="row">
-                <b>{e.name}</b>
-                <span className="badge">{label(e.status)}</span>
-              </div>
-              <small>
-                {e.classification} · {e.created.slice(0, 16).replace("T", " ")}{" "}
-                UTC · {e.status === "applied" ? e.outcome : e.intent}
-              </small>
-            </button>
-          ))}
-        </div>
-      </aside>
-      <main>
-        {!r || !details ? (
-          <div className="empty">
-            <History />
-            <h2>{entries.length ? "Open a review" : "No reviews yet"}</h2>
-            <p>Open a discovery and choose the file to review.</p>
-          </div>
-        ) : (
-          <ReviewDetail {...{ details, inspect, open, selected, restart }} />
-        )}
-      </main>
-    </section>
-  );
-}
-
 export function ReviewDetail({
   details,
   inspect,
@@ -1235,6 +1184,9 @@ export function ReviewDetail({
         )}
       </header>
       <div className="scroll paper">
+        {!file && ["accepted", "proposed"].includes(r.status) && (
+          <SkillConflicts name={r.name} />
+        )}
         {details.errors.map((err) => (
           <p key={err} className="notice">
             {err}
@@ -1291,8 +1243,8 @@ export function ReviewDetail({
               </button>
             </div>
             <p>
-              Select one later turn in Conversations to link it, or enter a
-              manual observation.
+              Select one later turn in the evidence picker to link it, or enter
+              a manual observation.
             </p>
             {(follow ?? r.follow_ref) && (
               <div className="actions">

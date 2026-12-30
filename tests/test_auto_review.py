@@ -162,7 +162,8 @@ def test_project_settings_to_approval_and_model_archive(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("Discoveries")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Review change").first.click()
         click("Set up automatic review")
         mode = page.get_by_label("Confirmed improvements", exact=True)
         assert mode.input_value() == "off" and not f.calls
@@ -176,9 +177,8 @@ def test_project_settings_to_approval_and_model_archive(workspace):
         click("Close")
         f.app.sender = response(f, "no_change")
         page.clock.fast_forward(61000)
-        page.get_by_text("Resolved by model judgment.", exact=False).first.wait_for()
-        click("Discovery options")
-        click("Archived discoveries")
+        click("Back to Direction")
+        page.locator("button.finding").filter(has_text="Model judgment").first.click()
         page.get_by_text("uv add pytest", exact=True).first.wait_for()
         click("Reopen")
         page.get_by_role("button", name="Still an issue", exact=True).wait_for()

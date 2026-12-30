@@ -15,6 +15,7 @@ DEFAULTS = {
     "review": "off",
     "evaluate": False,
     "audit": False,
+    "recheck_empty": False,
     "experiments": "off",
     "conversations": 5,
     "exchanges": discovery.BATCH,
@@ -50,6 +51,11 @@ def validate(options, connection):
         settings["experiments"] in ("off", "compare", "trial"), "Choose a valid experiment policy."
     )
     require(not experiments(settings) or connection, "Connect a model to run experiments.")
+    require(type(settings["recheck_empty"]) is bool, "Choose whether to recheck empty scans.")
+    require(
+        not settings["recheck_empty"] or experiments(settings),
+        "Enable model comparisons before rechecking empty scans.",
+    )
     mode = settings["mode"]
     require(
         settings["experiments"] != "trial" or mode == "automatic",

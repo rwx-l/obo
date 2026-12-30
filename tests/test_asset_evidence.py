@@ -217,7 +217,7 @@ def test_select_and_preview_asset_in_window(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("Discoveries")
+        click("Evolution")
         click("Review 2 pending exchanges")
         page.locator(".currentAssets summary").click()
         page.get_by_label("Filter current assets").fill("AGENTS.md")
@@ -237,6 +237,7 @@ def test_select_and_preview_asset_in_window(workspace):
         assert json.loads(f.calls[0]["messages"][1]["content"])["current_assets"]["items"][0][
             "lines"
         ] == [2, 2]
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         click("Discuss fix")
         click("Preview request")
         preview = page.locator(".chatContext pre").last

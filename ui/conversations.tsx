@@ -50,7 +50,7 @@ type Props = {
   visible: boolean;
   clear: () => void;
 };
-export function Conversations({
+export function EvidencePicker({
   state,
   refs,
   toggle,
@@ -100,7 +100,7 @@ export function Conversations({
           }}
         >
           <div className="row">
-            <h2>{filters.related ? "Related replies" : "Search history"}</h2>
+            <h2>{filters.related ? "Related replies" : "Select evidence"}</h2>
             <button
               type="button"
               aria-label="Filters"
@@ -292,10 +292,6 @@ export function Conversations({
                 <div className="eyebrow">Codex session</div>
                 <h3>{turns[0].session}</h3>
               </div>
-              <button onClick={() => sources(focus)}>
-                <BookOpen />
-                Skill context
-              </button>
             </header>
             <div className="scroll paper">
               {turns.map((t) => (
@@ -312,7 +308,7 @@ export function Conversations({
                     <Speaker turn={t} />
                     <div className="actions">
                       <button className="link" onClick={() => sources(t.ref)}>
-                        View context
+                        Skill context
                       </button>
                       <button
                         aria-pressed={refs.includes(t.ref)}
@@ -383,20 +379,20 @@ export function Conversations({
             )}
           </div>
         )}
-        <footer>
-          <div className="actions">
-            <b>{refs.length} selected</b>
-            {!!refs.length && (
+        {refs.length > 0 && (
+          <footer>
+            <div className="actions">
+              <b>{refs.length} selected</b>
               <button className="link" onClick={clear}>
                 Clear
               </button>
-            )}
-          </div>
-          <button className="primary" disabled={!refs.length} onClick={review}>
-            <BookOpen />
-            Review skill
-          </button>
-        </footer>
+            </div>
+            <button className="primary" onClick={review}>
+              <BookOpen />
+              Review skill
+            </button>
+          </footer>
+        )}
       </main>
     </section>
   );

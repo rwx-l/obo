@@ -1,0 +1,160 @@
+/* Keep the settings draft and scroll position while showing one dialog. */
+.app:has(> dialog.tutorial[open]) > .overlay {
+  visibility: hidden;
+}
+/* The shared .dialog flex layout would expose the heading before showModal. */
+dialog.tutorial:not([open]) {
+  display: none;
+}
+dialog.tutorial {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  width: min(870px, 94vw);
+  height: min(574px, 92vh);
+}
+.tutorial::backdrop {
+  background: #14243985;
+  backdrop-filter: blur(4px);
+}
+.tutorial header {
+  padding: 16px 24px;
+  gap: 12px;
+}
+.tutorial header > svg {
+  color: var(--blue);
+  width: 24px;
+  height: 24px;
+}
+.tutorialBody {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.tutorial .chapters {
+  background: var(--soft);
+  padding: 18px 10px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.tutorial .chapters button {
+  width: 100%;
+  justify-content: start;
+  border: 0;
+  padding: 11px 10px;
+  margin-bottom: 3px;
+  gap: 10px;
+  color: #425269;
+  background: transparent;
+}
+.tutorial .chapters button:hover,
+.tutorial .chapters button[aria-current] {
+  color: var(--blue);
+  background: #e4ebff;
+}
+.tutorial .chapters span {
+  width: 22px;
+  line-height: 22px;
+  border-radius: 50%;
+  color: #52647d;
+  background: #e5eaf2;
+  font-size: 12px;
+}
+.tutorial .chapters [aria-current] span {
+  color: white;
+  background: var(--blue);
+}
+.tutorialBody .scroll {
+  overscroll-behavior: contain;
+  padding: 24px 28px;
+}
+.tutorialBody select {
+  margin: 0 0 14px 6px;
+}
+.tutorialBody p[role="status"] {
+  margin-top: 0;
+}
+.tutorial h3 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  margin: 0 0 14px;
+}
+.tutorial .lesson {
+  background: var(--soft);
+  border-left: 3px solid #849efb;
+  border-radius: 0 8px 8px 0;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  line-height: 1.75;
+}
+.tutorial .lesson strong {
+  color: #25439b;
+  margin-right: 5px;
+}
+.tutorial .lesson label {
+  display: block;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.tutorial .lesson input {
+  margin-right: 8px;
+}
+.tutorial .lesson code {
+  color: #00664e;
+  font-family: monospace;
+}
+.tutorial p:last-child {
+  margin-bottom: 0;
+}
+.tutorial footer {
+  display: grid;
+  grid-template-columns: 70px 1fr 218px;
+  gap: 8px;
+}
+.tutorial footer span {
+  grid-column: 2;
+  text-align: center;
+}
+.tutorial footer .link {
+  justify-self: start;
+}
+@media (max-width: 740px) {
+  .tutorial footer {
+    grid-template-columns: 66px 1fr min(218px, 35vw);
+  }
+  .tutorial footer .primary {
+    white-space: normal;
+  }
+}
+.tutorial .evPriority {
+  padding: 4px 0;
+  margin: 0;
+}
+.tutorial .evPriority button {
+  padding: 6px 10px;
+}
+.tutorial .evPriority + p {
+  margin-top: 12px;
+}
+@media (max-width: 740px) {
+  .tutorialBody {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .tutorial .chapters {
+    display: flex;
+    justify-content: space-evenly;
+    padding: 6px;
+  }
+  .tutorial .chapters button {
+    font-size: 0;
+    width: auto;
+    margin: 0;
+    padding: 4px;
+    gap: 0;
+  }
+}

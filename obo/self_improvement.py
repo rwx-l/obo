@@ -12,11 +12,13 @@ from . import (
     evaluation_watch,
     guidance,
     improvements,
+    investigations,
     journal,
     live_audit,
     model,
     outcomes,
     pilot,
+    problem_review,
 )
 from . import discovery_harness as harness
 from .common import Problem, digest, require
@@ -80,16 +82,9 @@ def observe(db, cfg, state):
     identity = outcomes.identity(cfg)
     studies = []
     batch = pilot.proposal(db, cfg, stamp)
-    for item in state["plan"]:
+
+    def prepare(item):
         key = item["key"]
-        if "job" not in item or item.get("trial"):
-            continue
-        # The replay suite cannot establish recovery from a provider failure
-        # or isolate the cause of a live slowdown.
-        if key == "latency" or key.endswith("-failed requests"):
-            continue
-        if key == "batch" and not batch:
-            continue
         issue = item.get("issue")
         policy = AUDIT_POLICY if issue else POLICY
         signature = digest(
@@ -115,7 +110,8 @@ def observe(db, cfg, state):
                 "title": item["title"],
                 "evidence": item["evidence"],
                 "sample_size": item.get("sample_size"),
-                "target": f"{issue}_case" if issue else TARGETS.get(key),
+                "target": f"{issue}_case" if issue else item.get("target", TARGETS.get(key)),
+                "investigation_id": item.get("investigation"),
                 "issue": issue,
                 "suite": policy,
                 "reopens": item.get("reopens"),
@@ -141,6 +137,29 @@ def observe(db, cfg, state):
             study_id, status, raw = row
             data = json.loads(raw)
         studies.append({"id": study_id, "state": status, **data})
+        return study_id
+
+    def schedule_study(case, existing):
+        if existing is None:
+            return prepare(investigations.comparison(case))
+        status, data = investigations.result(db, cfg, existing)
+        studies.append({**data, "id": existing, "state": status})
+        return existing
+
+    for item in state["plan"]:
+        key = item["key"]
+        if "job" not in item or item.get("trial"):
+            continue
+        # The replay suite cannot establish recovery from a provider failure
+        # or isolate the cause of a live slowdown.
+        if key == "latency" or key.endswith("-failed requests"):
+            continue
+        if key == "batch" and not batch:
+            continue
+        prepare(item)
+    investigations.follow(db, cfg, state, schedule_study)
+    ranks = {g["id"]: i for i, g in enumerate(state["mandate"]["goals"])}
+    studies.sort(key=lambda s: ranks[s["goal"]])
     return studies
 
 
@@ -430,7 +449,9 @@ def run_one(app, state, send, now):
     cfg, db = app.config, app.db
     pending = [s for s in state["studies"] if s["state"] in ("ready", "testing")]
     if not pending:
-        return
+        if any("task" in case for case in state["investigations"]):
+            return investigations.run_one(app, state, send, now)
+        return problem_review.run_one(app, state, send, now)
     item = min(pending, key=lambda s: s["state"] != "testing")
     data = dict(item)
     status = data.pop("state")

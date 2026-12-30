@@ -88,14 +88,12 @@ function Context({
             {current_obo.navigation && (
               <Fold title="Current Obo navigation">
                 <p>
-                  Obo opens {current_obo.navigation.home}.{" "}
-                  {current_obo.navigation.discoveries &&
-                    `${current_obo.navigation.discoveries} shows individual findings. `}
+                  Obo opens {current_obo.navigation.home} for findings,
+                  decisions and outcomes.
                   {current_obo.navigation.terminal &&
-                    `${current_obo.navigation.terminal} is a separate tab. `}
-                  {current_obo.navigation.metrics &&
-                    `${current_obo.navigation.metrics} shows project activity and outcomes. `}
-                  More contains {current_obo.navigation.more.join(", ")}.
+                    " Choose " +
+                      current_obo.navigation.terminal +
+                      " to open the terminal."}
                 </p>
               </Fold>
             )}
@@ -276,7 +274,7 @@ export function FixDiscussion({
       } catch {
         show({ ...chat, token: "" });
         warn(
-          "The evidence is no longer available. Copy your draft, then close the chat and refresh Discoveries.",
+          "The evidence is no longer available. Copy your draft, then close the chat and refresh Evolution.",
         );
       }
     } finally {

@@ -27,6 +27,7 @@ _TEMPLATE_VALUES = {
 # These describe the app's call sites independently of the editable prompt text.
 # Each entry gives the display name, intended effect, trigger and scope boundary.
 AUDIT = "system-prompts/discovery-audit.md"
+PROBLEM_REVIEW = "system-prompts/problem-review.md"
 EXPERIMENT = "system-prompts/experiment.md"
 EXPERIMENT_HARNESS = "harnesses/self-improvement.md"
 LABELS = {
@@ -47,6 +48,18 @@ LABELS = {
         "Limits proposals to testable changes.",
         "When choosing a candidate.",
         "The runtime enforces allowable settings.",
+    ),
+    "specs/problem-review.md": (
+        "Problem review format",
+        "Separates observed problems, possible causes, suggested fixes and checks.",
+        "When reviewing aggregate Discovery evidence.",
+        "A check alone is sufficient when a cause is unknown.",
+    ),
+    PROBLEM_REVIEW: (
+        "Discovery problem review",
+        "Suggests a possible cause, fix and test from aggregate observations.",
+        "During authorised Discovery experiments.",
+        "Advisory only. No conversation text, tools or rollout authority.",
     ),
     EXPERIMENT: (
         "Discovery experiment planner",
@@ -204,6 +217,8 @@ IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
     EXPERIMENT_HARNESS: (
         "self_improvement.py",
+        "problem_review.py",
+        "investigations.py",
         "audit_cases.py",
         "discussion_validation.py",
         "history_trial.py",

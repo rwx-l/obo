@@ -15,6 +15,7 @@ from . import (
     live_audit,
     outcomes,
     pilot,
+    problem_review,
 )
 from .common import require
 
@@ -38,7 +39,9 @@ def mandate(db, cfg):
 
 def save(db, cfg, stamp, revision, goals):
     current = mandate(db, cfg)
-    require(type(revision) is int and revision == current["revision"], "Mandate changed. Refresh.")
+    require(
+        type(revision) is int and revision == current["revision"], "Priorities changed. Refresh."
+    )
     require(
         isinstance(goals, list)
         and len(goals) == len(GOALS)
@@ -55,7 +58,7 @@ def save(db, cfg, stamp, revision, goals):
     )
     if goals != current["goals"]:
         with db:
-            journal.record(db, cfg, stamp, "mandate", "Mandate revised", goals)
+            journal.record(db, cfg, stamp, "mandate", "Priorities revised", goals)
 
 
 CRITERIA = {
@@ -83,22 +86,30 @@ def opportunities(db, cfg, review, counts, audit, followups):
         }
 
     since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
-    edits = db.execute(
-        """SELECT count(*) FROM discovery_actions WHERE project=? AND source=? AND created>=?
+    yield from problem_review.scan_gap(db, cfg, since)
+    edits, reopened, findings, latest = db.execute(
+        """SELECT count(*),sum(action='Reopened'),count(DISTINCT pattern),max(id)
+           FROM discovery_actions WHERE project=? AND source=? AND created>=?
            AND action IN ('Edited step','Reopened')""",
         (*outcomes.location(cfg), since),
-    ).fetchone()[0]
+    ).fetchone()
     if edits >= 2:
         yield {
             "key": "edits",
             "goal": "effort",
             "title": "Reduce repeated manual corrections",
-            "evidence": f"{edits} next-step edits or reopenings in 30 days.",
-            "action": "Compare the decisions in Overview for a shared requirement to test.",
+            "evidence": f"{edits - reopened} next-step edits and {reopened} reopenings across {findings} findings in 30 days.",
+            "diagnostics": {
+                "step_edits": edits - reopened,
+                "reopenings": reopened,
+                "findings": findings,
+            },
+            "last_action": latest,
+            "action": "Compare the decisions in Evolution history for a shared requirement to test.",
         }
 
     rows = db.execute(
-        """SELECT seconds/units FROM discovery_executions
+        """SELECT seconds/units,id,units FROM discovery_executions
            WHERE scope=? AND operation='scan' AND state='complete' AND units>0
            AND release IS NULL AND started>=? ORDER BY id DESC LIMIT 10""",
         (outcomes.identity(cfg), since),
@@ -112,6 +123,15 @@ def opportunities(db, cfg, review, counts, audit, followups):
                 "goal": "speed",
                 "job": "scan",
                 "title": "Investigate slower scans",
+                "examples": [r[1] for r in rows],
+                "diagnostics": {
+                    "operation": "scan",
+                    "requests_per_group": 5,
+                    "earlier_seconds_per_exchange": round(prior, 3),
+                    "recent_seconds_per_exchange": round(recent, 3),
+                    "earlier_exchanges": sum(r[2] for r in rows[5:]),
+                    "recent_exchanges": sum(r[2] for r in rows[:5]),
+                },
                 "evidence": f"Mean seconds per exchange rose from {prior:.2f} to {recent:.2f} across two groups of five scans.",
                 "action": "Replay equivalent batches and compare input size and provider time.",
             }
@@ -134,7 +154,7 @@ def opportunities(db, cfg, review, counts, audit, followups):
             ],
             "evidence": f"Trial #{row['id']} · {data['base']} to {data['size']} exchanges. "
             + data["events"][-1]["reason"],
-            "action": "Review the replay results and rollout in Overview.",
+            "action": "Review the replay results and rollout in Evolution experiments.",
             "criteria": "Monitor larger batches for failures, missed goals and excess latency.",
         }
 
@@ -268,6 +288,7 @@ def observe(db, cfg, review, counts):
         "plan": [i for i in ordered if i["enabled"]],
         "suspended": [i for i in ordered if not i["enabled"]],
     }
+    problem_review.prepare(db, cfg, state)
     return {**state, **assess(db, cfg, state, runs)}
 
 

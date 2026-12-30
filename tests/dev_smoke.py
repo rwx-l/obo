@@ -19,6 +19,8 @@ def checkout(root):
         shutil.copytree(ROOT / name, root / name)
     for name in ("package.json", "tsconfig.json", "vite.config.ts"):
         shutil.copyfile(ROOT / name, root / name)
+    (root / "docs").mkdir()
+    shutil.copyfile(ROOT / "docs/user-manual.md", root / "docs/user-manual.md")
     (root / "node_modules").symlink_to(ROOT / "node_modules")
 
 
@@ -60,12 +62,7 @@ def main():
                 True,
                 "project",
             )
-            window.run_js('document.querySelector("nav [aria-expanded]").click()')
-            wait_for(window, "!!document.querySelector('.tools')", True, "More menu")
-            assert "Edit Obo" not in window.evaluate_js(
-                "document.querySelector('.tools').textContent"
-            )
-            window.run_js('document.querySelector("nav [aria-expanded]").click()')
+            assert not window.evaluate_js("!!document.querySelector('nav [aria-expanded]')")
             window.run_js('document.querySelector("nav [aria-label=Codex]").click()')
             switch = 'document.querySelector(".codexBar button")'
             wait_for(window, f"{switch}?.textContent", "Edit Obo", "checkout switch")

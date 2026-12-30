@@ -272,7 +272,7 @@ def verify(app, key, fix_id, outcome, note, ref="", review=None):
     )
     card = next((c for c in app.discoveries() if c["id"] == key), None)
     if not card or not (fix := card.get("fix")) or fix["id"] != fix_id:
-        raise Problem("The fix or evidence changed. Refresh Discoveries.")
+        raise Problem("The fix or evidence changed. Refresh Evolution.")
     require(
         (review is not None or card["bucket"] == "followup")
         and (None if fix.get("external") else fix.get("review")) == review,

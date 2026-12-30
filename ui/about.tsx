@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowRight,
   Clock3,
@@ -32,8 +31,6 @@ function Flow({ steps }: { steps: string[] }) {
 type Props = {
   info: Info;
   report: () => void;
-  settings: () => void;
-  discoveries: () => void;
   library: () => void;
 };
 
@@ -90,7 +87,7 @@ function Indexer({ info, report }: Pick<Props, "info" | "report">) {
   );
 }
 
-function Scheduler({ info, settings }: Pick<Props, "info" | "settings">) {
+function Scheduler({ info }: Pick<Props, "info">) {
   const schedule = info.config.schedule;
   return (
     <>
@@ -105,15 +102,14 @@ function Scheduler({ info, settings }: Pick<Props, "info" | "settings">) {
             <strong>Discovery mode for this project</strong>
             <div>{schedule.mode[0].toUpperCase() + schedule.mode.slice(1)}</div>
           </div>
-          <button onClick={settings}>Open settings</button>
         </div>
       )}
       <h3>Who starts the scan?</h3>
       <dl>
         <dt>Manual</dt>
         <dd>
-          You select exchanges in Discoveries, preview the request and approve
-          the scan. This is the default.
+          You select exchanges in Evolution, preview the request and approve the
+          scan. This is the default.
         </dd>
         <dt>Notify</dt>
         <dd>
@@ -169,7 +165,7 @@ function Scheduler({ info, settings }: Pick<Props, "info" | "settings">) {
             Automatic mode allows up to {schedule.daily}{" "}
             {schedule.daily === 1 ? "request" : "requests"} per UTC day for this
             project. Failed attempts count toward the limit. You can resume a
-            paused run in Discoveries.
+            paused run in Evolution.
           </p>
         </>
       )}
@@ -177,7 +173,7 @@ function Scheduler({ info, settings }: Pick<Props, "info" | "settings">) {
   );
 }
 
-function Harness({ discoveries }: Pick<Props, "discoveries">) {
+function Harness() {
   return (
     <>
       <p>
@@ -241,9 +237,6 @@ function Harness({ discoveries }: Pick<Props, "discoveries">) {
         findings locally. Open Supporting evidence to check whether the cited
         messages justify the conclusion. A scan leaves project files unchanged.
       </p>
-      <button onClick={discoveries}>
-        Open Discoveries <ArrowRight />
-      </button>
     </>
   );
 }
@@ -300,35 +293,24 @@ function Engineering({ library }: Pick<Props, "library">) {
         passed,” keep the outcome open until you can verify it.
       </p>
       <button onClick={library}>
-        Open Library <ArrowRight />
+        Inspect agent files <ArrowRight />
       </button>
     </>
   );
 }
 
-export function About(props: Props) {
-  const [topic, select] = useState<(typeof topics)[number]>(topics[0]);
-  const Page = topic.page;
+export function Help(props: Props) {
   return (
-    <div className="split about">
-      <aside className="scroll" aria-label="About topics">
-        <h2>About Obo</h2>
-        {topics.map((item) => (
-          <button
-            key={item.title}
-            aria-current={topic === item ? "page" : undefined}
-            onClick={() => select(item)}
-          >
-            <item.icon aria-hidden="true" /> {item.title}
-          </button>
-        ))}
-      </aside>
-      <main className="scroll" key={topic.title} aria-labelledby="about-title">
-        <article>
-          <h2 id="about-title">{topic.title}</h2>
+    <div className="about">
+      {topics.map(({ page: Page, title, icon: Icon }) => (
+        <details key={title}>
+          <summary>
+            <Icon />
+            {title}
+          </summary>
           <Page {...props} />
-        </article>
-      </main>
+        </details>
+      ))}
     </div>
   );
 }

@@ -287,8 +287,8 @@ def test_discovery_defaults_and_behavior(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Harnesses")
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         view = page.get_by_role("region", name="Harness flow")
@@ -328,8 +328,8 @@ def test_flow_navigation(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Harnesses")
         page.locator(".configuration aside").get_by_text("Discovery", exact=True).click()
         view = page.get_by_role("region", name="Harness flow")
@@ -391,13 +391,13 @@ def test_harness_review_diagram_checkbox_rebuilds_preview(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         click("Browse harnesses")
         page.get_by_label("Search Library").fill("sample.md")
         click("Attach to discovery")
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         click("Review changes")
         checkbox = page.get_by_label("Include Mermaid diagrams", exact=False)
         pw.expect(checkbox).not_to_be_checked()
@@ -429,8 +429,8 @@ def test_description_preview_hides_diagram_syntax(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         page.get_by_label("Search Library").fill("example.md")
         click("Edit step")
         page.get_by_label("Step description", exact=True).fill("Run twice.")

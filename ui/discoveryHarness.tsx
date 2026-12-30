@@ -522,7 +522,7 @@ export function DiscoveryHarness({
     try {
       const current = await call("discovery_harness");
       if (suggestion && current.current.version !== suggestion.version)
-        throw Error("Discovery settings changed. Refresh Overview.");
+        throw Error("Discovery settings changed. Refresh Evolution.");
       show(current);
     } catch (e) {
       warn((e as Error).message);

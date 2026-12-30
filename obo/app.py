@@ -719,7 +719,7 @@ class App:
         # Only an explicit all-pending selection can expand, and only before preview.
         selection = self.scan_batch() if all_pending else None
         if selection:
-            require(selection["pending"], "No exchanges pending. Refresh Discoveries.")
+            require(selection["pending"], "No exchanges pending. Refresh Evolution.")
         self.scan_plan, preview = discovery.preview(
             self.db,
             self.config,
@@ -857,7 +857,8 @@ class App:
         )
         cards = self.discoveries()
         reviews = []
-        for entry in self.reviews():
+        entries = self.reviews()
+        for entry in entries:
             if not pending_review(entry):
                 continue
             review = self.get(entry["id"])
@@ -865,7 +866,7 @@ class App:
                 self.config
             ) and verification.matches_review(self, review)
             reviews.append({**entry, "matches": matches})
-        return {"cards": cards, "reviews": reviews, "checked": now()}
+        return {"cards": cards, "reviews": reviews, "entries": entries, "checked": now()}
 
     def _exchange(self, row):
         request, reply, correction = self.evidence([row["question"], row["answer"], row["ref"]])
@@ -881,7 +882,7 @@ class App:
                WHERE project=? AND source=? AND pattern=? AND ref=?""",
             (self.config["project"], self.config["source"], key, ref),
         ).fetchone()
-        require(row, "Citation unavailable. Refresh Discoveries.")
+        require(row, "Citation unavailable. Refresh Evolution.")
         return self._exchange(row)
 
     def discovery_bucket(self, key, version, report, rows):
@@ -1226,7 +1227,7 @@ class App:
         require(
             detail["version"] == version
             and (detail["assessment"] or {}).get("classification") == harnesses.CATEGORY,
-            "Harness discovery changed. Refresh Discoveries.",
+            "Harness discovery changed. Refresh Evolution.",
         )
         return detail
 
@@ -1276,7 +1277,7 @@ class App:
 
     def attach_file(self, key, version, path):
         detail = self.discovery(key)
-        require(detail["version"] == version and detail["assessment"], "Refresh Discoveries.")
+        require(detail["version"] == version and detail["assessment"], "Refresh Evolution.")
         self.discard()
         return review_files.register(
             self.db, self.home, self.config, key, detail["assessment"]["classification"], path
@@ -1331,7 +1332,7 @@ class App:
             rows = discovery.groups(self.db, self.config).get(key)
             require(
                 rows and version == discovery.version(rows, report),
-                "Evidence changed. Refresh Discoveries.",
+                "Evidence changed. Refresh Evolution.",
             )
             raise Problem("A detected fix and successful verification are required.")
         self._save_decision(key, version, False, None)
@@ -1351,7 +1352,7 @@ class App:
         report = discovery.assessment(self.db, self.config, key)
         require(
             rows and version == discovery.version(rows, report),
-            "Evidence changed. Refresh Discoveries.",
+            "Evidence changed. Refresh Evolution.",
         )
         saved = discovery.decision(self.db, self.config, key)
         bucket, _, current = discovery.placement(saved, version, report, rows)
@@ -1367,7 +1368,7 @@ class App:
                 # A user can supply their own step for the current evidence even when
                 # the previous recommendation is stale. Never infer a missing category.
                 and report.get("classification") in discovery.CLASSES,
-                "Evidence changed. Refresh Discoveries.",
+                "Evidence changed. Refresh Evolution.",
             )
             previous = None
         basis = discovery.basis(rows[0]["title"], report)
@@ -1789,7 +1790,7 @@ class App:
                     r["external"] = skills.diff(expected, current["text"], r["path"])
             except (Problem, OSError, UnicodeError):
                 errors.append(
-                    "The selected file is unavailable or changed. Check its attachment in Discoveries."
+                    "The selected file is unavailable or changed. Check its attachment in Evolution."
                     if r["target"]["scope"] == "file"
                     else "The original file is unavailable or changed. Start a new review."
                 )
@@ -1899,7 +1900,7 @@ class App:
                     report,
                 )
                 == origin.get("version"),
-                "Evidence changed. Refresh Discoveries.",
+                "Evidence changed. Refresh Evolution.",
             )
             allowed_refs = {row[k] for row in rows[:8] for k in ("question", "answer", "ref")}
             require(set(refs) <= allowed_refs, "Choose evidence from the current discovery.")

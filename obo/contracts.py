@@ -47,6 +47,11 @@ INTEGRITY_CHECKS = (
     "Necessity",
 )
 FORMATS = {
+    "system-prompts/problem-review.md": """Return only a JSON object with exactly these fields.
+{"problem":"suspected problem or gap in evidence","cause":"possible explanation",
+"fix":"conditional proposal","check":"specific test and expected outcome"}
+Use single-line strings of 1 to 400 characters. For an evidence check alone,
+set both "cause" and "fix" to null.""",
     "system-prompts/discovery-audit.md": """Return only a JSON object with exactly two fields.
 "issue" must be one of clear, missed, inaccurate, unsupported, unnecessary, uncertain, consequential.
 "example" must be null for clear. Otherwise give the one-based integer position of the most

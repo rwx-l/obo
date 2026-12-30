@@ -1,14 +1,6 @@
 export const navigation = {
-  home: "Overview",
-  discoveries: "Discoveries",
+  home: "Evolution",
   terminal: "Codex",
-  metrics: "Metrics",
   evolution: "Evolution",
-  more: [
-    "Conversations",
-    "Library",
-    "Improvement history",
-    "Deployments",
-    "About",
-  ],
+  more: [],
 } as const;

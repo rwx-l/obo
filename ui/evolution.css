@@ -11,11 +11,34 @@
   align-items: center;
   gap: 12px;
 }
-.evHeading h2,
-.evHeading h3,
+.evolution .evHeading h2,
+.evolution .evHeading h3,
 .evPriority label,
 .evCount span:first-child {
   margin-right: auto;
+}
+.evHeading.cardHeading {
+  gap: 6px;
+}
+.evolution .cardHeading h3 {
+  margin-right: 0;
+}
+.cardHeading .icon {
+  border-radius: 50%;
+  margin-right: auto;
+}
+.cardHeading .icon[aria-expanded="true"] {
+  color: var(--blue);
+  background: #e4ebff;
+}
+.cardHelp {
+  max-width: 76ch;
+  margin: 10px 0;
+  padding-left: 12px;
+  border-left: 2px solid #a6bff5;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #354967;
 }
 .evTabs {
   gap: 6px;
@@ -45,18 +68,20 @@
   font-size: 15px;
   color: var(--ink);
 }
+.evAdvice {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-left: 3px solid #a6bff5;
+  background: #f5f8ff;
+}
+.evAdvice p:last-child {
+  margin-bottom: 0;
+}
 .evGrid {
   display: grid;
   grid-template-columns: 1.45fr 1fr;
   gap: 16px;
   align-items: start;
-}
-.evSide {
-  display: grid;
-  gap: 16px;
-}
-.evSide h3 + small {
-  margin-top: 6px;
 }
 .evCount {
   justify-content: space-between;
@@ -102,6 +127,9 @@
 .evolution .configTools {
   margin-top: 10px;
   padding-left: 0;
+}
+.evolution .evHeading button.link {
+  margin-top: 0;
 }
 .evolution table {
   width: 100%;
@@ -153,13 +181,6 @@
   .evGrid {
     grid-template-columns: 1.2fr 1fr;
   }
-  nav > button[aria-label] svg {
-    display: none;
-  }
-  nav > button[aria-label="Settings"] svg,
-  nav > button[title="Refresh"] svg {
-    display: block;
-  }
 }
 .evSamples {
   display: flex;
@@ -171,4 +192,116 @@
   padding: 6px 9px;
   background: #eff5ff;
   border-radius: 5px;
+}
+.detailBar,
+.next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.detailBar {
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+}
+.detailBar span {
+  margin-left: auto;
+}
+.next {
+  flex-shrink: 0;
+  color: var(--blue);
+}
+.singleFinding,
+.reviewDetail {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.singleFinding > main {
+  flex: 1;
+}
+.singleFinding .paper,
+.reviewDetail .paper {
+  padding-inline: max(24px, calc((100% - 940px) / 2));
+}
+.attentionDot {
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  background: #ffc16c;
+}
+.evHeading {
+  flex-wrap: wrap;
+}
+.evolution .evHeading button.link {
+  margin: 0;
+}
+.evolution .evBrief p + p {
+  font-size: 13px;
+  color: var(--dim);
+}
+.evolution .dialog section {
+  border: 0;
+  padding: 0;
+}
+.evolution .dialog .row {
+  flex-wrap: wrap;
+}
+.evolution .quality dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+}
+.evolution .quality dd {
+  font-size: 20px;
+  margin: 0;
+}
+.evolution .quality dt {
+  font-size: 13px;
+}
+.evolution .quality dl > div {
+  display: block;
+}
+.evolution .quality dt {
+  width: auto;
+  text-transform: none;
+}
+.evolution .quality dd small {
+  display: inline;
+}
+.evolution .finding:hover {
+  background: var(--soft);
+}
+.evolution .evTabs button {
+  background: transparent;
+}
+.evolution .evTabs button:hover {
+  background: #edf3ff;
+}
+.evolution .evGrid:only-child {
+  min-width: 0;
+}
+.evolution .overviewBody {
+  grid-template-columns: minmax(0, 1fr);
+}
+.evolution .evGrid > * {
+  min-width: 0;
+}
+.evolution section.dialog {
+  padding: 0;
+}
+.evolution .evHeading h3 + button {
+  flex-shrink: 0;
+}
+@media (max-width: 850px) {
+  .evGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.cite.highlighted {
+  background: #edf3ff;
+  padding: 12px;
+  border-left: 3px solid var(--blue);
 }

@@ -1,20 +1,13 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  LayoutDashboard,
+  ArrowLeft,
   GitBranch,
-  Workflow,
-  ChartColumn,
-  CircleHelp,
-  MoreHorizontal,
-  ScanSearch,
   CircleCheck,
+  BookOpen,
   ChevronDown,
   FolderGit2,
-  Table2,
-  GitPullRequest,
   Layers3,
-  MessagesSquare,
   RefreshCw,
   Settings2,
   SquareTerminal,
@@ -34,22 +27,23 @@ import {
   type Catalog,
   type Pattern,
 } from "./api";
-import { Conversations, type SearchState } from "./conversations";
+import { EvidencePicker, type SearchState } from "./conversations";
 import { Dialog, Settings } from "./common";
-import { Skills, Improvements } from "./review";
+import { Tutorial } from "./tutorial";
+import { Skills, ReviewDetail } from "./review";
 import { AgentConfiguration } from "./configuration";
 import { FindInPage } from "./find";
-import { Deployments } from "./deployments";
-import { useDiscoverySchedule, scheduledTests } from "./automatic";
+
+import { useDiscoverySchedule } from "./automatic";
 import { useVerification } from "./verification";
-import { Discoveries, type DiscoveryFolder } from "./discoveries";
-import { Evolution } from "./evolution";
-import { Overview } from "./overview";
+import { Finding } from "./discoveries";
+import { Evolution, type Section } from "./evolution";
+
 import { useLocalChecks } from "./evaluations";
-import { Metrics } from "./metrics";
+
 import { useSubscription } from "./subscription";
 import { navigation } from "./navigation";
-import { About } from "./about";
+
 import "./style.css";
 
 const blank: SearchState = {
@@ -59,21 +53,14 @@ const blank: SearchState = {
   focus: "",
 };
 const { checkout, resume } = document.body.dataset;
-const icons = {
-  Conversations: MessagesSquare,
-  Library: Workflow,
-  "Improvement history": GitPullRequest,
-  Deployments: Table2,
-  About: CircleHelp,
-};
 type Tab =
   | "Skills"
-  | typeof navigation.home
-  | typeof navigation.discoveries
-  | typeof navigation.terminal
-  | typeof navigation.evolution
-  | typeof navigation.metrics
-  | (typeof navigation.more)[number];
+  | "Evidence"
+  | "Review"
+  | "Agent files"
+  | "Finding"
+  | "Codex"
+  | "Evolution";
 
 // pywebview runs calls on separate threads. Keep tab changes in display order.
 let terminalChange = Promise.resolve();
@@ -143,43 +130,39 @@ function Codex({
   );
 }
 function App() {
-  const [tab, select] = useState<Tab>(navigation.home);
-  const [discoveryFolder, setDiscoveryFolder] =
-    useState<DiscoveryFolder>("inbox");
+  const [tab, select] = useState<Tab>(
+    resume === "obo" || resume === navigation.terminal
+      ? navigation.terminal
+      : navigation.home,
+  );
+  const [section, setSection] = useState<Section>("Direction");
+  const [finding, setFinding] = useState("");
+  const [context, cite] = useState<{ focus: string; turns: Turn[] }>();
   const [configurationStart, setConfigurationStart] = useState<
     Pattern | "integrity"
   >();
-  const [initialPattern, focusPattern] = useState("");
-  function openDiscoveries(folder: DiscoveryFolder = "inbox", pattern = "") {
-    focusPattern(pattern);
-    setDiscoveryFolder(folder);
-    select(navigation.discoveries);
+  function showFinding(id: string) {
+    setFinding(id);
+    select("Finding");
+  }
+  function evolution() {
+    if (tab === "Evolution" || tab === "Codex") setSection("Direction");
+    select("Evolution");
+  }
+  function files(target?: Pattern | "integrity") {
+    configure(undefined);
+    setConfigurationStart(target);
+    select("Agent files");
   }
   const [editingObo, editObo] = useState(resume === "obo");
-  const [more, expand] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!more) return;
-    function outside(event: PointerEvent) {
-      if (!menu.current?.contains(event.target as Node)) expand(false);
-    }
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [more]);
   const [info, update] = useState<Info>({ config: {}, profiles: [] });
   const [settings, configure] = useState<Draft>();
+  const [guide, showGuide] = useState<"manual" | "tutorial">();
   const [report, showReport] = useState(false);
   const [error, warn] = useState("");
   const [busy, wait] = useState("");
   const [state, set] = useState(blank);
   const [refs, choose] = useState<string[]>([]);
-  const [origin, locate] = useState("");
-  function deployments(path = "") {
-    locate(path);
-    select("Deployments");
-    bump((n) => n + 1);
-  }
   const [skill, setSkill] = useState<Skill>();
   const [skillList, catalog] = useState<Catalog>({ skills: [], warnings: [] });
   const [revision, bump] = useState(0);
@@ -192,7 +175,12 @@ function App() {
   const subscription = useSubscription(project, subscribed);
   const schedule = useDiscoverySchedule(info, update);
   const monitor = useVerification(info);
-  const localChecks = useLocalChecks(info, tab === navigation.home);
+  const localChecks = useLocalChecks(info, tab === "Evolution");
+  const active = !!project && !!stats && !info.needs_setup;
+  useEffect(() => {
+    if (active) void monitor.check();
+  }, [monitor.check, active, info, tab]);
+  const attention = monitor.work.attention + monitor.work.pending;
   async function refreshSchedule() {
     if (info.schedule_scope) update(await call("info"));
   }
@@ -200,9 +188,7 @@ function App() {
   useEffect(() => {
     if (
       info.schedule_scope ||
-      (tab !== navigation.home &&
-        tab !== navigation.discoveries &&
-        tab !== navigation.metrics) ||
+      tab !== "Evolution" ||
       !stats ||
       settings ||
       busy
@@ -229,16 +215,6 @@ function App() {
       update(data);
       if (!data.config.project || data.needs_setup) return options();
       if (!resume || !data.report) await refresh();
-      if (resume === "obo" || resume === navigation.terminal)
-        select(navigation.terminal);
-      else if (resume === navigation.discoveries) openDiscoveries();
-      else if (resume === navigation.evolution) select(navigation.evolution);
-      else if (resume === navigation.metrics) select(navigation.metrics);
-      else if (resume === "Conversations") await conversations();
-      else if (resume === "Skills") await browse();
-      else if (resume === "Improvement history") await improvements();
-      else if (resume === "Deployments") deployments();
-      else if (resume === "Library" || resume === "About") select(resume);
     }
     boot();
   }, []);
@@ -256,17 +232,14 @@ function App() {
     set({ filters, matches, focus, turns });
   }
   async function refresh() {
-    if (tab === "Library") return bump((n) => n + 1);
-    if (tab === "Deployments") {
-      deployments(origin);
-      return;
-    }
+    if (tab === "Agent files") return bump((n) => n + 1);
+
     wait("Refreshing history…");
     try {
       update(await call("refresh"));
-      if (tab === "Conversations") await find(state.filters);
+      if (tab === "Evidence") await find(state.filters);
       if (tab === "Skills") await browse(refs, skillList.context?.ref);
-      if (tab === "Improvement history") await improvements();
+      if (tab === "Review") await inspect(details!.review.id);
     } finally {
       wait("");
     }
@@ -282,10 +255,9 @@ function App() {
       JSON.stringify(info.config.worktrees) ===
         JSON.stringify(data.config.worktrees)
     ) {
-      if (tab === "Improvement history") await improvements();
-      else if (tab === "Conversations") await find(state.filters);
-      else if (tab === "Deployments") deployments(origin);
-      else if (tab === "Library") bump((n) => n + 1);
+      if (tab === "Review") await inspect(details!.review.id);
+      else if (tab === "Evidence") await find(state.filters);
+      else if (tab === "Agent files") bump((n) => n + 1);
       else if (tab === "Skills") await browse(refs, skillList.context?.ref);
       return;
     }
@@ -296,20 +268,17 @@ function App() {
     set(blank);
     display(undefined);
     history([]);
-    if (tab === "Deployments") deployments(origin);
-    else if (tab === "Library") bump((n) => n + 1);
-    else if (tab !== navigation.metrics && tab !== "About")
-      select(navigation.home);
+    cite(undefined);
+    setSection("Direction");
+    select(navigation.home);
     warn("");
   }
-  async function conversations() {
+  async function evidencePicker() {
     if (!state.focus) await find(state.filters);
-    select("Conversations");
+    select("Evidence");
   }
   async function open(ref: string) {
-    await conversations();
-    const turns = await call("context", ref);
-    set((s) => ({ ...s, turns, focus: ref }));
+    cite({ focus: ref, turns: await call("context", ref) });
   }
   async function browse(
     ids = refs,
@@ -338,15 +307,7 @@ function App() {
     display(await call("inspect", id));
     history(await call("reviews"));
     setSkill(undefined);
-    select("Improvement history");
-  }
-  async function improvements() {
-    const list = await call("reviews");
-    history(list);
-    const id = list.find((e) => e.id === details?.review.id)?.id || list[0]?.id;
-    display(id ? await call("inspect", id) : undefined);
-    setSkill(undefined);
-    select("Improvement history");
+    select("Review");
   }
   function toggle(id: string) {
     choose((ids) =>
@@ -373,24 +334,22 @@ function App() {
           Obo
         </div>
         <button
-          disabled={!project}
-          aria-label="Project overview"
-          className={tab === navigation.home ? "current" : ""}
-          aria-pressed={tab === navigation.home}
-          onClick={() => select(navigation.home)}
+          disabled={!active}
+          aria-label={navigation.evolution}
+          className={tab !== navigation.terminal ? "current" : ""}
+          aria-pressed={tab !== navigation.terminal}
+          onClick={evolution}
         >
-          <LayoutDashboard /> {navigation.home}
+          <GitBranch /> {navigation.evolution}
+          {(attention > 0 ||
+            info.schedule_status?.paused ||
+            (info.schedule_status?.reason &&
+              info.config.schedule?.mode === "notify")) && (
+            <span className="attentionDot" title="Needs attention" />
+          )}
         </button>
         <button
-          disabled={!project}
-          aria-label={navigation.discoveries}
-          className={tab === "Discoveries" ? "current" : ""}
-          onClick={() => openDiscoveries()}
-        >
-          <ScanSearch /> Discoveries
-        </button>
-        <button
-          disabled={!project}
+          disabled={!active}
           aria-label="Codex"
           title="Open interactive Codex CLI in this project"
           className={tab === navigation.terminal ? "current" : ""}
@@ -399,27 +358,6 @@ function App() {
         >
           <SquareTerminal /> {navigation.terminal}
         </button>
-        <button
-          disabled={!project}
-          aria-label={navigation.metrics}
-          className={tab === navigation.metrics ? "current" : ""}
-          aria-pressed={tab === navigation.metrics}
-          onClick={() => select(navigation.metrics)}
-        >
-          <ChartColumn /> {navigation.metrics}
-        </button>
-        <button
-          disabled={!project}
-          aria-label={navigation.evolution}
-          className={tab === navigation.evolution ? "current" : ""}
-          aria-pressed={tab === navigation.evolution}
-          onClick={() => select(navigation.evolution)}
-        >
-          <GitBranch /> {navigation.evolution}
-        </button>
-        {(tab === "Skills" || navigation.more.some((name) => name === tab)) && (
-          <span className="toolName">/ {tab}</span>
-        )}
         <div className="spacer" />
         {project && (
           <>
@@ -459,172 +397,83 @@ function App() {
             </button>
           </>
         )}
+        <button
+          title="User manual and tutorial"
+          aria-label="Docs"
+          onClick={() => showGuide("manual")}
+        >
+          <BookOpen /> Docs
+        </button>
         <button title="Settings" aria-label="Settings" onClick={options}>
           <Settings2 />
         </button>
-        <div
-          className="more"
-          ref={menu}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) expand(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              expand(false);
-              trigger.current?.focus();
-            }
-          }}
-        >
-          <button
-            ref={trigger}
-            disabled={!project}
-            aria-expanded={more}
-            onClick={() => expand(!more)}
-          >
-            <MoreHorizontal /> More
-          </button>
-          {more && (
-            <div className="tools">
-              {navigation.more.map((name) => {
-                const Icon = icons[name];
-                return (
-                  <button
-                    key={name}
-                    aria-current={tab === name ? "page" : undefined}
-                    onClick={() => {
-                      expand(false);
-                      if (name === "Conversations") return conversations();
-                      if (name === "Improvement history") return improvements();
-                      if (name === "Library") setConfigurationStart(undefined);
-                      if (name === "Deployments") return deployments();
-                      select(name);
-                    }}
-                  >
-                    <Icon />
-                    {name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
       </nav>
-      {tab === "About" && (
-        <About
-          info={info}
-          report={() => showReport(true)}
-          settings={options}
-          discoveries={() => openDiscoveries()}
-          library={() => {
-            setConfigurationStart(undefined);
-            select("Library");
-          }}
-        />
+      {tab !== "Codex" && tab !== "Evolution" && (
+        <div className="detailBar">
+          <button className="link" onClick={evolution}>
+            <ArrowLeft />
+            Back to {section}
+          </button>
+          {tab === "Agent files" &&
+            configurationStart &&
+            configurationStart !== "integrity" && (
+              <button
+                className="link"
+                onClick={() => showFinding(configurationStart.id)}
+              >
+                Back to finding
+              </button>
+            )}
+          <span>{tab}</span>
+        </div>
       )}
-      {tab === navigation.home && project && stats && (
-        <Overview
-          local={localChecks.report}
-          check={localChecks.check}
-          activate={activate}
-          integrity={() => {
-            setConfigurationStart("integrity");
-            select("Library");
-          }}
-          key={JSON.stringify([
-            project,
-            info.config.source,
-            info.config.worktrees,
-          ])}
-          info={info}
-          running={!!schedule.activity}
-          resume={schedule.resume}
-          open={(id) => openDiscoveries("inbox", id)}
+      {tab === "Evolution" && active && project && info.config.source && (
+        <Evolution
           conversation={open}
-          metrics={() => select(navigation.metrics)}
           settings={options}
-        />
-      )}
-      {tab === navigation.evolution &&
-        project &&
-        stats &&
-        info.config.source && (
-          <Evolution
-            conversation={open}
-            settings={options}
-            key={JSON.stringify([project, info.config.source])}
-            project={project}
-            source={info.config.source}
-            local={localChecks.report}
-            info={info}
-            activate={activate}
-            overview={() => select(navigation.home)}
-            integrity={() => {
-              setConfigurationStart("integrity");
-              select("Library");
-            }}
-          />
-        )}
-      {tab === navigation.metrics && project && stats && (
-        <Metrics
-          key={JSON.stringify([
-            project,
-            info.config.source,
-            info.config.worktrees,
-            revision,
-          ])}
-          report={stats}
-          remaining={
-            info.config.schedule?.mode === "automatic" ||
-            scheduledTests(info.config.schedule)
-              ? info.schedule_status?.remaining
-              : undefined
-          }
+          key={JSON.stringify([project, info.config.source])}
+          project={project}
+          source={info.config.source}
+          local={localChecks.report}
           info={info}
-          verification={monitor.snapshot}
-          running={!!schedule.activity}
-          resume={schedule.resume}
-          discoveries={openDiscoveries}
-          improvements={improvements}
-          conversations={async (day) => {
-            await find({ ...defaults, after: day, before: day });
-            select("Conversations");
-          }}
-        />
-      )}
-      {tab === "Discoveries" && project && stats && (
-        <Discoveries
-          key={JSON.stringify([
-            project,
-            info.config.source,
-            revision,
-            discoveryFolder,
-          ])}
-          info={info}
-          initialFolder={discoveryFolder}
-          initialPattern={initialPattern}
-          configuration={(card) => {
-            setConfigurationStart(card);
-            select("Library");
-          }}
+          activate={activate}
+          tab={section}
+          select={setSection}
+          integrity={() => files("integrity")}
+          open={showFinding}
+          inspect={inspect}
           monitor={monitor}
           running={!!schedule.activity}
           resume={schedule.resume}
           refreshSchedule={refreshSchedule}
+          evidence={evidencePicker}
+        />
+      )}
+      {tab === "Finding" && project && stats && (
+        <Finding
+          key={finding}
+          info={info}
+          initialPattern={finding}
+          configuration={files}
+          monitor={monitor}
           open={open}
           settings={options}
           selected={refs}
         />
       )}
-      <Conversations
+      <EvidencePicker
         state={state}
         refs={refs}
         clear={() => choose([])}
         toggle={toggle}
         review={() => browse()}
         sources={(id) => browse(refs, id, "")}
-        open={open}
+        open={async (ref) => {
+          const turns = await call("context", ref);
+          set((s) => ({ ...s, turns, focus: ref }));
+        }}
         find={find}
-        visible={tab === "Conversations"}
+        visible={tab === "Evidence"}
       />
       {tab === "Skills" && (
         <Skills
@@ -642,7 +491,7 @@ function App() {
           skip={() => {
             choose([]);
             setSkill(undefined);
-            void conversations();
+            void evidencePicker();
           }}
           turns={turns}
           related={async (source) => {
@@ -656,22 +505,24 @@ function App() {
                 },
               });
             }
-            select("Conversations");
+            select("Evidence");
           }}
         />
       )}
-      {tab === "Improvement history" && (
-        <Improvements
-          key={details?.review.id}
-          {...shared}
-          details={details}
-          restart={(ids) => {
-            choose(ids);
-            browse(ids);
-          }}
-        />
+      {tab === "Review" && details && (
+        <main className="reviewDetail">
+          <ReviewDetail
+            key={details.review.id}
+            {...shared}
+            details={details}
+            restart={(ids) => {
+              choose(ids);
+              browse(ids);
+            }}
+          />
+        </main>
       )}
-      {tab === "Library" && project && (
+      {tab === "Agent files" && project && (
         <AgentConfiguration
           update={update}
           initial={
@@ -686,20 +537,7 @@ function App() {
           skill={(id, sha) => browse(refs, "", id, sha)}
         />
       )}
-      {tab === "Deployments" && project && (
-        <Deployments
-          key={revision}
-          project={project}
-          origin={origin}
-          locate={locate}
-          related={async (name, id) => {
-            await find({ ...defaults, related: { name, id } });
-            setSkill(undefined);
-            select("Conversations");
-          }}
-        />
-      )}
-      {tab === navigation.terminal && project ? (
+      {tab === navigation.terminal && active && project ? (
         <Codex
           project={editingObo && checkout ? checkout : project}
           switchTarget={
@@ -708,7 +546,7 @@ function App() {
               : undefined
           }
           covered={
-            more || !!settings || report || !!error || !!subscription.panel
+            !!guide || !!settings || report || !!error || !!subscription.panel
           }
           activity={schedule.activity}
           subscription={subscription.button}
@@ -736,7 +574,13 @@ function App() {
           </button>
           {schedule.activity ||
             (schedule.label && (
-              <button className="link" onClick={() => openDiscoveries()}>
+              <button
+                className="link"
+                onClick={() => {
+                  setSection("Direction");
+                  select("Evolution");
+                }}
+              >
                 {schedule.label}
               </button>
             ))}
@@ -751,7 +595,10 @@ function App() {
       {settings && (
         <Settings
           info={info}
+          tutorial={() => showGuide("tutorial")}
           draft={settings}
+          files={() => files()}
+          report={() => showReport(true)}
           close={() => {
             configure(undefined);
           }}
@@ -762,10 +609,38 @@ function App() {
             display(undefined);
             setSkill(undefined);
             configure(undefined);
-            openDiscoveries();
+            setSection("Direction");
+            select("Evolution");
             bump((n) => n + 1);
           }}
         />
+      )}
+      {guide && <Tutorial start={guide} close={() => showGuide(undefined)} />}
+      {context && (
+        <Dialog title="Source exchange" close={() => cite(undefined)}>
+          <div className="scroll pad">
+            {context.turns.map((t) => (
+              <article
+                key={t.ref}
+                className={
+                  t.ref === context.focus ? "cite highlighted" : "cite"
+                }
+                ref={(el) => {
+                  if (el && t.ref === context.focus)
+                    el.scrollIntoView({ block: "center" });
+                }}
+              >
+                <strong>
+                  {t.role === "user" ? "You" : "Codex"} · Line {t.line}
+                </strong>
+                <p className="plain">{t.text}</p>
+                <button onClick={() => toggle(t.ref)}>
+                  {refs.includes(t.ref) ? "Deselect" : "Select"}
+                </button>
+              </article>
+            ))}
+          </div>
+        </Dialog>
       )}
       {report && stats && (
         <Dialog title="Import report" close={() => showReport(false)}>

@@ -246,20 +246,18 @@ def test_metrics_views_and_benchmark_preview(local):
             if folder := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=f"{folder}/{view}.png")
 
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         page.get_by_role("region", name="Discovery assessment").wait_for()
         assert not page.get_by_label("Discovery quality", exact=True).count()
-        click("Metrics")
-        click("Quality")
+        click("Back to Direction")
+        click("Progress")
         page.get_by_role("heading", name="Review and fix outcomes").wait_for()
         assert not page.get_by_text("Model ratings").count()
         assert not page.get_by_text("Earlier ratings").count()
         check("quality")
-        click("Performance")
-        page.get_by_text("P95 scan time").wait_for()
-        check("performance")
-        click("Benchmarks")
+        click("Experiments")
+        page.locator("summary", has_text="Benchmarks").last.click()
         page.get_by_text("Instruction selection experiment", exact=True).click()
         rows = [f"train a{i} short 0 1" for i in range(20)]
         rows += [f"test b{i} short 0 1" for i in range(10)]

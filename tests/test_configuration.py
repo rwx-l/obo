@@ -426,8 +426,8 @@ def test_discovery_target_opens_only_an_exact_local_match(workspace, kind, targe
     bridge = Bridge(f.app, lambda *args: None)
     with pw.sync_playwright() as runtime:
         browser, page = configuration_page(runtime, bridge.invoke)
-        page.get_by_role("button", name="Discoveries", exact=True).click()
-        page.get_by_role("button", name="Problems encountered", exact=True).click()
+        page.get_by_role("button", name="Evolution", exact=True).click()
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         link = page.get_by_role("button", name="Target · " + target, exact=True)
         link.wait_for()
         if folder := os.getenv("OBO_TEST_CAPTURE", ""):
@@ -481,8 +481,8 @@ def test_plan_new_asset_in_window(workspace, kind):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         page.get_by_role("heading", name="New " + noun).wait_for()
         assert not page.get_by_role("button", name="Draft skill…").count()
         plural = "harnesses" if kind == "Harness" else "instructions"
@@ -491,7 +491,7 @@ def test_plan_new_asset_in_window(workspace, kind):
             page.screenshot(path=f"{folder}/new-{noun}.png")
         click("Plan this " + noun)
         pw.expect(page.get_by_role("textbox", name="Next action")).to_have_value(next_step)
-        click("Move to Suggested Improvements")
+        click("Confirm improvement")
         page.get_by_role("region", name="Confirmed improvement").wait_for()
         assert f.app.discoveries()[0]["bucket"] == "inbox"
         assert not page.get_by_role("button", name="Draft skill…").count()
@@ -515,8 +515,8 @@ def test_builtin_asset_reading_views_hide_implementation_keys(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         body = page.locator(".configBody")
         for item in assets:
             title = item["role"]["title"]
@@ -555,8 +555,8 @@ def test_project_configuration_typography(workspace):
                         s.letterSpacing, s.fontVariantLigatures, s.textTransform]
             }""")
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         headings = []
         for category, title in [
             ("Specs", "Discovery assessment format"),
@@ -620,8 +620,8 @@ def test_configuration_window(workspace):
             if folder := os.getenv("OBO_TEST_CAPTURE", ""):
                 page.screenshot(path=Path(folder) / (name + ".png"))
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("Skills")
         results = page.locator(".configuration aside .result")
         pw.expect(results).to_have_count(5)
@@ -934,11 +934,11 @@ def test_configuration_window(workspace):
         assert not f.calls
         pw.expect(page.get_by_text("Review with a discovery")).to_have_count(0)
         pw.expect(body.get_by_role("button", name="Review changes")).to_have_count(0)
-        click("Discoveries")
-        click("Problems encountered")
+        click("Evolution")
+        page.locator("button.finding").filter(has_text="Investigate").first.click()
         page.get_by_role("region", name="Discovery assessment").wait_for()
         click("More actions")
-        click("Browse Library")
+        click("Inspect agent files")
         page.get_by_label("Search Library").fill("INSTALL_PROMPT")
         pw.expect(view).to_have_text("Use uv for installs.")
         click("Review changes")
@@ -1141,8 +1141,8 @@ def test_order_and_preview_assembled_draft(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
-        click("More")
-        click("Library")
+        click("Settings")
+        click("Agent files")
         click("System prompts")
         page.locator(".configuration aside").get_by_text("New skill draft", exact=True).click()
         click("Edit")

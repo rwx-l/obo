@@ -95,7 +95,7 @@ export function InstallDraft({
       (plan) => {
         if (!active) return;
         if (plan.path === path) preview(plan.token);
-        else warn("The destination changed. Refresh Discoveries.");
+        else warn("The destination changed. Refresh Evolution.");
       },
       (e) => {
         if (active) warn(e.message);

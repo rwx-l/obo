@@ -196,6 +196,8 @@ def test_evaluation_opt_in_and_report_window(workspace):
         def click(name):
             page.get_by_role("button", name=name, exact=True).click()
 
+        click("Evolution")
+        click("Experiments")
         page.get_by_text("1 confirmed", exact=False).first.wait_for()
         click("Settings")
         option = page.get_by_label("Also run model benchmarks for Discovery changes")

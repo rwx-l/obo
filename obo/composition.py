@@ -164,6 +164,10 @@ FINDING = "specs/finding.md"
 # Required components and minimum response vocabulary for each provider request.
 CONTRACTS = {
     guidance.AUDIT: ((guidance.REVIEW,), ("issue", "example")),
+    guidance.PROBLEM_REVIEW: (
+        (guidance.REVIEW, "specs/problem-review.md"),
+        ("problem", "cause", "fix", "check"),
+    ),
     guidance.EXPERIMENT: (
         ("specs/self-improvement.md", "instructions/experiment-design.md"),
         ("field", "value", "hypothesis"),
@@ -186,6 +190,7 @@ CONTRACTS = {
 
 # The headings express the model-facing fields in the Library's vocabulary.
 SPEC_TOPICS = {
+    "specs/problem-review.md": ("Problem", "Possible cause", "Suggested fix", "How to check"),
     FORMAT: (
         "Category",
         "Existing asset",
@@ -274,6 +279,7 @@ def exercise(job, variant, sources):
         guidance.INTEGRITY,
         guidance.AUDIT,
         guidance.EXPERIMENT,
+        guidance.PROBLEM_REVIEW,
     ):
         if "no tools" not in prompt.lower():
             yield "Missing review restriction on tool use."
