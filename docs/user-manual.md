@@ -2,39 +2,19 @@
 
 ## Start here
 
-**Open Evolution → Direction.** Start with the question you have right now.
-Choose **?** beside a card title to see what that card means and what you
-can do next. Choose **?** again to hide the explanation.
-
-For a walkthrough or a worked example, open **Docs** in the top bar.
-Search the manual for a word from the screen and select a matching topic.
-Use **Back** to revisit the previous topic or **Done** to return to your project.
-
-| What you want to know | Where to look |
+| Question | Answer |
 | --- | --- |
-| What changed recently? | [Weekly briefing](#weekly-briefing) explains this week’s results and today’s workload. |
-| Is there a decision for me? | [Needs attention](#needs-attention) explains each label and which button to choose. |
-| I applied a fix. Why is it still here? | [Awaiting verification](#awaiting-verification) explains how to test it and clear the reminder. |
-| Can I see a complete example? | [Follow one fix](#follow-one-fix) traces a correction from a conversation to a verified result. |
-| Why did a finding come back? | [Resolved findings](#resolved-findings) explains what changed and how to investigate. |
-| What is Obo trying to improve? | [Current objectives](#current-objectives) explains what Obo recommends and why. |
-| How do I know it helped? | [Read Progress](#read-progress) explains ratings, test results and missing data. |
-| I’m new to Obo. | [Launch Obo](#launch-obo), then [set up a project](#set-up-a-project). |
-| What does a word mean? | [Words you see](#words-you-see) explains the terms with examples. |
-
-### A simple routine
-
-1. **Decide.** Under **Needs attention**, open one issue you recognise. Check that it still happens before agreeing to a change.
-2. **Test.** Under **Awaiting verification**, pick a change you can try in a fresh session. Save what happened. Leave it there if you cannot test it yet.
-3. **Carry on.** When nothing needs a decision or a test, you can go back to your work. You can use your usual terminal or open the optional **Codex** tab.
-
-A dot beside **Evolution** can also mean a scheduled scan is paused or ready for approval. Read the message in **Direction** before taking action.
-
-### Practice without changing anything
-
-Choose **Docs → Start tutorial** or select **Start tutorial** during setup. **Using Obo** has eight interactive chapters. Jump to any chapter and use **User manual** to read the relevant explanation. **Back to tutorial** keeps your practice choices. **Esc** closes the window.
-
-The tutorial uses sample conversations and works offline. Its actions leave your project, model usage and saved settings alone.
+| What needs a decision? | In [Needs attention](#needs-attention), check whether the problem still happens before approving a fix. |
+| Why is my fix still listed? | [Awaiting verification](#awaiting-verification) means the change needs a test. Repeat the task in a fresh session and record what happened. |
+| What happened this week? | The [Weekly briefing](#weekly-briefing) shows current work alongside results from the last seven days. |
+| Can I see an example? | [Follow one fix](#follow-one-fix) from a repeated mistake to a successful test. |
+| Why did a finding come back? | A changed file or new evidence can [reopen a resolved finding](#resolved-findings). |
+| Why is there a dot beside Evolution? | Check **Direction** for a pending decision, a paused scan or a scan waiting for approval. |
+| What is Obo trying to improve? | Check the evidence and success criteria for each of the [current objectives](#current-objectives). |
+| How do I know it helped? | [Read Progress](#read-progress) to interpret ratings, test results and missing data. |
+| Where do I begin? | [Launch Obo](#launch-obo), then [set up a project](#set-up-a-project). |
+| Can I practise safely? | The tutorial uses sample conversations offline. It makes no model requests and leaves your files and settings alone. |
+| What does a term mean? | [Words you see](#words-you-see) gives definitions and examples. |
 
 ## Weekly briefing
 
