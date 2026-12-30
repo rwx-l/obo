@@ -4,9 +4,9 @@
 
 Obo opens **Evolution → Direction**. Read the weekly briefing to see which
 fixes worked, what needs your attention and what Obo plans to improve next.
-Choose **Guide** beside a heading for a worked example and next steps.
-Open **?** to practise with sample data. **User manual** opens the
-searchable offline manual at the current chapter’s topic.
+Choose **?** beside a card title to show or hide a short explanation.
+Open **Docs** in the top bar for the searchable offline manual. Choose
+**Start tutorial** there to practise with sample data.
 
 The optional **Codex** tab opens a terminal in the active project.
 Switching back to Evolution preserves the session. The project selector

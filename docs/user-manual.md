@@ -3,9 +3,12 @@
 ## Start here
 
 **Open Evolution → Direction.** Start with the question you have right now.
-Choose **Guide** beside a heading to open its explanation. In the manual,
-search for a word from the screen and select a matching topic. Use **Back**
-to revisit the previous topic or **Done** to return to your project.
+Choose **?** beside a card title to see what that card means and what you
+can do next. Choose **?** again to hide the explanation.
+
+For a walkthrough or a worked example, open **Docs** in the top bar.
+Search the manual for a word from the screen and select a matching topic.
+Use **Back** to revisit the previous topic or **Done** to return to your project.
 
 | What you want to know | Where to look |
 | --- | --- |
@@ -29,7 +32,7 @@ A dot beside **Evolution** can also mean a scheduled scan is paused or ready for
 
 ### Practice without changing anything
 
-Select **?** beside Settings or choose **Start tutorial** during setup. **Using Obo** has eight interactive chapters. Jump to any chapter and use **User manual** to read the relevant explanation. **Back to tutorial** keeps your practice choices. **Esc** closes the window.
+Choose **Docs → Start tutorial** or select **Start tutorial** during setup. **Using Obo** has eight interactive chapters. Jump to any chapter and use **User manual** to read the relevant explanation. **Back to tutorial** keeps your practice choices. **Esc** closes the window.
 
 The tutorial uses sample conversations and works offline. Its actions leave your project, model usage and saved settings alone.
 
