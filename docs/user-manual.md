@@ -4,13 +4,18 @@ Work in **Codex**. Open **Evolution** when you keep correcting the same
 mistake or see a dot beside the tab. You can switch back to your terminal
 without losing the session.
 
-**Try the built-in tutorial.** Choose **Start tutorial** during setup or
-in **Settings**. You can also select the **?** button beside Settings.
-In eight steps, you'll choose sample conversations, review a proposed
-instruction and test the result. The tutorial uses fictional data and
-works without a model connection. Its buttons send no requests and change
-no files. Use **Back** to retry a step or **Esc** to return to your work.
-Opening the tutorial again starts from the beginning.
+**Try the built-in tutorials.** Select **?** beside Settings or choose
+**Start tutorial** during setup. You can switch lessons at the top.
+
+- **Getting started** walks through choosing conversations, reviewing
+  a proposed instruction and testing the result.
+- **Using Evolution** opens first when you select **?** in Evolution.
+  Practice setting priorities, rating a request and interpreting results.
+
+Both lessons use fictional data and work without a model connection.
+Practice decisions stay in the tutorial. Use **Back** to retry a step or
+**Esc** to return to your work. Switching lessons or reopening the tutorial
+starts the lesson from the beginning.
 
 | I want to… | Where to go |
 | --- | --- |
@@ -162,17 +167,34 @@ directly in the Codex terminal, use your project's version history.
 
 ## Use Evolution over time
 
-- **Direction** shows decisions and tests waiting for you. **Edit priorities**
-  lets you reorder or pause the goals Obo uses to improve Discovery itself.
-  Keep at least one active and choose **Save priorities**.
-- **Progress** shows how often rated requests met their goals and how
-  often tested fixes worked. Check the sample size. One success out of
-  one test tells you little about the next ten tasks.
-- **History** keeps previous findings and changes. Under **Evidence →
-  Live requests**, rate a request against its goal. That rating is separate
-  from testing an applied fix.
-- **Experiments** is available from Direction and Progress. Leave it for
-  when you want to compare how Discovery performs under different settings.
+**When the dot appears**, open **Direction**. Review the weekly briefing,
+then check **Needs attention** and **Awaiting verification**. If both
+are clear, you can return to Codex.
+
+**When Discovery keeps getting something wrong**, use the same view to
+investigate. Suppose you keep narrowing its suggestions from “all projects”
+to “this repository only.”
+
+1. In **Current objectives**, look for **Reduce repeated manual corrections**.
+   Read the evidence and success criteria. If no objectives appear,
+   **Check now** reviews local evidence without calling a model.
+2. Open **Review requests** on the objective or go to **History → Evidence →
+   Live requests**. If Discovery proposed a global rule for a project-only
+   requirement, rate that request **Missed goal**. Leave it **Unknown** if
+   you lack evidence. Compare other corrections for the same mistake.
+3. If repeated corrections are your biggest concern, open **Edit priorities**.
+   Move **Reduce human intervention** up and choose **Save priorities**.
+   Keep at least one goal active. This changes which objectives Obo pursues
+   first. Model access, budgets and rollout permissions stay the same.
+4. In **Progress → Live outcomes**, compare similar weeks. **Goals met / rated**
+   counts your judgments about requests. **Fixes worked / checked** counts
+   conclusive tests of applied fixes. Look for fewer corrections without
+   more recurrences. A dash means there is no usable sample.
+
+Use **Experiments** in Direction or Progress when you want to compare
+Discovery settings. You can leave experiments on **Local checks only**
+while reviewing real results. See [Follow Discovery in Evolution](../README.md#follow-discovery-in-evolution)
+for details about how Obo selects objectives.
 
 If you want reminders, set **Settings → Automatic discovery** to **Notify**.
 **Automatic** allows Obo to send existing and future pending exchanges
