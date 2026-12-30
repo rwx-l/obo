@@ -1,12 +1,12 @@
 # Obo
 
-**[Obo user manual](docs/user-manual.md)** · Launch Obo, set up a project,
-review your first finding and test or undo a change.
+**[Obo user manual](docs/user-manual.md)** · [Weekly briefing](docs/user-manual.md#weekly-briefing) · [Needs attention](docs/user-manual.md#needs-attention) · [Awaiting verification](docs/user-manual.md#awaiting-verification)
 
 Obo opens **Evolution → Direction**. Read the weekly briefing to see which
 fixes worked, what needs your attention and what Obo plans to improve next.
-Open **? → Using Obo** to practice with sample data. Choose any chapter
-from the list or follow the example from start to finish.
+Choose **Guide** beside a heading for a worked example and next steps.
+Open **?** to practise with sample data. **User manual** opens the
+searchable offline manual at the current chapter’s topic.
 
 The optional **Codex** tab opens a terminal in the active project.
 Switching back to Evolution preserves the session. The project selector

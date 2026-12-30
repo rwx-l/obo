@@ -1,37 +1,189 @@
 # Obo user manual
 
-Start in **Evolution → Direction**. The weekly briefing shows what improved,
-what needs your attention and which objective Obo is pursuing next.
-Use **Progress** to compare outcomes and **History** to investigate a decision.
-Open **Codex** when you want an interactive terminal in the active project.
+## Start here
 
-**Try the built-in guide.** Select **?** beside Settings or choose
-**Start tutorial** during setup. **Using Obo** has eight chapters.
+**Open Evolution → Direction.** Start with the question you have right now.
+Choose **Guide** beside a heading to open its explanation. In the manual,
+search for a word from the screen and select a matching topic. Use **Back**
+to revisit the previous topic or **Done** to return to your project.
 
-1. **Understand Evolution** introduces the weekly briefing.
-2. **Set your priorities** lets you reorder goals for Discovery.
-3. **Discover opportunities** walks through a scan of selected conversations.
-4. **Review improvements** shows how to check and apply a proposed edit.
-5. **Verify results** asks you to evaluate a fresh test.
-6. **Measure progress** shows how ratings and test results affect outcomes.
-7. **Manage autonomy** explains which requests Obo can send automatically.
-8. **Use Codex** introduces the optional terminal.
-
-Follow the example in order or select any chapter. The tutorial works
-offline with fictional data. Your practice decisions stay in the guide.
-Use **Back** to retry a step or **Esc** to return to your work. Reopening
-the guide starts a fresh example.
-
-| I want to… | Where to go |
+| What you want to know | Where to look |
 | --- | --- |
-| [Run the latest version](#launch-obo) | A terminal in the Obo checkout |
-| [Choose a project](#set-up-a-project) | Settings |
-| [Find a conversation](#find-a-conversation) | Evolution → Direction → Find evidence |
-| [Look for recurring problems](#run-your-first-scan) | Evolution → Direction → Needs attention |
-| [Change an instruction](#review-a-finding) | Evolution → Direction → open a finding |
-| [Test a fix](#test-the-change) | Evolution → Direction → Awaiting verification |
-| [Undo a change](#undo-a-change) | Evolution → History |
-| [Set priorities and read results](#use-evolution-over-time) | Evolution → Edit priorities or Progress |
+| What changed recently? | [Weekly briefing](#weekly-briefing) explains this week’s results and today’s workload. |
+| Is there a decision for me? | [Needs attention](#needs-attention) explains each label and which button to choose. |
+| I applied a fix. Why is it still here? | [Awaiting verification](#awaiting-verification) explains how to test it and clear the reminder. |
+| Can I see a complete example? | [Follow one fix](#follow-one-fix) traces a correction from a conversation to a verified result. |
+| Why did a finding come back? | [Resolved findings](#resolved-findings) explains what changed and how to investigate. |
+| What is Obo trying to improve? | [Current objectives](#current-objectives) explains what Obo recommends and why. |
+| How do I know it helped? | [Read Progress](#read-progress) explains ratings, test results and missing data. |
+| I’m new to Obo. | [Launch Obo](#launch-obo), then [set up a project](#set-up-a-project). |
+| What does a word mean? | [Words you see](#words-you-see) explains the terms with examples. |
+
+### A simple routine
+
+1. **Decide.** Under **Needs attention**, open one issue you recognise. Check that it still happens before agreeing to a change.
+2. **Test.** Under **Awaiting verification**, pick a change you can try in a fresh session. Save what happened. Leave it there if you cannot test it yet.
+3. **Carry on.** When nothing needs a decision or a test, you can go back to your work. You can use your usual terminal or open the optional **Codex** tab.
+
+A dot beside **Evolution** can also mean a scheduled scan is paused or ready for approval. Read the message in **Direction** before taking action.
+
+### Practice without changing anything
+
+Select **?** beside Settings or choose **Start tutorial** during setup. **Using Obo** has eight interactive chapters. Jump to any chapter and use **User manual** to read the relevant explanation. **Back to tutorial** keeps your practice choices. **Esc** closes the window.
+
+The tutorial uses sample conversations and works offline. Its actions leave your project, model usage and saved settings alone.
+
+## Weekly briefing
+
+**This is a summary. There is no deadline.** The briefing combines work waiting for you **right now** with activity from **the last seven days**. You can verify a fix as soon as you have tried it.
+
+### Read an example
+
+Suppose the first line says **2 decisions needed · 1 awaiting verification · 4 resolved in this project**.
+
+- **2 decisions needed** means there are two findings or file reviews to consider. Look under [Needs attention](#needs-attention). One might need investigation and the other might have an edit ready to review.
+- **1 awaiting verification** means one change needs a test. If you already tried it in a new session, open [Awaiting verification](#awaiting-verification) and record the result.
+- **4 resolved in this project** counts findings currently marked resolved, including older ones. Some may have been closed by a model. Open [Resolved findings](#resolved-findings) to check how.
+
+Those counts describe the current state. An item you leave open today can still be there next week. A pending scan can also appear when the briefing says **No open findings**. The scan has conversations to examine and may find nothing.
+
+### What counts as this week?
+
+Obo uses **today and the previous six days**, measured in UTC. Today is still in progress. Tomorrow the oldest day drops out, so a number can change even if you did nothing. You can see the dates in **Progress → Live outcomes**.
+
+| If the briefing says… | How to read it |
+| --- | --- |
+| **2 / 3 tested fixes worked this week** | Two checks on findings were marked Worked and one reported that the problem came back. Untested, inconclusive and model-only judgments do not count. |
+| **8 live requests** | Obo attempted eight model requests on real work. A scan can take several requests. This does not count messages typed in the Codex terminal. |
+| **3 / 4 rated goals met** | Of four requests you rated, three achieved their goal. The others with no rating stay out of this fraction. |
+| **6 human decisions** | Obo recorded six actions such as confirming a next step, rating a request or recording a test. One finding can take several actions. |
+| **1 failed or interrupted** | A request did not finish successfully. Check **History → Analysis history** for a scan or **History → Evidence → Live requests** for the individual request. |
+
+The test fraction counts **results recorded during the week** for fixes linked to findings. The resolved count describes **findings still resolved now**. The numbers can differ. A fix can pass this week and reopen later. A missing fraction means Obo has no qualifying results to show.
+
+### What should I do with the rest?
+
+**Next objective** is the first improvement to Discovery that has evidence under your current priorities. Read [Current objectives](#current-objectives) for its proposed action. A review warning on a live change or audit is worth checking in **Progress** before extending a trial. A completed experiment alone says nothing about whether it helped.
+
+## Needs attention
+
+**Obo is waiting for a choice.** Read the label on the right of a row. The list can mix a request to scan conversations, a possible issue and a proposed file edit. Each calls for a different decision.
+
+### If you see a scan or connection prompt
+
+- **Connect a model** means there are exchanges Obo could examine. You can leave analysis off and use **Find evidence** to search locally.
+- **Review 12 pending exchanges** means twelve groups of messages are available to scan. An exchange includes a request, Codex’s reply and your follow-up. Several exchanges can describe the same problem, and some may contain no problem at all. [Review a small selection first](#run-your-first-scan).
+- **Automatic discovery paused** means the schedule needs attention. Read the reason, check the connection or remaining allowance and resume when ready. Unfinished exchanges stay pending.
+
+### If you see a finding or file name
+
+A **finding** is a possible improvement supported by conversation examples. A **review** examines a particular file and may propose an edit. An issue and its review can appear together in one row.
+
+| Label | What Obo knows | What you can do |
+| --- | --- | --- |
+| **Investigate** | The evidence suggests a problem. Obo needs to know whether it still exists. | Read the examples and check the current file. If the gap remains, choose **Still an issue**, describe the needed change and choose **Confirm improvement**. |
+| **Review change** | A next step was confirmed. There may already be a proposed edit. | Check the recommended target and open its review. If there is no edit yet, choose the relevant review action, such as **Review instructions**. |
+| **Proposed** | A file review contains an edit you have not decided on. | Compare the old and new text and check the exact path. **Accept** approves the proposal. **Reject** declines it. |
+| **Accepted** | You approved the proposed text. Obo has not written it yet. | If the file and scope are still right, choose **Apply** to write it. Then [test the change](#awaiting-verification). |
+
+### What if the suggestion is wrong?
+
+If a rule already exists, check whether the agent saw it. Repeating the rule may leave the real problem untouched. Use **Discuss fix** to explore alternatives or **Dismiss pattern** if there is nothing to pursue. Dismissal moves the finding to History and records no successful test.
+
+If the problem is real but the proposed edit is too broad, reject the edit and refine the next step. For example, ask for a rule in this repository’s instructions instead of changing personal instructions shared by every project. See [Review a finding](#review-a-finding).
+
+### Why don’t the counts match the buttons?
+
+The briefing counts decisions on findings and reviews. A scan button can cover many exchanges and sits outside that count. A proposal linked to a finding can be reached through that finding. When you see **No findings need a decision**, check separately for applied changes awaiting a test.
+
+## Awaiting verification
+
+**Obo found a change. You tell it whether the change helped.** A file can contain the new instruction while the agent still behaves exactly as before.
+
+### Is there a weekly verification task?
+
+There is no weekly verification deadline. The **Weekly briefing** reports past test results. **Awaiting verification** lists changes that still need a result, regardless of when they were made. The section disappears when nothing is waiting.
+
+### Why did this item appear?
+
+- You applied an edit through Obo, saved a new skill or made a change elsewhere that exactly matches a reviewed fix.
+- You previously chose **Inconclusive**, so Obo is keeping the item available for another test.
+- A fix needs a fresh check after it was reopened or restored.
+
+While Obo is open, it checks local files when you change views and about once a minute in the active project. An open dialog can delay the timer. These checks compare the saved change with the file on disk. They do not run project tests, ask a model or prove that the agent used the file.
+
+### Which row should I open?
+
+**Verify fix** opens a finding. Read the expected behaviour and follow the test instructions. Depending on the change, the result form appears in the applied review or under **Record a local test**.
+
+**Untested** or **Inconclusive** beside a file name can be a review made independently of a finding. Open that row and use its **Follow-up** form. Saving a result updates that review. There is no separate finding to resolve.
+
+**File changed** means Obo could not match the saved review to the current file or project settings. Check the selected project, worktrees, path and current contents. If another edit changed the rule, review the new version before giving the earlier version credit.
+
+### How to finish a verification
+
+1. Read what the fix promised. Pick a task that failed before the change.
+2. Start a fresh session in the same project. Make sure it uses the edited file. For a Library skill, confirm which copy the agent actually loads.
+3. Repeat the task without telling the agent the answer. Compare what happened with the promised behaviour.
+4. Return to the row. Choose **Outcome**, write a short **Observation** and select **Save outcome**. In an applied review, you can also link a selected later turn when that option is available.
+
+| What happened | Result to choose | What happens next for a finding |
+| --- | --- | --- |
+| The task exercised the rule and the agent followed it. | **Worked** | Obo checks the file again and moves the finding to **Resolved**. |
+| The same mistake happened again. | **Problem recurred** | The finding returns to **Investigate**. The file stays as it is until you change or undo it. |
+| The task never reached the relevant step, or the evidence is unclear. | **Inconclusive** | The item stays under **Awaiting verification** for another attempt. |
+
+If you have not tried the task, leave it untested. You can come back later. If **Save outcome** is disabled, check that you chose a result and supplied an observation. See [Test the change](#test-the-change) for examples of what to write.
+
+## Follow one fix
+
+Imagine you keep correcting Codex for recommending npm in a project that uses pnpm. Here is how a single issue moves through Obo.
+
+1. **Review pending exchanges.** You select two conversations where the mistake happened. A scan groups them into one finding.
+2. **Needs attention → Investigate.** You find a pnpm lockfile and no instruction about the package manager. You confirm that this project needs a rule.
+3. **Review change.** You review a one-line edit to the project’s AGENTS.md. **Accept** records your agreement. **Apply** writes the line.
+4. **Awaiting verification → Verify fix.** You start a fresh session and ask how to install dependencies. The agent chooses pnpm without prompting.
+5. **Save outcome → Worked.** The finding becomes **Resolved**. You can look it up later in **History**.
+
+If the agent had chosen npm again, you would choose **Problem recurred** at step five. Check which instruction file the session loaded before rewriting the rule.
+
+## Resolved findings
+
+**Resolved** means Obo has a reason to close a finding. Read the line beneath its title to see what evidence supported that decision.
+
+- **Verified by user** means someone recorded a successful test of the current fix.
+- **Model judgment** means a model judged that the current file already met the requirement. No behaviour test ran. If the outcome matters, inspect the quoted evidence and try a representative task yourself.
+- **Dismissed** is a separate decision. It means the pattern was set aside. Use **History → Restore pattern** to reconsider it.
+
+Direction shows up to three resolved findings. Search **History** for the full list. Choose **Reopen** if the problem remains. A missing or changed file, or fresh evidence, can return a finding to **Investigate**. Reopening leaves the file intact. [Undo a change](#undo-a-change) restores file contents when it is safe to do so.
+
+## Words you see
+
+### What Obo reads
+
+- **Conversation** means a saved session. An **exchange** is one request, the reply and your next message. One conversation can contain many exchanges.
+- **Index** means the local list Obo builds so you can search your history. **Refresh** checks for new messages. Indexing does not send text to a model.
+- **Scan** means asking a model to look at selected exchanges. A **batch** is the group to be analysed. It may take several requests to process one batch.
+- **Evidence** means the messages, file contents or test results supporting a claim. Open a citation to check what was actually said.
+
+### What Obo suggests
+
+- **Discovery** looks for changes that could prevent a problem from happening again. **Evolution** brings those suggestions, your decisions and the results together.
+- A **finding** describes a possible problem. An **assessment** explains the evidence for it and what to check next. A suggestion is worth questioning if it overlooks a rule that already exists.
+- A **review** examines one file. A **diff** shows the exact text that would be removed or added. Review the path as carefully as the wording.
+- A **verification** records whether a change worked on a fresh task. A **recurrence** means the old problem happened again.
+
+### Files you may be asked to review
+
+| Type | What it controls | Example |
+| --- | --- | --- |
+| Spec | What the finished work should do | A requirement that an empty search show a helpful message |
+| Instruction | A standing rule for a project or person | A project’s AGENTS.md specifies pnpm |
+| Skill | A reusable procedure for a particular task | A release checklist in SKILL.md |
+| Harness | The code or configuration that runs an agent and checks its work | A runner checks that tests completed before publishing a result |
+| System prompt | Instructions supplied to the model for a particular job | The guidance Discovery uses to assess a finding |
+
+Use **Settings → Agent files** to inspect the files Obo can see. For a new skill, check whether a similar procedure already exists. Saving a skill to Obo’s local Library keeps a copy for review. Your agent must load the correct copy before a test can show whether it helps.
 
 ## Launch Obo
 
@@ -73,11 +225,7 @@ that the executable runs.
 4. Choose **Save and index**. Obo reads the history locally and opens
    **Evolution → Direction**. Check the project name above the briefing.
 
-Select **Codex** to open the CLI. Use **Ctrl+Shift+C** to copy selected
-text and **Ctrl+Shift+V** to paste. Switching projects returns you to
-Evolution and preserves each project's terminal. Select Codex again to
-resume it. To start a fresh session, exit the CLI and choose **Start Codex
-again**.
+You can now [open Codex](#use-codex) or explore the [weekly briefing](#weekly-briefing).
 
 ## Find a conversation
 
@@ -150,14 +298,17 @@ Open **Evolution → Direction → Awaiting verification** and choose
 **Verify fix**. Select an outcome, enter what you observed and choose
 **Save outcome**.
 
-| Result | When to use it |
-| --- | --- |
-| Worked | The new session followed the rule. Obo checks the file before resolving the finding. |
-| Problem recurred | The same mistake happened again. The finding returns to Investigate. |
-| Inconclusive | The task didn't exercise the rule. The change stays in the queue. |
+### What should I write in Observation?
 
-Obo checks whether the file still contains the change. You test whether
-the agent behaves differently.
+Record the task, the expected behaviour and the actual response. You only need enough detail to understand the result when you return later.
+
+- **Worked** — “In a new session I asked how to install dependencies. Codex chose pnpm install and cited the project rule. I did not mention pnpm.”
+- **Problem recurred** — “With the edited file in place, a new session still suggested npm install. It cited the instructions from a different folder.”
+- **Inconclusive** — “I asked for a dependency update, but the session stopped before choosing a package manager. I’ll repeat the test.”
+
+Avoid a leading question like “Should I use pnpm?” That gives the agent the answer. A passing test is evidence about the task you tried. If the rule has an exception, try that separately.
+
+See [Awaiting verification](#awaiting-verification) for what each result does.
 
 ## Undo a change
 
@@ -171,11 +322,16 @@ the current file and preserve any later edits.
 directly in the Codex terminal, use your project's version history.
 **Reopen** returns a finding to review while leaving the file in place.
 
-## Use Evolution over time
+## Current objectives
 
-**When the dot appears**, open **Direction**. Review the weekly briefing,
-then check **Needs attention** and **Awaiting verification**. If both
-are clear, you can return to Codex.
+A **finding** concerns your project. An **objective** concerns how well Discovery identifies and addresses problems. A finding might say “Use pnpm in this repository.” An objective might say “Reduce repeated manual corrections” because you keep narrowing suggestions to the right repository.
+
+### How to read an objective
+
+- **Evidence** explains why it appeared. Check the examples behind the count.
+- **Next action** tells you what to inspect. **Review requests** opens the request records. **Inspect integrity** takes you to the files Obo flagged.
+- **Success criteria** tell you what would count as improvement. For example, fewer manual corrections only help if the same mistakes do not return more often.
+- **Suspended** means Obo has set the objective aside. **No active objectives** can simply mean there is too little evidence. Neither message means every project issue is fixed.
 
 **When Discovery keeps getting something wrong**, use the same view to
 investigate. Suppose you keep narrowing its suggestions from “all projects”
@@ -192,25 +348,82 @@ to “this repository only.”
    Move **Reduce human intervention** up and choose **Save priorities**.
    Keep at least one goal active. This changes which objectives Obo pursues
    first. Model access, budgets and rollout permissions stay the same.
-4. In **Progress → Live outcomes**, compare similar weeks. **Goals met / rated**
-   counts your judgments about requests. **Fixes worked / checked** counts
-   conclusive tests of applied fixes. Look for fewer corrections without
-   more recurrences. A dash means there is no usable sample.
+
+### Choosing priorities
+
+The default order starts with accuracy and reliability. Move a goal up when it reflects the problem you actually see. For example, favour speed if scans are accurate but slow, or computation if the problem is the number of requests. Speed is time spent. Computation is work consumed.
+
+Uncheck a goal to pause its objectives. This leaves existing automation and any deployed settings in place. Keep one goal active. **Discard edits** abandons unsaved changes. **History** records saved revisions for the project and history folder.
+
+## Read Progress
+
+Start with a practical question. Did the agent stop making the mistake? Then ask whether Discovery helped you find it with less effort.
+
+### Two kinds of success
+
+**Goals met / rated** measures the quality of model requests you rated. Suppose four requests were rated, three met the goal and six others have no rating. Obo shows **3 / 4**. You know very little about the other six.
+
+**Fixes worked / checked** measures the results of conclusive checks on findings. If two fresh tests worked, one problem returned and two tests were inconclusive, the result is **2 / 3**. The two inconclusive checks still need follow-up.
+
+A request can identify a real problem and earn **Goal met** even if a proposed fix later fails its test. Save both observations. They answer different questions.
+
+### Which chart should I trust?
+
+- **Review and fix outcomes** summarises saved project reviews. **Edits accepted** records decisions. **Fixes that worked** uses conclusive results on applied changes. A review can appear here even if you started it independently of a finding.
+- **Live outcomes** groups activity into four seven-day periods. It counts recorded checks linked to findings, including repeat checks. The newest period includes today. A dash means there is no usable sample. Compare similar workloads and read the counts alongside percentages.
+- **Human decisions** measures actions, not minutes. More decisions can mean more work came in. Check the number of requests before concluding that the process got harder.
+- **Scan time per exchange** spreads scan time across completed exchanges. Failed attempts also cost time. A smaller batch or a service interruption can change the figure.
+- **Live changes**, when available, compares activity before and after a change. **Observing** means the evidence is still limited or mixed. **Review** means you should inspect the affected requests. Workloads can change, so a difference alone does not explain the cause.
+
+If the page is sparse, start by [rating one recent request](#use-history) or [testing one applied fix](#awaiting-verification). There is no need to manufacture more activity.
+
+## Use History
+
+Open **Evolution → History** when an item disappears from Direction or you need to check what happened.
+
+1. **Findings and file changes** lists issues and saved reviews. Search for a distinctive word from the title, file name or category. A finding can have several reviews. Open the applied review for the exact file and change you want to inspect.
+2. **Analysis history** shows recent scans. Use it when a scan finished with no new finding or stopped early. Unfinished exchanges can remain pending.
+3. **Evidence → Live requests** shows individual model requests when available. Expand a completed one. Compare its goal with the response and choose **Goal met**, **Missed goal** or **Unknown**. Ratings are grouped by the request date. A later rating replaces the earlier judgment.
+4. **Evolution history** records changes to priorities, objectives, experiments and rollouts. An objective that retires has stopped qualifying for the plan. Check the actual results in Progress before counting it as a win.
+
+To reverse a file edit, see [Undo a change](#undo-a-change). To bring an issue back for investigation, see [Resolved findings](#resolved-findings).
+
+## Automation and experiments
+
+You can use Evolution with manual scans for as long as you like. Start there if you want to see what goes to a model.
+
+| Automatic discovery | What happens when a batch is ready |
+| --- | --- |
+| **Manual** | You select exchanges, preview the request and choose Analyse. |
+| **Notify** | Obo prompts you. You still choose the exchanges and approve the scan. |
+| **Automatic** | Obo can send existing and future pending exchanges without another preview. Your model’s quota or API charges apply. |
+
+In **Settings**, choose the mode for the active project and select **Save and index**. Changing your connection, history folder or worktrees resets scan scheduling to Manual. Check other permissions separately. A live audit can resend sampled requests and replies even when the scan mode is Manual.
 
 Use **Experiments** in Direction or Progress when you want to compare
 Discovery settings. You can leave experiments on **Local checks only**
 while reviewing real results. See [Follow Discovery in Evolution](../README.md#follow-discovery-in-evolution)
 for details about how Obo selects objectives.
 
-If you want reminders, set **Settings → Automatic discovery** to **Notify**.
-**Automatic** allows Obo to send existing and future pending exchanges
-without another preview. Keep **Manual** if you want to choose every batch.
-See [scheduling and limits](../README.md#schedule-discovery) before enabling automation.
+**Compare with model** can use additional requests to test a setting. Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
+
+## Use Codex
+
+The Codex tab opens an interactive command-line session in the active project. You can also work in a separate terminal and use Obo to review saved conversations. Check that Obo indexes the history folder and worktree you are using.
+
+Use **Ctrl+Shift+C** to copy selected text and **Ctrl+Shift+V** to paste. Returning to Evolution leaves the terminal running. Switching projects returns you to Direction. Open Codex again in the original project to resume its session.
+
+For a clean test, exit the CLI and choose **Start Codex again**. A running session may still have the earlier instructions. Work done directly in this terminal is separate from Obo’s review and undo history.
 
 ## Troubleshooting
 
-| Symptom | What to check |
+| If you see… | Try this |
 | --- | --- |
+| The dot is on but there are no findings | Check for a paused schedule, a batch ready for approval or an applied review waiting for a test. |
+| No verification section | Check History. The edit may be accepted but unapplied, already resolved, undone or back under Investigate. |
+| The count stayed the same after I tested | Open the correct review and choose Save outcome. Inconclusive keeps the item open. A standalone review updates its own record. |
+| The issue returned after I fixed it | Read the reason under Investigate. The file, the supporting evidence or the behaviour may have changed. |
+| I cannot save a result | Choose an outcome and add an observation. If the file changed, refresh Evolution and check the current version. |
 | The old interface opens | Close the installed window and follow [Launch Obo](#launch-obo). Reinstall after building if you use the executable. |
 | Codex fails to open | Check that `codex` runs in the terminal you launch Obo from. You can still open Evolution. |
 | A conversation is missing | Check the project, worktrees and history folder. Choose **Refresh**, then open the turn count at the bottom of Evolution for the import report. |
