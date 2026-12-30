@@ -321,7 +321,7 @@ Obo tests a known correction and a similar exchange that needs no change. If bot
 
 ### What happens after a test
 
-**Needs approval** means a change passed a comparison. Inspect the study before adopting it. Obo looks for three later scans rated Goal met and checks for failures, corrections and recurrences. A later problem can reopen the investigation.
+**Supported** means a change passed a comparison and Obo adopts it next. Under **Compare with model** the investigation shows **Needs approval** instead. Inspect the study, then adopt it under **Adopted changes** in Experiments. After the adoption, Obo looks for three later scans rated Goal met and checks for failures, corrections and recurrences. A later problem can reopen the investigation.
 
 **Blocked** gives the reason Obo cannot proceed. If a proposed change regresses or fails to show a gain, Obo can try one alternative. **Edit priorities** can pause work on a goal. Filter **History** by **Investigations** to see earlier decisions.
 
@@ -403,7 +403,7 @@ To reverse a file edit, see [Undo a change](#undo-a-change). To bring an issue b
 
 ## Improving Discovery
 
-Discovery scans conversations for problems. Open Experiments to see which approaches Obo has tried, the practice cases it wrote for weaknesses and any changes it adopted itself. Choose Compare outcomes to see how well they worked in practice.
+Discovery scans conversations for problems. Open Experiments to see which approaches Obo has tried, the practice cases it wrote for weaknesses and the changes it adopted or offers you. Choose Compare outcomes to see how well they worked in practice.
 
 If a scan missed a recurring correction, check [the selected exchanges](#run-your-first-scan) before changing a setting. If the scan found the problem but the fix failed, [test the change](#test-the-change) and record what happened.
 
@@ -431,13 +431,17 @@ for details about how Obo selects objectives.
 
 **Compare with model** allows synthetic comparisons and [problem reviews](#current-objectives). Each problem review uses one scheduled request and cannot apply its suggestion.
 
-When discussions miss their goals or an audit flags one, the comparison can test an edit to the discussion prompt. A win on the cases the planner studied is not enough. The edit must also improve answers on discussions it never saw. Unless Obo adopts it under the default policy, a supported edit changes nothing until you choose **Review edit** and save the diff. That works only in an Obo checkout opened as the project. Live discussions use the new prompt once Obo runs from that checkout, which for an installed app means a rebuild and reinstall.
+When discussions miss their goals or an audit flags one, the comparison can test an edit to the discussion prompt. A win on the cases the planner studied is not enough. The edit must also improve answers on discussions it never saw. A supported edit changes nothing until it is adopted, which keeps it in Obo's settings for this project. **Review edit** instead saves the diff to the prompt file. That works only in an Obo checkout opened as the project. Live discussions use the new file once Obo runs from that checkout, which for an installed app means a rebuild and reinstall.
 
 With **Write practice cases** on, a comparison for an audit flag or repeated missed goals starts with a case Obo writes for that weakness. The writer gets counts and earlier synthetic results, never your conversations. Obo keeps the case only if a separate check agrees with its answers and your current setup fails the case but passes a similar control. The comparison must then fix the case without failing the control. Writing and checking take up to four scheduled requests, and each later comparison that replays the case uses up to six more. A practice case cannot replace the fixed or held-out checks or approve anything. If a case tests something you don't want, retire it under **Practice cases** in Experiments.
 
-Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
+By default the model that writes a case also checks it, which is weak evidence. To have a second model check it, choose one as the **Practice check model** below **Write practice cases** in Settings. Only the check uses it, and that account's limits or charges apply. Two models agreeing still does not make the answer certain.
 
-Under **Compare and adopt supported changes**, Obo applies each supported setting or discussion prompt edit without asking. An adopted edit is kept in Obo's settings for this project, so your checkout does not change. Obo adopts one change at a time and watches the next three requests of that kind. A missed goal, a failed request, a correction or a large rise in time or tokens puts the earlier configuration back. A raised limit can send more of your conversations to the model. To undo a change yourself, choose **Restore earlier configuration** under **Adopted changes** in Experiments.
+Under **Compare and adopt supported changes**, Obo applies each supported setting or discussion prompt edit without asking. That includes a larger scan batch, which then applies to manual scans too. An adopted edit is kept in Obo's settings for this project, so your checkout does not change. A raised limit can send more of your conversations to the model. Project file edits still require your approval.
+
+Obo never puts an earlier configuration back by itself. If requests after a change keep missing their goals, failing or needing corrections, a new objective appears, and a later study can test the earlier value. To undo a change yourself, choose **Restore earlier configuration** under **Adopted changes** in Experiments.
+
+Under **Compare with model**, supported changes wait under **Adopted changes** until you choose **Adopt**. Either way, Obo checks that the change only touches Discovery settings or the guidance for one kind of request, and that, with an edited prompt, every request still passes the integrity checks. A change that fails shows as **Not adopted** and is not tried again.
 
 ## Use Codex
 

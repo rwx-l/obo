@@ -32,8 +32,9 @@ It also records earlier designs and the results of Discovery experiments.
 
 Select **Edit priorities** to change the order of Discovery goals. Open a
 study from an objective or choose **Experiments** in Direction or Progress
-to inspect trials, run a benchmark or restore a delegated scan limit.
-Model requests, automation and rollout permissions remain separate.
+to inspect studies, adopt an offered change, run a benchmark or restore an
+adopted change. Model requests, automation and rollout permissions remain
+separate.
 
 Under **History → Evidence → Live requests**, expand a request to inspect
 settings, model, input fingerprint, component versions and linked findings.
@@ -46,11 +47,13 @@ Open a citation for surrounding messages. For manual reviews, choose
 instructions, register harnesses or check integrity. Settings includes
 guides to indexing, scheduling, Discovery and agent engineering.
 
-### Continuous improvement
+### Local improvement checks
 
-Obo looks for improvements to Discovery by default. It checks the active
-project at startup, on project switches, when you open **Evolution** and
-every five minutes while Obo is open. A dialog defers the periodic check. This works offline and with manual conversation scans.
+Self-Improvement looks for improvements to Discovery by default. Its first
+stage, Diagnose, checks the active project at startup, on project switches,
+when you open **Evolution** and every five minutes while Obo is open. A
+dialog defers the periodic check. This works offline and with manual
+conversation scans.
 
 **Evolution** shows the last check time. Open **Experiments → Harness checks → Suggested
 improvements** when it appears to see the evidence and the next step.
@@ -59,12 +62,13 @@ the active configuration can clear a recommendation.
 
 - Obo flags two or more missed goals or two or more request failures
   among the latest 20 comparable requests per operation in the past
-  30 days. Requests from a batch trial stay separate.
+  30 days. After an adoption, the comparable requests are those under
+  the adopted configuration.
 - When the current limits omit matching hints or discussion turns in
   synthetic examples, Obo rebuilds the same request with a larger limit.
   It suggests a comparison only if more context fits. More context can
   cost more and include more history in future live requests.
-- Obo checks for [avoidable batch splits](#try-a-scheduled-scan-improvement)
+- Obo checks for [avoidable batch splits](#test-a-larger-scan-batch)
   and reads existing benchmark scores for the current configuration.
   If scores declined after a settings-only change, it prepares the previous
   settings for a comparison.
@@ -85,7 +89,7 @@ the local check without using a model.
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
 | Progress | Sampled audits, live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
-| Experiments | Self-Improvement studies, adopted changes, practice cases, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
+| Experiments | Self-Improvement studies, adopted and offered changes, practice cases, current operation scores, pending replays and settings comparisons. Adopt or restore a change here. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Edit priorities | Reorder or pause the five standing priorities, then **Save priorities**. Keep at least one active. Each revision applies to this project and history folder. |
 
@@ -108,10 +112,9 @@ can bring it back.
 The improvement review flags missing scores or ratings, recurrences,
 repeated weak results and differences between priorities and experiment
 spending. Obo records the review when its findings change or seven days
-have passed. Scheduled scores and scan benchmarks count towards quality,
-batch trials towards computation. Settings comparisons count towards
-capabilities for context-only changes, computation for batch size alone
-and quality otherwise. The grouping describes what each experiment tested.
+have passed. Scheduled scores and scan benchmarks count towards quality.
+Settings comparisons count towards capabilities for context-only changes,
+computation for batch size alone and quality otherwise. The grouping describes what each experiment tested.
 Incomplete runs and live requests are excluded from spending.
 
 The local journal starts recording with this version. Earlier live outcomes
@@ -158,9 +161,8 @@ leaves the human goal rating unknown.
    the current mandate. Links suggest what to investigate and cannot
    establish cause. **Goal met** removes that request from the study
    evidence. A [targeted experiment](#test-a-reported-defect) checks the
-   type of defect on synthetic examples. Batch trials stay separate.
-   Audit judgments never change ratings, settings, files or rollout
-   decisions.
+   type of defect on synthetic examples. Audit judgments never change
+   ratings, settings, files or rollout decisions.
 
 Each check or audit uses one request and shares the daily cap, pause
 controls and Codex reserve. Usage limits or charges apply. Scans, source
@@ -171,17 +173,15 @@ removes the project's saved checks and audits.
 
 ### Check what changed in live use
 
-Obo checks adopted Discovery settings and delegated batch trials during
-[local improvement checks](#continuous-improvement). No extra requests or
+Obo checks adopted Discovery settings during
+[local improvement checks](#local-improvement-checks). No extra requests or
 permissions are needed. **Evolution → Direction** highlights changes that
-need review and shows recently observed gains and rollbacks. Open
+need review and shows recently observed gains. Open
 **Progress → Live changes** for the last 30 days. Expand a change to see
 the earlier and later requests side by side. When samples are available,
 the table shows audit flags and the number audited separately from human
 ratings. The reviewer and workload can change between samples.
 
-- **Batch trials** compare the full scans that qualified for that trial
-  with requests run under its trial ID. Manual scans stay separate.
 - **Adopted settings** compare each affected operation with up to 20
   requests from the preceding 30 days. Obo matches the project, history
   folder, worktrees, connection and exact Discovery version on each side.
@@ -204,18 +204,16 @@ ratings. The reviewer and workload can change between samples.
 
 **History → Live changes** keeps a snapshot when the status, phase,
 recommended action or linked study evidence changes. Ratings can change
-later results. Only the existing
-[trial safeguards](#try-a-scheduled-scan-improvement) and the probation of
-[automatically adopted changes](#let-self-improvement-adopt-supported-changes)
-can restore a configuration automatically. A review flag leaves manually
-adopted settings in place.
+later results. Obo never restores a configuration by itself. A review flag
+leaves the adopted settings in place. Repeated problems open an objective in
+Direction, where a later study can test the earlier value. See
+[adopted changes](#let-self-improvement-adopt-supported-changes).
 
 ### Let Self-Improvement test a change
 
 Open **Evolution → Direction → Experiments** to see which Discovery setting or
 guidance edit Obo is testing and why. Use **Edit priorities** to reorder or pause priorities. Active
 studies resume before new ones. Pausing a priority suspends its studies.
-To end a running batch trial, use **Restore original limit** in Direction → Experiments.
 
 With a model connected, **Settings → Discovery experiments** defaults to
 **Compare and adopt supported changes**. Self-Improvement then uses scheduled
@@ -227,23 +225,24 @@ permission is separate.
 | Setting | What Obo can do |
 | --- | --- |
 | Local checks only | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. The only policy without a model. |
-| Compare with model | Review problems, [write practice cases](#let-self-improvement-write-practice-cases) for observed weaknesses and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
-| Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
-| Compare and adopt supported changes (default) | [Adopt each supported change itself](#let-self-improvement-adopt-supported-changes), watch it on live requests and restore the earlier configuration if it regresses. Includes batch trials when Automatic discovery is enabled. |
+| Compare with model | Review problems, [write practice cases](#let-self-improvement-write-practice-cases) for observed weaknesses and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Obo offers each supported change under **Adopted changes** in Direction → Experiments for you to adopt. |
+| Compare and adopt supported changes (default) | [Adopt each supported change itself](#let-self-improvement-adopt-supported-changes), including a [larger scan batch](#test-a-larger-scan-batch). Live problems afterwards open new objectives. Obo never restores a change by itself. |
+
+Earlier versions offered **Compare and delegate batch trials**. Obo switches
+a project saved with it to **Compare with model** at startup and ends any
+running batch or discussion history trial. History records both.
 
 All model policies allow advisory **problem reviews** for repeated next-step
 edits or reopenings, failed requests, scan slowdowns and missed discussion
 goals. Obo also checks
 for a gap in feedback when the last three scans in 30 days used the same
-configuration, completed outside trials, returned no findings and have
-no ratings. The objective identifies scans from an earlier configuration
+configuration, returned no findings and have no ratings. The objective identifies scans from an earlier configuration
 so you can check whether the concern still applies.
 
 After queued comparisons, a review uses one scheduled request from the
 daily budget. It sends the priority and aggregate counts or timings.
 Conversation text and request IDs stay local. A review may suggest a
-cause, fix and test, or only a check. It cannot apply changes or start a
-trial. See **Direction → Current objectives** for matching advice and
+cause, fix and test, or only a check. It cannot apply changes. See **Direction → Current objectives** for matching advice and
 filter **History** by **Problem reviews** for earlier evidence and usage.
 Obo waits at least seven days between reviews of the same objective in
 this project and history folder. An unchanged review stays on file.
@@ -267,8 +266,9 @@ A missed synthetic correction with a passing control can trigger a study.
 A human-rated miss can trigger a broader recall comparison if both checks
 passed. Obo tries at most two comparisons per investigation and stops on
 a declined or repeated proposal. Under **Compare and adopt supported
-changes**, Obo adopts a supported setting itself. Other policies need your
-approval. Only adoption of that exact candidate,
+changes**, Obo adopts a supported setting itself. Under **Compare with
+model**, the investigation shows **Needs approval** until you adopt it.
+Only adoption of that exact candidate,
 by you or by Obo, starts monitoring for three later
 scans rated Goal met without failures or linked corrections. The scheduler
 uses the same daily limit and one request per available check. Pausing
@@ -279,8 +279,7 @@ it. See [Investigations](docs/user-manual.md#investigations).
 comparable requests. It shows how often a longer history would have
 included more turns. Obo checks locally when you send
 a discussion question. It applies the same evidence, connection and size
-limits as the preview. The request uses the configured history unless you
-start a [discussion history trial](#try-twelve-turns-on-live-discussions).
+limits as the preview. The request uses the configured history.
 The execution record adds only the proposed limit and the number of extra
 turns that fit. This check makes no additional provider requests.
 
@@ -326,10 +325,10 @@ requests. Review the reason and resume in Evolution → Direction.
 Local scoring requires a gain with no regression. A tie or unchanged
 requests cannot support a recommendation. The batch test separately
 requires fewer calls, exact grouping and acceptable latency on both
-reference and held-out cases in both orders. A changed schedule or changed
-supporting scan sample invalidates a pending batch comparison. A completed
+reference and held-out cases in both orders. A change in the supporting
+scans, such as a new full scan, cancels a running batch comparison. A completed
 study stays on record so a later check cannot automatically repeat the
-same trial on the same configuration. Check live ratings and corrections in
+same comparison on the same configuration. Check live ratings and corrections in
 **Progress** before inferring that synthetic gains carried over. The
 [research notes](docs/autonomous-improvement-research.md) explain the design
 and describe further experiments.
@@ -354,8 +353,8 @@ Only text that reaches the discussion request alone is editable, currently
 Shared instructions also shape scans, assessments and diagnoses, which a
 discussion study does not test. An edit cannot add, remove or move an
 include or the response format. Obo renders the edited prompt in memory
-for the study. Live requests keep the installed guidance unless Obo
-[adopts the edit](#let-self-improvement-adopt-supported-changes).
+for the study. Live requests keep the installed guidance unless the edit is
+[adopted](#let-self-improvement-adopt-supported-changes).
 
 The planner has seen the reference answers, so a reference gain alone
 cannot support an edit. Obo then asks four
@@ -394,6 +393,15 @@ both items. Any disagreement rejects the key. Finally, Obo replays both on
 the current configuration. The pair is admitted only if the case fails and
 the control passes. That costs up to four scheduled requests.
 
+By default the model that writes a case also checks it, so its agreement is
+weak evidence. To send the blind check to a second model, choose **Codex
+subscription** or **Chat Completions API** as the **Practice check model**
+below **Write practice cases**. The Codex option appears when the main
+connection uses an API. Only the blind check uses the second model. It
+receives the case and control without the answer key, and its usage limits
+or charges apply. Obo records which model checked each case. Agreement
+between two models is still not an independent label.
+
 An admitted case becomes the study's target. The planner sees it. Both sides
 replay the control, the case and up to one earlier solved case, which adds up
 to six requests. **Supported** then needs a gain on the practice case, passing
@@ -414,37 +422,45 @@ connected, Obo applies each supported change itself instead of waiting for
 **Review edit** or the Discovery editor. This makes Obo a
 [fully L3](docs/recursive-self-improvement.md) system. To approve each change
 yourself, choose **Compare with model** under **Settings → Discovery
-experiments**. The planner, the
-practice case writer and check, the scoring and these rules stay fixed.
-Adoption sends no requests.
+experiments**. The planner, the practice case writer and check, problem
+reviews, live audits, the scoring and these rules stay fixed. Adoption sends
+no requests.
 
 | Change | What Obo saves |
 | --- | --- |
-| Supported setting | The tested value, within Obo's allowed range |
+| Supported setting, including a scan batch limit | The tested value, within Obo's allowed range |
 | Supported discussion guidance edit | The edited passage, in Obo's saved settings for this project. The checkout is unchanged |
-| Batch trial | The larger limit, after three larger scheduled batches pass. Requires Automatic discovery |
 
 Obo adopts a study only if it was supported under the exact configuration now
-in use, including studies supported under another policy. It adopts
-one change at a time and waits while a batch or discussion trial runs. Later
-studies start from the adopted configuration. A configuration holds at most
-four adopted guidance edits. A further supported edit waits for **Review edit**.
+in use, including studies supported under another policy. The change must
+stay within what Self-Improvement may change: bounded Discovery settings and
+guidance text that reaches a single Discovery operation. With an edit applied,
+every Discovery request must still pass the request checks of
+[Asset integrity](#check-asset-integrity). A study that fails either check is
+listed as **Not adopted** with the reason and is not tried again.
 
-Each adopted change is on probation until three later live requests of its
-operation complete. A missed goal, a failed request, a correction or
-recurrence, or a rise of more than half in time or tokens restores the
-earlier configuration. Obo checks on every scheduler check and when you open
-Evolution, even after the daily request limit is reached. Unrated requests
-count toward the three. A raised limit can send more conversation excerpts
-or earlier turns.
+Obo adopts at most one change per improvement check, which runs with each
+local improvement check and scheduled experiment. It does not wait between
+adoptions. Later studies start from the adopted configuration, so studies
+supported before it no longer apply. A configuration holds at most four
+adopted guidance edits. A further supported edit waits for **Review edit**.
+A raised limit can send more conversation excerpts or earlier turns.
 
-**Direction → Experiments → Adopted changes** lists each change, its probation
-progress and why it was kept or restored. **Restore earlier configuration**
-undoes one change and keeps later changes to other settings. Restoring a
-guidance edit also removes the edits tested on top of it. A restored or
-reverted study is not adopted again. If the installed guidance changes, for
-example after an update, Obo drops saved edits that no longer apply when it
-starts and records this in History.
+There is no probation. Obo never restores a change by itself. Requests after
+an adoption are evidence like any others, so repeated missed goals, failed
+requests, corrections or slowdowns open an objective. The planner sees the
+changes recently adopted for that operation and how their live requests went,
+so a later study can test the earlier value.
+
+**Direction → Experiments → Adopted changes** lists each change, who adopted
+it and how many live requests since met their goal, missed it or failed.
+Under **Compare with model**, Obo lists supported changes there with
+**Adopt**. Adopting one runs the same checks and saves it the same way as
+delegated adoption. **Restore earlier configuration** undoes one change and
+keeps later changes to other settings. Restoring a guidance edit also removes
+the edits tested on top of it. A restored study is not adopted again. If the
+installed guidance changes, for example after an update, Obo drops saved
+edits that no longer apply when it starts and records this in History.
 
 ### How Obo validates a discussion change
 
@@ -463,7 +479,8 @@ use for every validation request. An increase above 50% in tokens or time
 per request blocks support. The time increase must also exceed 0.1 seconds.
 Validation shares the daily budget and resumes after a restart. An error
 pauses scheduling. Under **Compare and adopt supported changes**, Obo then
-adopts the change itself. Other policies need your approval.
+adopts the change itself. Under **Compare with model**, Obo offers it for you
+to adopt.
 
 A guidance edit uses a separate held-out set instead. Four discussions ask
 the reference question about new examples. Two contain repeated
@@ -474,44 +491,6 @@ version answers all four twice, with the order reversed on the second pass.
 These tests measure specific decisions under controlled conditions. A
 longer history may also send more of your conversation to the provider.
 Review the proposed limit and check live outcomes after any change.
-
-### Try twelve turns on live discussions
-
-In **Evolution → Experiments**, choose **Start 12-turn trial** to let
-the provider see up to twelve earlier turns instead of eight when you send
-a discussion question. This can increase token charges.
-The trial adds no requests. If you separately enabled live audits, a sampled
-discussion can include the extra history in its audit too.
-
-Obo offers one trial per supported study with model comparisons enabled.
-The study must have validated the change from eight to twelve on the current
-configuration. At least one recent request must have had room for extra
-history. If fewer than three qualify, the trial can measure costs and
-catch regressions but cannot produce an adoption recommendation.
-
-- **Check the preview.** The discussion shows when the trial adds history.
-  Obo includes only consecutive turns that fit the request and match the
-  current evidence and connection. If the history changes, review the
-  updated preview before sending again.
-- **Compare affected requests.** Obo saves the IDs of the qualifying
-  earlier requests at the start. It compares them with trial requests that
-  actually include extra history. Open **Rate affected requests** to record
-  goals. **Progress → Live changes** also shows corrections, recurrences,
-  time and reported tokens. Related questions can share history, and the
-  workloads can differ.
-- **Stop at any time.** Choose **Stop trial** or let it end after ten
-  longer requests or 30 days, whichever comes first. A configuration or
-  schedule change ends the trial. A failed or interrupted request, missed
-  goal, linked step edit, reopening or recurrence stops it too. With at
-  least three requests per side, Obo stops for a rise above 50% in mean
-  reported tokens or time per request. A time increase must also exceed
-  0.1 seconds. Checks run before sending, including after a restart.
-- **Review the result.** The saved setting stays at eight. **Consider
-  adoption** requires at least three fully rated requests per side, a
-  baseline miss, every longer request meeting its goal, complete timing
-  and token data and no regression. Later ratings and corrections can
-  change this advice. Review the proposed settings to adopt twelve
-  explicitly. An inconclusive comparison leaves the benefit unknown.
 
 ### Test a reported defect
 
@@ -537,10 +516,10 @@ establish that the original problem is fixed.
 
 A supported candidate must change the target request, turn its **Fail**
 into **Pass**, pass the control and avoid regressions on the other measures.
-A gain in another score alone is inconclusive. Adoption still requires
-your approval unless you delegated it.
+A gain in another score alone is inconclusive. Under **Compare with
+model**, a supported candidate waits for you to adopt it.
 
-When you adopt the exact tested settings from the same baseline with the
+When you or Obo adopt the exact tested settings from the same baseline with the
 supporting audit evidence still present, **Progress → Live changes** shows
 the study number. For 30 days, a later audit of the same operation and
 defect type with a missed goal, correction or reported recurrence reopens
@@ -595,48 +574,37 @@ choose **Resume scheduled requests** to continue. Uncheck the option in
 Settings to stop evaluations. **Delete reviews** clears saved scores and
 unfinished evaluations for the project.
 
-### Try a scheduled scan improvement
+### Test a larger scan batch
 
-**Scheduled scan improvements** appears in Evolution → Experiments when Obo has a proposal
-or a past evaluation. The pilot aims to use fewer requests without losing
-correctly grouped findings.
-Delegation starts off. You can run the evaluation without approving a rollout.
+When full scans keep leaving exchanges for another request, Self-Improvement
+can test a larger batch limit. The aim is fewer requests without losing
+correctly grouped findings. This works like any other study, with manual or
+automatic scans.
 
 1. **Measure the bottleneck.** Obo looks at up to 20 completed scans
    at the configured batch limit in the last 30 days, matching the project,
-   history folder, worktrees, connection and harness version. It needs two
-   full requests and at least one with exchanges left in the queue. For
-   limits from 6 through 23, it proposes doubling the limit up to 24.
-   All other settings stay fixed. Oversized input can still force a split.
-2. **Run evaluation.** This uses 12 manual model requests and can incur
-   charges. Obo generates a batch at the proposed limit from the reference
-   cases and another from separate held-out cases. Each contains five pairs
-   and one-off exchanges. Obo replays each in both orders on both versions.
-   Only synthetic evidence, synthetic matching hints, prompts and the menu
-   go to the provider. The local scorer requires exact categories and citation
-   groups, no extras, fewer requests in every replay and total replay time
-   within 125% of baseline or one second, whichever is higher. Expand an
-   evaluation for the cases, answer keys, errors, timing, reported usage
-   and rollout events.
-   These small synthetic sets cannot establish accuracy on your own history.
-3. **Delegate scheduled scans** only if you want Obo to deploy a passing
-   candidate. Automatic discovery must already be enabled for this evaluation.
-   For the first three larger batches, Obo runs at most one candidate request
-   per scheduler check. It then allows the larger limit on eligible scheduled
-   runs within the usual daily budget. Manual previews retain your settings.
-4. **Monitor or restore.** Obo restores the old limit on a failed or interrupted
-   candidate request, a reported missed goal, or a larger batch taking more
-   than 150% of the baseline median time per exchange, with a one-second
-   allowance per request. Provider failures still pause automatic discovery
-   until you resume it. **Restore original limit** ends delegation immediately
-   between runs. Previously saved findings stay available for review.
-
-Approval expires 30 days after evaluation or when the approved scope changes,
-including the schedule, connection, worktrees, history source, harness or
-evaluation suite. Each deployment requires a passing evaluation and either
-explicit approval or a previously delegated experiment policy. The pilot
-never edits project files. **Delete reviews** clears the project's request
-and action records, evaluation history and delegation.
+   history folder, worktrees, connection and Discovery version. It needs two
+   full requests and at least one with exchanges left in the queue. Limits
+   from 6 through 23 qualify. Oversized input can still force a split.
+2. **Choose a limit.** The planner can choose a larger limit of at least 12
+   and at most double the current limit or 24, whichever is lower. It can
+   also decline. All other settings stay fixed.
+3. **Replay.** At the default limit of 12, a study of 24 uses 13 scheduled
+   requests: one to plan and 12 replays. Obo generates a batch at the proposed
+   limit from the reference cases and another from separate held-out cases.
+   Each contains five pairs and one-off exchanges. Obo replays each in both
+   orders on both versions. Only synthetic evidence, synthetic matching hints,
+   prompts and the menu go to the provider. The local scorer requires exact
+   categories and citation groups, no extras, fewer requests in every replay
+   and total replay time within 125% of baseline or one second, whichever is
+   higher. These small synthetic sets cannot establish accuracy on your own
+   history.
+4. **Adopt.** A supported limit is
+   [adopted or offered](#let-self-improvement-adopt-supported-changes) like
+   any other change. It then applies to every later scan, including manual
+   ones. **Progress → Live changes** compares failures, missed goals and time
+   per exchange with earlier scans. If live scans get worse, restore the
+   earlier limit under **Adopted changes**.
 
 ### Evaluate discovery
 
@@ -1257,7 +1225,7 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), [Asset integrity](obo/agent/harnesses/integrity.md), [Continuous improvement](obo/agent/harnesses/continuous-improvement.md) and [Self-Improvement](obo/agent/harnesses/self-improvement.md) |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), [Asset integrity](obo/agent/harnesses/integrity.md) and [Self-Improvement](obo/agent/harnesses/self-improvement.md) |
 | [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md), [Review a Discovery experiment](obo/agent/skills/review-discovery-experiment/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
@@ -1389,9 +1357,10 @@ only when you include that step.
 
 Discovery’s Markdown links to its Python implementation and defines its
 settings in a TOML block. Permission checks, validation and execution stay
-in Python. The four built-in harnesses are Discovery, Asset integrity,
-Continuous improvement and Self-Improvement. The Library can also show
-detected project harnesses and files you register for review.
+in Python. The three built-in harnesses are Discovery, Asset integrity and
+Self-Improvement. The Self-Improvement harness has four stages: Diagnose,
+Propose, Evaluate and Integrate. The Library can also show detected project harnesses
+and files you register for review.
 
 Use **Evolution → Direction → Experiments → Benchmarks** to evaluate Discovery.
 
@@ -2080,7 +2049,7 @@ Repeatability measures agreement across passes.
 
 The trial records goal ratings from the key in the disposable project.
 Only a supported study with a **Higher goal rate** in Obo's follow-up
-qualifies for a limited trial. That requires a baseline miss, ten correct
+earns the recommendation to consider adoption. That requires a baseline miss, ten correct
 candidate answers, complete token counts and no time or token warning.
 A fixed comparison alone cannot earn that recommendation. These five
 cases cannot establish a benefit on real projects or justify changing
@@ -2132,9 +2101,22 @@ the request fingerprints and retried that request. The report covers 49
 completed requests across 50 attempts. Its 302,490 reported tokens and
 279.42 seconds of request time exclude the timeout, whose usage is unknown.
 
-Obo recommended considering a limited trial. The default remains eight
-turns. These synthetic cases deliberately place relevant rules near the
+Obo recommended considering a limited trial on live discussions. This
+version has no such trial, and the runner reports `consider adoption`
+instead. The
+default remains eight turns. These synthetic cases deliberately place relevant rules near the
 history boundary. They cannot show how often that happens in real work.
+
+### Measure whether Self-Improvement helps
+
+Self-Improvement's own checks decide whether one change is supported. They
+cannot show that adopting supported changes improves later work. The
+[optimizer evaluation harness](harnesses/optimizer-evaluation.md) compares
+three copies of one synthetic project under **Local checks only**, **Compare
+with model** and **Compare and adopt supported changes**, with the same
+evidence and budgets. The fresh-discussion runner above scores each copy.
+Repeat the comparison in at least three task orders. Obo has no automated
+runner for the three copies yet.
 
 ### Original MVP verification · 25 December 2026
 

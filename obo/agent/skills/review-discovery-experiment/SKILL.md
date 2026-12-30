@@ -21,17 +21,15 @@ description: Review a Self-Improvement experiment in Evolution before recommendi
    Flag a time increase only if it exceeds both 50% and 0.1 seconds.
    Missing token data leaves the comparison inconclusive. Retain the
    existing limit if validation is incomplete.
-   For an approved eight to twelve turn trial, compare only requests where
-   more history fit. Recommend reviewing adoption only after the trial ends
-   with at least three fully rated requests per side, at least one earlier
-   miss, all longer requests meeting their goals, complete time and token
-   data and no regression. Explain that workloads can differ.
-4. For a batch trial, inspect all four replays in Evolution → Experiments. Check exact
-   grouping, requests saved and elapsed time. Check whether scheduled scans
-   met their goals and whether a later rating reversed the rollout.
-5. Open **Evolution → Progress → Live changes**. Match the trial number or
+4. For a larger batch limit, inspect all four held-out replays in
+   Evolution → Experiments. Check exact grouping, requests saved and
+   elapsed time.
+5. Open **Evolution → Progress → Live changes**. Match the study number or
    setting and adoption time. Compare goals, corrections, recurrences, time
    and token use with the baseline. Check the workload and sample sizes.
+   Obo does not restore an adopted change by itself. If live requests got
+   worse, recommend a study of the earlier value or restoring the change
+   in Experiments.
    Keep unrated requests and missing usage unknown. Use **History → Live
    changes** to see the evidence when the status changed. For an adopted
    audit study, check its number and the later flagged requests. Follow a
