@@ -14,15 +14,9 @@ from .common import Problem, digest, directory, require
 HARNESS_ROLES = {
     guidance.EXPERIMENT_HARNESS: (
         "Self-Improvement",
-        "Tests Discovery settings against the current version.",
-        "On local checks and authorised scheduled experiments.",
-        "Only a separately delegated passing batch trial can affect scheduled scans.",
-    ),
-    guidance.IMPROVEMENTS: (
-        "Continuous improvement",
-        "Looks for recurring problems and tests alternative Discovery settings locally.",
-        "On project activation and every five minutes while Obo is open.",
-        "Prepares suggestions. Model requests, file edits and deployment remain separate.",
+        "Diagnoses Discovery problems, then proposes, tests and adopts bounded changes.",
+        "On project activation, every five minutes while Obo is open and in scheduled experiments.",
+        "Changes only Discovery settings and single-operation guidance. Its own rules stay fixed.",
     ),
     guidance.INTEGRITY_HARNESS: (
         "Asset integrity",

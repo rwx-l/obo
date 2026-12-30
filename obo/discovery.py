@@ -319,7 +319,7 @@ def request(config, examples, previous, assets=None):
             data = model.request(
                 config["connection"],
                 context,
-                guidance.compose(harness.PROMPTS["scan"], context),
+                guidance.compose(harness.PROMPTS["scan"], context, sources=harness.sources(config)),
                 output_tokens=harness.effective(config)["scan_output_tokens"],
             )
             return data, context, matches

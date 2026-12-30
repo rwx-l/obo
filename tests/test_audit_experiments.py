@@ -3,10 +3,10 @@ import json
 import pytest
 
 from .support import CONNECTION
+from .test_batches import scheduled
 from .test_benchmark import perfect
 from .test_evolution import read
 from .test_live_audit import calibrate, judge, scan
-from .test_pilot import scheduled
 
 
 def test_better_general_scan_scores_cannot_pass_an_unchanged_audit_case(workspace):
@@ -15,7 +15,9 @@ def test_better_general_scan_scores_cannot_pass_an_unchanged_audit_case(workspac
     key = scan(f)
     judge(f, "missed", 1)
     f.app.rate_execution(key, "missed")
-    f.app.configure(CONNECTION, {"audit": True, "experiments": "compare", "daily": 30})
+    f.app.configure(
+        CONNECTION, {"audit": True, "experiments": "compare", "practice": False, "daily": 30}
+    )
     sent = []
 
     def send(settings, data):
@@ -46,7 +48,9 @@ def run_scan_study(f, *, limit_hints=False):
     key = scan(f)
     judge(f, "missed", 1)
     f.app.rate_execution(key, "missed")
-    f.app.configure(CONNECTION, {"audit": True, "experiments": "compare", "daily": 50})
+    f.app.configure(
+        CONNECTION, {"audit": True, "experiments": "compare", "practice": False, "daily": 50}
+    )
 
     targets = []
 
@@ -202,7 +206,8 @@ def test_evolution_shows_target_control_and_adopted_study(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
     study = supported_change(f)
-    f.app.configure(CONNECTION)
+    # The operator reviews and adopts the study, so automatic adoption stays off.
+    f.app.configure(CONNECTION, {"experiments": "off"})
     with pw.sync_playwright() as runtime:
         browser, page = configuration_page(runtime, Bridge(f.app, None).invoke)
         page.get_by_role("button", name="Evolution", exact=True).click()
@@ -247,7 +252,7 @@ def test_discussion_requires_contrasting_evidence_even_when_the_target_improves(
     judge(f, "unsupported", 1)
     execution = read(f)["audit"]["results"][0]["execution"]
     f.app.rate_execution(execution, "missed")
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 39})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 39})
 
     def send(settings, data):
         ctx = json.loads(data["messages"][1]["content"])

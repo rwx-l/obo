@@ -77,23 +77,30 @@ def editable(job):
     return [name for name in guidance.SOURCES if guidance.consumers(name) == {target}]
 
 
-def check_edit(job, edit):
+def check_edit(job, edit, adopted=None):
     require(
         isinstance(edit, dict) and edit.get("file") in editable(job),
         f"A {job} guidance edit can change only text used by that operation alone.",
     )
-    guidance.variant(edit)
+    # A candidate replaces text in the guidance now in use, after any adopted edits.
+    guidance.variant([*(adopted or []), edit])
     return {k: edit[k] for k in ("file", "old", "new")}
 
 
 def sources(config):
-    # A candidate edit exists only in memory. Live requests keep the installed guidance.
+    """Installed guidance plus, in order, edits Self-Improvement adopted or is testing."""
     return guidance.sources(config.get("guidance"))
+
+
+def adopted(config):
+    """Guidance edits saved in this configuration. A candidate config may add one more."""
+    edits = config.get("guidance") or []
+    return edits if isinstance(edits, list) else [edits]
 
 
 def prompt_versions(config):
     edit = config.get("guidance")
-    if edit is None:
+    if not edit:
         return PROMPT_VERSIONS
     texts = guidance.variant(edit)[1]
     return {job: digest(texts[name]) for job, name in PROMPTS.items()}

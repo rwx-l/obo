@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from . import (
-    assurance,
     auto_review,
     automatic,
     benchmark,
@@ -30,8 +29,8 @@ from . import (
     guidance,
     harness_steps,
     harnesses,
-    history_trial,
     improvements,
+    integration,
     integrity,
     inventory,
     journal,
@@ -39,7 +38,7 @@ from . import (
     live_audit,
     model,
     outcomes,
-    pilot,
+    practice,
     review_files,
     self_improvement,
     semantics,
@@ -117,10 +116,10 @@ class App:
             + automatic.SCHEMA
             + journal.SCHEMA
             + self_improvement.SCHEMA
+            + practice.SCHEMA
+            + integration.SCHEMA
             + outcomes.SCHEMA
             + live_audit.SCHEMA
-            + pilot.SCHEMA
-            + history_trial.SCHEMA
             + benchmark.SCHEMA
             + comparison.SCHEMA
             + evaluation_watch.SCHEMA
@@ -144,11 +143,55 @@ class App:
         with self.db:
             self._upgrade_discoveries()
         self.profiles = self.setting("projects", {})
+        stale = set()
+        retired = set()
         for profile in [self.config, *self.profiles.values()]:
             if "discovery" in profile:
                 harness.validate(profile["discovery"])
             for key in ("skills", "previous_folder", "scope", "personal", "roots", "extra"):
                 profile.pop(key, None)
+            schedule = profile.get("schedule") or {}
+            if schedule.get("experiments") in automatic.RETIRED:
+                schedule["experiments"] = automatic.RETIRED[schedule["experiments"]]
+                retired.add((profile["project"], profile["source"]))
+            if not integration.applies(profile):
+                # The installed guidance changed, for example after saving an adopted edit.
+                profile.pop("guidance")
+                stale.add((profile["project"], profile["source"]))
+        with self.db:
+            integration.retire_trials(self.db, now())
+        if stale or retired:
+            with self.db:
+                self.db.executemany(
+                    "INSERT OR REPLACE INTO settings VALUES(?,?)",
+                    [("active", json.dumps(self.config)), ("projects", json.dumps(self.profiles))],
+                )
+                for project, source in sorted(retired):
+                    journal.record(
+                        self.db,
+                        {"project": project, "source": source},
+                        now(),
+                        "settings",
+                        "Experiment policy changed to Compare with model",
+                        {
+                            "reason": "Batch trials were retired. Supported changes are offered "
+                            "for you to adopt, as before.",
+                            "changes": {},
+                        },
+                    )
+                for project, source in sorted(stale):
+                    journal.record(
+                        self.db,
+                        {"project": project, "source": source},
+                        now(),
+                        "settings",
+                        "Adopted guidance edits removed",
+                        {
+                            "reason": "The installed guidance changed, so the saved edits no "
+                            "longer apply. Requests use the installed text.",
+                            "changes": {},
+                        },
+                    )
         self.draft: dict[str, Any] = dict(self.config)
         self.previewed: tuple[str, dict[str, Any], dict[str, str], dict[str, Any], bool] | None = (
             None
@@ -298,7 +341,7 @@ class App:
         self.draft[kind] = defaults[kind]
         return self.draft_view(defaults)
 
-    def configure(self, connection, schedule=None):
+    def configure(self, connection, schedule=None, check=None):
         cfg = dict(self.draft)
         require(
             all(cfg.get(k) for k in ("project", "source")), "Choose a project and history folder."
@@ -312,6 +355,13 @@ class App:
             worktrees=cfg.get("worktrees", []),
         )
         cfg["schedule"] = automatic.validate(schedule, cfg["connection"])
+        # An optional second model for the practice case blind check.
+        check = model.validate(check) if check else {}
+        require(not check or cfg["connection"], "Connect a model before choosing a check model.")
+        if check and check != cfg["connection"]:
+            cfg["check"] = check
+        else:
+            cfg.pop("check", None)
         for worktree in cfg["worktrees"]:
             folders.worktree(Path(cfg["project"]), Path(worktree))
         return self.activate(cfg)
@@ -336,8 +386,6 @@ class App:
                 [("active", json.dumps(cfg)), ("projects", json.dumps(profiles))],
             )
         self.config = cfg
-        pilot.maintain(self.db, cfg, now())
-        history_trial.maintain(self.db, cfg, now())
         self.profiles = profiles
         self.draft = dict(cfg)
         self.discard()
@@ -371,47 +419,11 @@ class App:
         stamp = now()
         return {
             **outcomes.dashboard(self, stamp),
-            "pilot": pilot.panel(self.db, self.config, stamp),
             "evaluations": evaluation_watch.panel(self.db, self.config),
         }
 
     def rate_execution(self, key, verdict):
         outcomes.rate(self.db, self.config, now(), key, verdict)
-        history_trial.maintain(self.db, self.config, now())
-        return self.overview()
-
-    def evaluate_pilot(self, signature):
-        cfg = self.config
-        plan = pilot.proposal(self.db, cfg, now())
-        current = pilot.current(self.db, cfg, now())
-        require(
-            plan
-            and plan["signature"] == signature
-            and (not current or current["state"] not in pilot.ACTIVE),
-            pilot.STALE,
-        )
-        self.stop_scan.clear()
-        completed = 0
-
-        def send(settings, data):
-            nonlocal completed
-            require(not self.stop_scan.is_set(), "Evaluation stopped. No release created.")
-            self.active_scan = (signature, "waiting", completed)
-            reply = self._send(settings, data)
-            completed += 1
-            require(not self.stop_scan.is_set(), "Evaluation stopped. No release created.")
-            return reply
-
-        try:
-            report = assurance.audit(cfg, pilot.candidate(cfg), send)
-            require(self.config == cfg and completed == plan["requests"], pilot.STALE)
-            pilot.save(self.db, cfg, plan, report, now())
-            return self.overview()
-        finally:
-            self.active_scan = None
-
-    def delegate_pilot(self, key, enable):
-        pilot.decide(self.db, self.config, key, enable, now())
         return self.overview()
 
     def metrics(self):
@@ -512,6 +524,10 @@ class App:
         cfg = {**self.config, "discovery": harness.validate(plan[2])}
         if cfg["discovery"] == harness.DEFAULTS:
             del cfg["discovery"]
+        return self.adopt_configuration(cfg, "Discovery settings adopted")
+
+    def adopt_configuration(self, cfg, title, details=None):
+        """Activate Discovery settings or guidance and record the boundary for live follow-up."""
         before = comparison.snapshot(self.config)
         previous_scope = outcomes.identity(self.config)
         watches = self_improvement.watches(
@@ -531,8 +547,9 @@ class App:
                     self.config,
                     now(),
                     "settings",
-                    "Discovery settings adopted",
+                    title,
                     {
+                        **(details or {}),
                         "tracking": {
                             "watches": watches,
                             "before": previous_scope,
@@ -622,37 +639,20 @@ class App:
                     _, state = self._improvement_cycle(*outcomes.location(cfg))
                     self_improvement.run_one(self, state, send, now)
                 return self.info()
-            release = pilot.current(self.db, cfg, now())
-            if (
-                not release
-                or release["state"] not in pilot.ACTIVE
-                or len(refs) <= discovery.batch_size(cfg)
-            ):
-                release = None
-            runtime = pilot.candidate(cfg, release["data"]["size"]) if release is not None else cfg
-            trial = release and release["state"] == "trial"
             plan, _ = discovery.preview(
                 self.db,
-                runtime,
+                cfg,
                 self.history,
                 refs,
                 True,
                 "automatic",
                 self.scan_scope(),
-                max_parts=1 if trial else status["remaining"],
+                max_parts=status["remaining"],
             )
             self.automatic_total = sum(len(part.refs) for part in plan.parts)
             # Keep the last pending ref until saved, so a short remainder can resume
             # even if it no longer meets the threshold that started the batch.
-            self._run_scan(
-                plan,
-                send,
-                status["reason"],
-                refs[-1],
-                runtime=runtime,
-                release=release,
-                queued=len(refs),
-            )
+            self._run_scan(plan, send, status["reason"], refs[-1], queued=len(refs))
             if self.stop_scan.is_set():
                 with self.db:
                     automatic.pause(self.db, project, "Stopped after this request.")
@@ -742,10 +742,8 @@ class App:
             raise Problem("Preview expired. Review the request again.")
         self._run_scan(plan, self.sender)
 
-    def _run_scan(
-        self, plan, send, reason=None, deferred=None, *, runtime=None, release=None, queued=None
-    ):
-        runtime = runtime or self.config
+    def _run_scan(self, plan, send, reason=None, deferred=None, *, queued=None):
+        runtime = self.config
         token = plan.token
         total = sum(len(part.refs) for part in plan.parts)
         run = discovery.start_run(self.db, self.config, now(), total, reason)
@@ -787,7 +785,6 @@ class App:
                     len(rows),
                     sampler=self.auditor,
                     automatic=bool(reason),
-                    release=release["id"] if release else None,
                     overflow=(queued or total) > completed + len(rows),
                 ) as record:
                     result = self._send(runtime["connection"], data, send)
@@ -824,10 +821,6 @@ class App:
                     completed, found = saved, combined
                     record["refs"] = part.refs
                     outcomes.result(record, result, f"{len(labels)} findings", labels)
-                if release:
-                    pilot.maintain(self.db, self.config, now())
-                    if pilot.history(self.db, self.config)[0]["state"] not in pilot.ACTIVE:
-                        break
             if completed < total:
                 with self.db:
                     discovery.update_run(self.db, run, "stopped", completed, len(found))
@@ -835,8 +828,6 @@ class App:
             reason = str(exc) if isinstance(exc, Problem) else "Scan failed. Refresh and try again."
             with self.db:
                 discovery.update_run(self.db, run, "failed", completed, len(found), reason)
-            if release:
-                pilot.maintain(self.db, self.config, now())
             if not isinstance(exc, Problem):
                 raise Problem(reason) from exc
             raise
@@ -1047,9 +1038,22 @@ class App:
         _, state = self._improvement_cycle(project, source)
         return evolution.panel(self.db, self.config, state)
 
-    def discussion_trial(self, project, source, study, enable):
+    def adopt_study(self, project, source, study):
+        """Adopt a supported study Obo offered. Delegated adoption uses the same checks."""
         require((project, source) == outcomes.location(self.config), "Refresh the active project.")
-        history_trial.decide(self.db, self.config, now(), study, enable)
+        integration.approve(self, study, now())
+        return self.evolution(project, source)
+
+    def retire_practice(self, project, source, key):
+        """Stop replaying one practice case. Recorded results stay in History."""
+        require((project, source) == outcomes.location(self.config), "Refresh the active project.")
+        practice.retire(self.db, self.config, key, now())
+        return self.evolution(project, source)
+
+    def restore_adoption(self, project, source, key):
+        """Undo a change Self-Improvement adopted. Later changes to other values stay."""
+        require((project, source) == outcomes.location(self.config), "Refresh the active project.")
+        integration.restore(self, key, now())
         return self.evolution(project, source)
 
     def save_mandate(self, project, source, revision, goals):
@@ -1063,11 +1067,13 @@ class App:
     def _improvement_cycle(self, project, source):
         summary = self.check_integrity(project, source)
         stamp = now()
-        pilot.maintain(self.db, self.config, stamp)
+        integration.maintain(self, stamp)
         review = improvements.review(self.db, self.config, stamp)
         state = evolution.observe(self.db, self.config, review, summary["counts"])
         state["audit"]["pending"] = self.auditor.pending()
         state["studies"] = self_improvement.observe(self.db, self.config, state)
+        state["practice"] = practice.panel(self.db, self.config, state["version"], stamp)
+        state["adoptions"] = integration.panel(self.db, self.config)
         return {**summary, "review": review}, state
 
     def check_integrity(self, project, source):
@@ -1449,7 +1455,6 @@ class App:
             key,
             context,
             measure_to=len(comparison.discussion_history(self.config)),
-            trial=history_trial.maintain(self.db, self.config, now()),
         )
 
     def prepare_discussion(self, key, refs, context, assets):
@@ -1486,33 +1491,27 @@ class App:
             self._check_shared_step(key, plan.context[guidance.STEP_FIELD])
             context[guidance.STEP_FIELD] = plan.context[guidance.STEP_FIELD]
         state, current, fingerprint = self._discussion_context(key, context)
-        trial = state.get("trial")
         require(current == signature, "Discussion context changed. Review it before sending.")
         settings = self.config["connection"]
         question = question.strip()
         data = model.request(
             settings, discussion.payload(state["context"], question), state["prompt"]
         )
-        try:
-            with outcomes.execution(
-                self.db,
-                history_trial.candidate(self.config) if trial else self.config,
-                now(),
-                "discussion",
-                data,
-                len(refs),
-                pattern=key,
-                release=trial,
-                sampler=self.auditor,
-            ) as record:
-                result = self._send(settings, data)
-                discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
-                if "history_fit" in state:
-                    record["history_fit"] = state["history_fit"]
-                outcomes.result(record, result, "Reply saved")
-        finally:
-            if trial:
-                history_trial.maintain(self.db, self.config, now())
+        with outcomes.execution(
+            self.db,
+            self.config,
+            now(),
+            "discussion",
+            data,
+            len(refs),
+            pattern=key,
+            sampler=self.auditor,
+        ) as record:
+            result = self._send(settings, data)
+            discussion.save(self.db, self.config, key, fingerprint, now(), question, result)
+            if "history_fit" in state:
+                record["history_fit"] = state["history_fit"]
+            outcomes.result(record, result, "Reply saved")
         return self.prepare_discussion(key, refs, context, plan.asset_selection)
 
     def clear_discussion(self, token):
@@ -1535,7 +1534,11 @@ class App:
         detail = self.discovery(key)
         settings = self.config["connection"]
         context = discovery.context(detail, refs, configuration.discovery_assets(self, assets))
-        prompt = guidance.compose(harness.PROMPTS["assessment" if assess else "diagnosis"], context)
+        prompt = guidance.compose(
+            harness.PROMPTS["assessment" if assess else "diagnosis"],
+            context,
+            sources=harness.sources(self.config),
+        )
         data = model.request(settings, context, prompt)
         return (
             data,
@@ -2281,6 +2284,8 @@ class App:
             self.db.execute(
                 "DELETE FROM improvement_studies WHERE project=?", (self.config["project"],)
             )
+            self.db.execute("DELETE FROM practice_cases WHERE project=?", (self.config["project"],))
+            self.db.execute("DELETE FROM adoptions WHERE project=?", (self.config["project"],))
             self.db.execute(
                 "DELETE FROM evolution_events WHERE project=?", (self.config["project"],)
             )

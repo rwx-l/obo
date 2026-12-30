@@ -330,6 +330,7 @@ def test_preflight_exercises_all_dependents_and_conditional_variants(workspace):
                 "Asset integrity review": 1,
                 "Discovery auditor": 1,
                 "Discovery problem review": 1,
+                "Practice case check": 1,
             },
         ),
         (

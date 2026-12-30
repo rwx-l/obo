@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-from . import comparison, composition, contracts, discovery, guidance
+from . import comparison, composition, contracts, discovery
 from . import discovery_harness as harness
 from .common import MeteredReply, digest, require
 
@@ -61,7 +61,7 @@ def execution(
     components = next(
         (
             {section["id"]: section["version"] for section in variant["sections"]}
-            for variant in composition.variants(guidance.SOURCES, template)
+            for variant in composition.variants(harness.sources(cfg), template)
             if variant["rendered"] == prompt
         ),
         {},

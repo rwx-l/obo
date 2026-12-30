@@ -97,10 +97,51 @@ export function Citation({
 
 const empty = { endpoint: "", model: "", secret: "" };
 
-function connection(cfg: Partial<Config>) {
-  const c = cfg.connection;
+function connection(c: Config["connection"] | undefined) {
   if (c?.provider === "codex") return { mode: "codex", api: empty };
   return { mode: c?.endpoint ? "api" : "off", api: { ...empty, ...c } };
+}
+
+function request({ mode, api }: ReturnType<typeof connection>) {
+  return mode === "codex"
+    ? { provider: "codex" }
+    : mode === "api"
+      ? api
+      : empty;
+}
+
+function ApiFields({
+  api,
+  change,
+  prefix = "",
+}: {
+  api: typeof empty;
+  change: (api: typeof empty) => void;
+  prefix?: string;
+}) {
+  return (
+    <>
+      {(["endpoint", "model", "secret"] as const).map((k, i) => (
+        <label className="field" key={k}>
+          {prefix +
+            [
+              "Chat Completions URL",
+              "Model ID",
+              "Environment variable name · optional",
+            ][i]}
+          <input
+            autoComplete="off"
+            spellCheck={false}
+            value={api[k]}
+            placeholder={
+              ["https://…/v1/chat/completions", "Model ID", "OBO_API_KEY"][i]
+            }
+            onChange={(e) => change({ ...api, [k]: e.target.value })}
+          />
+        </label>
+      ))}
+    </>
+  );
 }
 
 export function Settings({
@@ -132,10 +173,11 @@ export function Settings({
       evaluate: false,
       audit: false,
       recheck_empty: false,
-      experiments: "off",
+      experiments: "adopt",
     }));
   }
-  const [{ mode, api }, connect] = useState(() => connection(cfg));
+  const [{ mode, api }, connect] = useState(() => connection(cfg.connection));
+  const [check, setCheck] = useState(() => connection(cfg.check));
   const [login, setLogin] = useState<CodexStatus>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -162,7 +204,8 @@ export function Settings({
     if (!next) return;
     set(next);
     if (k === "project") {
-      connect(connection(next));
+      connect(connection(next.connection));
+      setCheck(connection(next.check));
       scheduleDiscovery(next.schedule);
     } else resetConsent();
   }
@@ -185,8 +228,20 @@ export function Settings({
     permissions.push("scheduled problem reviews and model comparisons");
   if (schedule.recheck_empty)
     permissions.push("rechecking previously scanned exchanges");
-  if (schedule.experiments === "trial")
-    permissions.push("automatic batch trials");
+  if (
+    schedule.experiments &&
+    schedule.experiments !== "off" &&
+    schedule.practice !== false
+  )
+    permissions.push("synthetic practice cases");
+  const practice =
+    schedule.experiments &&
+    schedule.experiments !== "off" &&
+    schedule.practice !== false;
+  if (practice && check.mode !== "off")
+    permissions.push("practice checks by a second model");
+  if (schedule.experiments === "adopt")
+    permissions.push("adopting supported Discovery changes");
   return (
     <Dialog
       title={first ? "Set up Obo" : "Project settings"}
@@ -330,39 +385,51 @@ export function Settings({
               Analyse and chat messages use the configured API. Remote requests
               may incur charges.
             </p>
-            {(["endpoint", "model", "secret"] as const).map((k, i) => (
-              <label className="field" key={k}>
-                {
-                  [
-                    "Chat Completions URL",
-                    "Model ID",
-                    "Environment variable name · optional",
-                  ][i]
-                }
-                <input
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={api[k]}
-                  placeholder={
-                    [
-                      "https://…/v1/chat/completions",
-                      "Model ID",
-                      "OBO_API_KEY",
-                    ][i]
-                  }
-                  onChange={(e) => {
-                    connect({ mode, api: { ...api, [k]: e.target.value } });
-                    resetConsent();
-                  }}
-                />
-              </label>
-            ))}
+            <ApiFields
+              api={api}
+              change={(next) => {
+                connect({ mode, api: next });
+                resetConsent();
+              }}
+            />
           </>
         )}
         <ScheduleSettings
           schedule={schedule}
           change={scheduleDiscovery}
           connected={mode !== "off"}
+          practiceCheck={
+            <>
+              <div className="row">
+                <label htmlFor="checkModel">Practice check model</label>
+                <select
+                  id="checkModel"
+                  value={check.mode}
+                  onChange={(e) =>
+                    setCheck({ mode: e.target.value, api: check.api })
+                  }
+                >
+                  <option value="off">Same model</option>
+                  {mode !== "codex" && (
+                    <option value="codex">Codex subscription</option>
+                  )}
+                  <option value="api">Chat Completions API</option>
+                </select>
+              </div>
+              {check.mode === "api" && (
+                <ApiFields
+                  api={check.api}
+                  prefix="Check · "
+                  change={(next) => setCheck({ mode: "api", api: next })}
+                />
+              )}
+              <small>
+                {check.mode === "off"
+                  ? "The model that writes a case also checks it, so its agreement is weak evidence."
+                  : "This model decides each practice item without the answer key. Obo sends it the synthetic case and control only. Agreement between two models is still not an independent label."}
+              </small>
+            </>
+          }
         />
         {!first && <Help info={info} report={report} library={files} />}
         {!first && (
@@ -418,17 +485,16 @@ export function Settings({
             !cfg.project ||
             !cfg.source ||
             (mode === "codex" && !login?.ready) ||
-            (mode === "api" && (!api.endpoint.trim() || !api.model.trim()))
+            (mode === "api" && (!api.endpoint.trim() || !api.model.trim())) ||
+            (practice &&
+              check.mode === "api" &&
+              (!check.api.endpoint.trim() || !check.api.model.trim()))
           }
           onClick={async () =>
             activate(
               await call(
                 "configure",
-                mode === "codex"
-                  ? { provider: "codex" }
-                  : mode === "api"
-                    ? api
-                    : empty,
+                request({ mode, api }),
                 {
                   ...(schedule.mode === "manual"
                     ? { ...cfg.schedule, mode: "manual" }
@@ -436,12 +502,18 @@ export function Settings({
                   evaluate: !!schedule.evaluate,
                   audit: !!schedule.audit,
                   recheck_empty: !!schedule.recheck_empty,
-                  experiments: schedule.experiments ?? "off",
+                  practice: schedule.practice !== false,
+                  // Experiments need a model. With one, L3 is the default.
+                  experiments:
+                    mode === "off" ? "off" : (schedule.experiments ?? "adopt"),
                   daily:
                     schedule.mode === "automatic" || scheduledTests(schedule)
                       ? schedule.daily
                       : cfg.schedule.daily,
                 },
+                practice && mode !== "off" && check.mode !== "off"
+                  ? request(check)
+                  : null,
               ),
             )
           }

@@ -12,12 +12,13 @@ from . import (
     evaluation_watch,
     guidance,
     improvements,
+    integration,
     investigations,
     journal,
     live_audit,
     model,
     outcomes,
-    pilot,
+    practice,
     problem_review,
 )
 from . import discovery_harness as harness
@@ -35,10 +36,31 @@ POLICY = digest(
         discussion_validation.SUITE,
         discussion_validation.DECISION_SUITE,
         assurance.SUITE,
-        pilot.POLICY,
+        "scheduled-batch-v1",
     ]
 )
 AUDIT_POLICY = digest([POLICY, audit_cases.SUITE])
+# Evaluate. Each kind of change passes these checks in order and ends in the same
+# verdict states. A held-out check runs only after the reference comparison supports
+# the change, and the planner never sees its cases or keys.
+EVALUATIONS = {
+    "setting": ("reference",),
+    "discussion setting": ("reference", discussion_validation.SUITE),
+    "guidance": ("reference", discussion_validation.DECISION_SUITE),
+    "batch": (assurance.SUITE,),
+}
+HELD_OUT = {
+    discussion_validation.SUITE: (
+        discussion_validation.validate,
+        discussion_validation.REQUESTS,
+        "Checking the gain on held-out discussions.",
+    ),
+    discussion_validation.DECISION_SUITE: (
+        discussion_validation.validate_decisions,
+        discussion_validation.DECISION_REQUESTS,
+        "Checking the edited guidance on held-out decisions.",
+    ),
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS improvement_studies(
@@ -84,7 +106,7 @@ def observe(db, cfg, state):
     stamp = state["checked"]
     identity = outcomes.identity(cfg)
     studies = []
-    batch = pilot.proposal(db, cfg, stamp)
+    batch = improvements.batch_signal(db, cfg, stamp)
 
     def prepare(item):
         key = item["key"]
@@ -151,7 +173,7 @@ def observe(db, cfg, state):
 
     for item in state["plan"]:
         key = item["key"]
-        if "job" not in item or item.get("trial"):
+        if "job" not in item:
             continue
         # The replay suite cannot establish recovery from a provider failure
         # or isolate the cause of a live slowdown.
@@ -259,7 +281,8 @@ def offers_guidance(study):
 def candidate_config(cfg, study):
     candidate = {**cfg, "discovery": study["settings"]}
     if study.get("guidance"):
-        candidate["guidance"] = study["guidance"]
+        # A candidate edit applies after the edits this configuration already adopted.
+        candidate["guidance"] = [*harness.adopted(cfg), study["guidance"]]
     return candidate
 
 
@@ -291,7 +314,15 @@ def traces(run):
     return {"question": comparison.QUESTION, "cases": cases, "scores": run["scores"]}
 
 
-def propose(cfg, study, replay, prior, evidence=None):
+def kind(study):
+    if study["key"] == "batch":
+        return "batch"
+    if study.get("guidance"):
+        return "guidance"
+    return "discussion setting" if study["job"] == "discussion" else "setting"
+
+
+def propose(cfg, study, replay, prior, evidence=None, adopted=None):
     options = allowed(cfg, study)
     settings = harness.effective(cfg)
     context = {
@@ -308,6 +339,11 @@ def propose(cfg, study, replay, prior, evidence=None):
         else f"Improve {study['target'] or 'synthetic quality'} without regressions",
         **(evidence or {}),
     }
+    if case := practice.brief(study.get("practice")):
+        context["practice_case"] = case
+    if adopted:
+        # Live results since an adoption let the planner test the earlier value.
+        context["adopted_changes"] = adopted
     reply = replay(cfg["connection"], model.request(cfg["connection"], context, PROMPT))
     error = "Invalid experiment proposal. Check the planner response format and limits."
     keys = {"field", "value", "hypothesis"} | ({"guidance"} if evidence else set())
@@ -322,7 +358,7 @@ def propose(cfg, study, replay, prior, evidence=None):
     if edit is not None:
         require(field is None and value is None, error)
         try:
-            edit = harness.check_edit(study["job"], edit)
+            edit = harness.check_edit(study["job"], edit, harness.adopted(cfg))
         except Problem as exc:
             raise Problem(f"{error} {exc}") from exc
         return {"guidance": edit, "hypothesis": reason, "settings": dict(settings)}
@@ -341,32 +377,55 @@ def propose(cfg, study, replay, prior, evidence=None):
 def measure(cfg, candidate, study, replay, saved):
     job = study["job"]
     issue = study.get("issue")
+    target = study["target"]
+    tags = []
+
+    def tagger(side):
+        def tagged(metric):
+            def send(settings, body):
+                tags.append((side, metric, digest(body)))
+                return replay(settings, body)
+
+            return send
+
+        return tagged
+
     runs = []
-    for config in (cfg, candidate):
-        run = comparison.evaluate(config, replay, lambda: None, jobs=(job,))["operations"][job]
+    for side, config in (("before", cfg), ("after", candidate)):
+        tagged = tagger(side)
+        run = comparison.evaluate(config, tagged(None), lambda: None, jobs=(job,))
+        run = run["operations"][job]
+        practice.score(config, job, study.get("practice"), tagged, run["scores"])
         if issue:
             control = audit_cases.CASES[issue].control
-            for metric, case in (("control_case", control), (study["target"], issue)):
-                passed = audit_cases.passes(config, job, case, replay)
+            for metric, case in (("control_case", control), (f"{issue}_case", issue)):
+                passed = audit_cases.passes(config, job, case, tagged(metric))
                 run["scores"][metric] = int(passed) if passed is not None else None
         runs.append(run)
-    inputs = [entry["input"] for entry in saved]
-    half = len(inputs) // 2
-    # The target is last on each side. A changed benchmark or control alone
-    # cannot explain a different answer to the same target request.
-    distinct = inputs[half - 1] != inputs[-1] if issue else inputs[:half] != inputs[half:]
-    status, reason = assurance.verdict(*runs, distinct=distinct, target=study["target"])
-    if issue and status != "rejected":
+
+    def inputs(side, metric):
+        return [d for s, m, d in tags if s == side and metric in (None, m)]
+
+    # A changed benchmark or control alone cannot explain a different answer
+    # to the same target request.
+    focused = target if any(m == target for _, m, _ in tags) else None
+    distinct = inputs("before", focused) != inputs("after", focused)
+    status, reason = assurance.verdict(*runs, distinct=distinct, target=target)
+    if focused and status != "rejected":
         scores = runs[1]["scores"]
-        if scores[study["target"]] is None or scores["control_case"] is None:
+        controls = [m for m in ("practice_control", "control_case") if m in scores]
+        if scores[target] is None or any(scores[m] is None for m in controls):
             status, reason = (
                 "inconclusive",
-                "Checking the scan category needs two exchanges per batch.",
+                "The practice case needs more exchanges than one scan batch allows."
+                if target == "practice_case"
+                else "Checking the scan category needs two exchanges per batch.",
             )
         elif not distinct:
             reason = "The change did not affect the targeted synthetic request."
-        elif status == "supported" and not scores["control_case"]:
+        elif status == "supported" and not all(scores[m] for m in controls):
             status, reason = "inconclusive", "The candidate failed the contrasting control case."
+    half = len(saved) // 2
     for run, entries in zip(runs, (saved[:half], saved[half:]), strict=True):
         run.update(meter(entries))
         run["tokens"] = (
@@ -401,31 +460,27 @@ def meter(items):
     }
 
 
-def persist(db, cfg, stamp, data, status, saved, audit=None, *, started=False):
+def persist(db, cfg, stamp, data, status, saved, *, started=False):
     running = status in ("ready", "testing")
     with db:
-        if audit:
-            plan = pilot.proposal(db, cfg, stamp, data["value"])
-            require(
-                plan
-                and plan["candidate"] == data["candidate"]
-                and plan["signature"] == data["approval_scope"],
-                pilot.STALE,
-            )
-            trial, _, reason = pilot.store(db, cfg, plan, audit, stamp)
-            data.update(trial=trial, reason=reason)
         db.execute(
             "UPDATE improvement_studies SET state=?,data=?,checkpoint=? WHERE id=?",
             (status, json.dumps(data), json.dumps(saved if running else []), data["id"]),
         )
         if not running:
+            practice.settle(db, cfg, data, status, stamp)
             journal.experiment(
                 db,
                 cfg,
                 stamp,
                 "Self-Improvement · " + status,
                 data["goal"],
-                [data["planning"], data.get("reference_usage", meter([])), meter(saved)],
+                [
+                    data["planning"],
+                    data.get("reference_usage", meter([])),
+                    data.get("acquisition", meter([])),
+                    meter(saved),
+                ],
                 suite=data.get("suite", POLICY),
                 issue=data.get("issue"),
                 reopens=data.get("reopens"),
@@ -434,7 +489,6 @@ def persist(db, cfg, stamp, data, status, saved, audit=None, *, started=False):
                 study=data["id"],
                 study_title=data["title"],
                 revision=data["revision"],
-                trial=data.get("trial"),
                 hypothesis=data["hypothesis"],
                 settings={data["field"]: data["value"]} if data.get("field") else {},
                 guidance=data.get("guidance"),
@@ -452,23 +506,35 @@ def persist(db, cfg, stamp, data, status, saved, audit=None, *, started=False):
 
 
 def start(db, cfg, data, replay, saved, review=None):
-    extra = 2 if data.get("issue") else 0
+    if "practice" not in data:
+        # Freeze the selection so every later check replays the same inputs.
+        data["practice"] = practice.select(db, cfg, data)
+        data["acquisition"] = practice.acquisition(db, cfg, data["id"])
+    selection = data["practice"]
+    if selection and selection["target"]:
+        data["target"] = "practice_case"
+    extra = (2 if data.get("issue") else 0) + practice.requests(selection)
     evidence = None
+    adopted = integration.recent(db, cfg, data["job"])
     if offers_guidance(data):
         # Run the baseline first so the planner can read why reference cases failed.
         # The same replies later serve as the measured baseline.
         data["total"] = 1 + 2 * (evaluation_watch.total(cfg, data["job"]) + extra)
         try:
             run = comparison.evaluate(cfg, replay, lambda: None, jobs=(data["job"],))
+            baseline = {}
+            practice.score(cfg, data["job"], selection, lambda _: replay, baseline)
             evidence = {
                 "reference_results": traces(run["operations"][data["job"]]),
                 "editable_guidance": {
-                    name: guidance.SOURCES[name] for name in harness.editable(data["job"])
+                    name: harness.sources(cfg)[name] for name in harness.editable(data["job"])
                 },
             }
             if review:
                 evidence["advisory_review"] = {k: review[k] for k in ("cause", "fix", "check")}
-            change = propose(cfg, data, replay, experience(db, cfg, data), evidence)
+            if baseline:
+                evidence["practice_results"] = baseline
+            change = propose(cfg, data, replay, experience(db, cfg, data), evidence, adopted)
         except evaluation_watch.NextCheck:
             data["done"] = len(saved)
             return "ready"
@@ -477,7 +543,7 @@ def start(db, cfg, data, replay, saved, review=None):
         if review:
             data["review"] = review
     else:
-        change = propose(cfg, data, replay, experience(db, cfg, data))
+        change = propose(cfg, data, replay, experience(db, cfg, data), adopted=adopted)
         data.update(change, planning=meter(saved), done=1)
         saved.clear()
     prior = experience(db, cfg, data)
@@ -495,50 +561,39 @@ def start(db, cfg, data, replay, saved, review=None):
 
     if data["key"] == "batch":
         data["total"] = 1 + assurance.requests(harness.effective(cfg)["scan_batch"], data["value"])
-        data["delegated"] = cfg["schedule"]["experiments"] == "trial"
     else:
         data["total"] = 1 + 2 * (evaluation_watch.total(cfg, data["job"]) + extra)
     return "testing"
 
 
 def advance(cfg, data, replay, saved):
+    """Run the next check in EVALUATIONS for this kind of change. Returns the new state."""
     candidate = candidate_config(cfg, data)
+    checks = EVALUATIONS[kind(data)]
     if "validation" in data:
-        check = (
-            discussion_validation.validate_decisions
-            if data["validation"]["suite"] == discussion_validation.DECISION_SUITE
-            else discussion_validation.validate
-        )
+        check, _, _ = HELD_OUT[data["validation"]["suite"]]
         status, result = check(cfg, candidate, replay, saved)
         data.update(validation=result, reason=result["reason"])
-        return status, None
-    if data["key"] != "batch":
-        status, details = measure(cfg, candidate, data, replay, saved)
-        data.update(details)
-        if status == "supported" and data["job"] == "discussion":
-            # An edit is confirmed on unseen decisions. A longer window is confirmed
-            # on policies placed at the edge of that window.
-            if data.get("guidance"):
-                suite, requests = (
-                    discussion_validation.DECISION_SUITE,
-                    discussion_validation.DECISION_REQUESTS,
-                )
-                data["reason"] = "Checking the edited guidance on held-out decisions."
-            else:
-                suite, requests = discussion_validation.SUITE, discussion_validation.REQUESTS
-                data["reason"] = "Checking the gain on held-out discussions."
-            data["validation"] = {"suite": suite}
-            data["reference_usage"] = meter(saved)
-            data["total"] += requests
-            saved.clear()
-            return "testing", None
-        return status, None
-
-    audit = assurance.audit(cfg, candidate, replay, timings=lambda: [i["seconds"] for i in saved])
-    for label, side in (("before", "baseline"), ("after", "candidate")):
-        runs = [t[side] for t in audit["trials"]]
-        data[label] = totals(runs, ("matched", "extra"))
-    return ("rejected" if audit["failures"] else "supported"), audit
+        return status
+    if checks[0] == assurance.SUITE:
+        audit = assurance.audit(
+            cfg, candidate, replay, timings=lambda: [i["seconds"] for i in saved]
+        )
+        for label, side in (("before", "baseline"), ("after", "candidate")):
+            runs = [t[side] for t in audit["trials"]]
+            data[label] = totals(runs, ("matched", "extra"))
+        data["reason"] = " ".join(audit["failures"]) or "All four replays passed."
+        return "rejected" if audit["failures"] else "supported"
+    status, details = measure(cfg, candidate, data, replay, saved)
+    data.update(details)
+    if status == "supported" and len(checks) > 1:
+        suite = checks[1]
+        _, requests, reason = HELD_OUT[suite]
+        data.update(validation={"suite": suite}, reason=reason, reference_usage=meter(saved))
+        data["total"] += requests
+        saved.clear()
+        return "testing"
+    return status
 
 
 def run_one(app, state, send, now):
@@ -551,14 +606,15 @@ def run_one(app, state, send, now):
     # Finish a started baseline before opening another study.
     item = min(pending, key=lambda s: (s["state"] != "testing", not s["done"]))
     objective = next((i for i in state["plan"] if i["key"] == item["key"]), {})
-    if (
-        item["state"] == "ready"
-        and not item["done"]
-        and offers_guidance(item)
-        and objective.get("review_pending")
-    ):
-        # Let the advisory review reach the planner before it chooses a change.
-        return problem_review.run_one(app, state, send, now)
+    if item["state"] == "ready" and not item["done"]:
+        acquiring = practice.needed(db, cfg, item)
+        if (offers_guidance(item) or acquiring) and objective.get("review_pending"):
+            # Let the advisory review reach the planner and the practice case
+            # writer before either chooses what to test.
+            return problem_review.run_one(app, state, send, now)
+        if acquiring:
+            # Decide what experience this comparison needs before planning it.
+            return practice.run_one(app, item, objective.get("review"), send, now)
     data = dict(item)
     status = data.pop("state")
     saved = json.loads(
@@ -570,25 +626,23 @@ def run_one(app, state, send, now):
     app.stop_scan.clear()
     offset = int(status == "testing") + data.get("reference_usage", {}).get("requests", 0)
     replay = evaluation_watch.incremental(app, saved, send, now, offset=offset)
-    batch = data["key"] == "batch"
-    audit = None
     try:
-        if batch:
-            plan = pilot.proposal(db, cfg, now())
-            if status == "testing" and (not plan or plan["signature"] != data["approval_scope"]):
-                data["reason"] = (
-                    "The schedule or supporting scan evidence changed. Trial cancelled."
-                )
+        if data["key"] == "batch":
+            signal = improvements.batch_signal(db, cfg, now())
+            if status == "testing" and (
+                not signal or signal["signature"] != data["evidence_scope"]
+            ):
+                data["reason"] = "The scan evidence for larger batches changed. Study cancelled."
                 persist(db, cfg, now(), data, "expired", saved)
                 return
-            require(plan, pilot.STALE)
-            data["approval_scope"] = plan["signature"]
+            require(signal, improvements.STALE)
+            data["evidence_scope"] = signal["signature"]
         if status == "ready":
             data["revision"] = state["mandate"]["revision"]
             status = start(db, cfg, data, replay, saved, objective.get("review"))
         else:
             try:
-                status, audit = advance(cfg, data, replay, saved)
+                status = advance(cfg, data, replay, saved)
             except evaluation_watch.NextCheck:
                 pass
             data["done"] = 1 + data.get("reference_usage", {}).get("requests", 0) + len(saved)
@@ -597,15 +651,7 @@ def run_one(app, state, send, now):
             "Incomplete experiment.",
         )
         started = item["state"] == "ready" and status == "testing"
-        persist(db, cfg, now(), data, status, saved, audit, started=started)
-        if (
-            audit
-            and status == "supported"
-            and data.get("delegated")
-            and cfg["schedule"]["experiments"] == "trial"
-            and not app.stop_scan.is_set()
-        ):
-            pilot.decide(db, cfg, data["trial"], True, now(), delegated=True)
+        persist(db, cfg, now(), data, status, saved, started=started)
         if app.stop_scan.is_set():
             with db:
                 automatic.pause(db, cfg["project"], "Stopped after this request.")
@@ -629,4 +675,4 @@ def adoption(db, cfg, key):
         data["scope"] == outcomes.identity(cfg),
         "The configuration changed after this study. Run a new comparison.",
     )
-    return edit["file"], guidance.variant(edit)[0][edit["file"]]
+    return edit["file"], guidance.variant([*harness.adopted(cfg), edit])[0][edit["file"]]

@@ -47,6 +47,7 @@ def enable(f, reply):
 
 def test_gap_is_a_question_and_only_aggregate_counts_leave_the_project(workspace):
     f = workspace
+    f.app.configure(CONNECTION, {"experiments": "off"})
     empty_scans(f)
     (objective,) = read(f)["plan"]
     assert objective["key"] == "empty-scans" and "review_pending" not in objective
@@ -112,7 +113,7 @@ def test_corrections_review_is_advisory_and_changed_evidence_has_a_cooldown(work
         }
     ]
     assert read(f)["plan"][0]["review"] == REVIEW
-    assert original == f.app.config and not f.app.overview()["pilot"]["history"]
+    assert original == f.app.config and not read(f)["adoptions"]["items"]
     outcomes.action(f.app, now(), "Edited step", "Another finding")
     assert check(f)["remaining"] == 2
     (item,) = read(f)["plan"]
@@ -197,7 +198,7 @@ def test_empty_scan_review_links_to_source_and_retires_on_rating(workspace):
     enable(f, GAP)
     assert check(f)["remaining"] == 2
     key = read(f)["plan"][0]["examples"][0]
-    f.app.configure(CONNECTION)
+    f.app.configure(CONNECTION, {"experiments": "off"})
     with pw.sync_playwright() as runtime:
         browser, page = configuration_page(runtime, Bridge(f.app, None).invoke)
         page.get_by_text(GAP["check"], exact=False).wait_for()

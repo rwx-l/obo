@@ -360,10 +360,14 @@ export function Tutorial({
             {modes[mode]}
           </div>
           <p>
-            <strong>Discovery experiments</strong> defaults to{" "}
-            <strong>Local checks only</strong>. Model comparisons, audits and
-            automatic source reviews have separate permissions. Check usage
-            limits before enabling them.
+            With a model connected, <strong>Discovery experiments</strong>{" "}
+            defaults to <strong>Compare and adopt supported changes</strong>,
+            even with Manual scans. Obo tests one change to its own settings or
+            prompts at a time within the daily request limit and saves each
+            change that passes. If live requests get worse after a change, Obo
+            tests a fix, which can be the earlier value. Choose{" "}
+            <strong>Compare with model</strong> to adopt each change yourself.
+            Audits and automatic source reviews have separate permissions.
           </p>
           <p>
             Open <strong>Experiments</strong> from Direction or Progress to

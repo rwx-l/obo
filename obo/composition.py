@@ -172,6 +172,11 @@ CONTRACTS = {
         ("specs/self-improvement.md", "instructions/experiment-design.md"),
         ("field", "value", "hypothesis"),
     ),
+    guidance.PRACTICE: (
+        ("specs/self-improvement.md", "instructions/practice-design.md", SCOPE),
+        ("weakness", "case", "control", "examples", "change"),
+    ),
+    guidance.PRACTICE_CHECK: ((guidance.REVIEW, SCOPE), ("labels",)),
     guidance.INTEGRITY: ((guidance.REVIEW,), ("findings", "limits", "quote", "action")),
     SCAN: (
         (*DISCOVERY_RULES, FINDING, FORMAT, RULES),
@@ -280,6 +285,8 @@ def exercise(job, variant, sources):
         guidance.AUDIT,
         guidance.EXPERIMENT,
         guidance.PROBLEM_REVIEW,
+        guidance.PRACTICE,
+        guidance.PRACTICE_CHECK,
     ):
         if "no tools" not in prompt.lower():
             yield "Missing review restriction on tool use."

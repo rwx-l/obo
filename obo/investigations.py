@@ -345,8 +345,12 @@ def follow(db, cfg, state, schedule_study):
             elif outcome == "supported":
                 schedule_study(case, tries[-1])
                 status, action = (
-                    "Needs approval",
-                    f"Study #{tries[-1]} passed synthetic tests. Review the setting before adoption.",
+                    ("Supported", f"Study #{tries[-1]} passed. Self-Improvement adopts it next.")
+                    if automatic.adopts(cfg["schedule"])
+                    else (
+                        "Needs approval",
+                        f"Study #{tries[-1]} passed synthetic tests. Adopt it in Experiments.",
+                    )
                 )
             elif len(tries) < 2 and outcome in (None, "rejected", "inconclusive"):
                 study = schedule_study(case, None)
@@ -362,7 +366,7 @@ def follow(db, cfg, state, schedule_study):
         case.update(status=status, action=action)
         # A new group of empty scans can become eligible while a comparison
         # or its live follow-up is still in progress. Keep that work visible.
-        if status in ("Investigating", "Testing", "Needs approval") or (
+        if status in ("Investigating", "Testing", "Supported", "Needs approval") or (
             status == "Monitoring" and case.get("adoption")
         ):
             for item in state["plan"]:

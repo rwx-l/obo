@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import {
@@ -18,7 +19,7 @@ export function scheduledTests(s?: Schedule) {
     s?.audit ||
     s?.evaluate ||
     s?.experiments === "compare" ||
-    s?.experiments === "trial"
+    s?.experiments === "adopt"
   );
 }
 
@@ -26,10 +27,12 @@ export function ScheduleSettings({
   schedule,
   change,
   connected,
+  practiceCheck,
 }: {
   schedule: Schedule;
   change: (value: Schedule) => void;
   connected: boolean;
+  practiceCheck?: ReactNode;
 }) {
   const automatic = schedule.mode === "automatic";
   function number(
@@ -64,10 +67,6 @@ export function ScheduleSettings({
               ...schedule,
               mode: e.target.value as Schedule["mode"],
               review: "off",
-              experiments:
-                schedule.experiments === "trial"
-                  ? "compare"
-                  : schedule.experiments,
             })
           }
         >
@@ -200,7 +199,7 @@ export function ScheduleSettings({
           <label htmlFor="experiments">Discovery experiments</label>
           <select
             id="experiments"
-            value={schedule.experiments ?? "off"}
+            value={schedule.experiments ?? "adopt"}
             onChange={(e) =>
               change({
                 ...schedule,
@@ -212,9 +211,7 @@ export function ScheduleSettings({
           >
             <option value="off">Local checks only</option>
             <option value="compare">Compare with model</option>
-            {automatic && (
-              <option value="trial">Compare and delegate batch trials</option>
-            )}
+            <option value="adopt">Compare and adopt supported changes</option>
           </select>
         </div>
       )}
@@ -252,16 +249,41 @@ export function ScheduleSettings({
             model without earlier finding titles. The original results and
             ratings stay unchanged.
           </small>
+          <label>
+            <input
+              type="checkbox"
+              checked={schedule.practice !== false}
+              onChange={(e) =>
+                change({ ...schedule, practice: e.target.checked })
+              }
+            />
+            Write practice cases
+          </label>
+          <small>
+            For an audit defect or repeated missed goals, Obo writes a synthetic
+            case and a control from counts and earlier synthetic results, then
+            checks them in up to four requests. A kept case adds up to six
+            requests to each later comparison of that operation. It can only add
+            a requirement. Fixed and held-out checks still apply.
+          </small>
+          {schedule.practice !== false && practiceCheck}
         </>
       )}
-      {schedule.experiments === "trial" && (
+      {schedule.experiments === "adopt" && (
         <p>
-          Saving also authorises larger scheduled scans after four passing
-          replays. Obo may double the batch up to 24 exchanges, one larger batch
-          per check for three batches, then all eligible scans for the rest of a
-          30-day window. Missed goals, failed, interrupted or slow requests
-          restore the original limit. Restore it anytime in Evolution →
-          Experiments.
+          Saving also lets Obo adopt each supported setting, scan batch limit or
+          discussion guidance edit without asking. A setting can rise to the top
+          of Obo&apos;s allowed range, so requests can include more excerpts or
+          earlier turns. Obo does not restore a change by itself. Live problems
+          after an adoption become new objectives, and a later study can test
+          the earlier value. Restore any change in Evolution → Experiments. File
+          changes still require your approval.
+        </p>
+      )}
+      {schedule.experiments === "compare" && (
+        <p>
+          Obo offers each supported change in Evolution → Experiments. Adopting
+          one there runs the checks Obo runs when it adopts changes itself.
         </p>
       )}
       {(automatic || scheduledTests(schedule)) && (

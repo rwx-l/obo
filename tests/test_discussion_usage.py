@@ -1,12 +1,13 @@
 import json
 
-from .support import discussion_thread
+from .support import CONNECTION, discussion_thread
 from .test_evolution import read
 
 
 def test_counts_extra_turns_without_sending_them_or_recording_content(workspace):
     f = workspace
     app = f.app
+    app.configure(CONNECTION, {"experiments": "off"})
     key, refs = discussion_thread(app)
     chat = app.discussion(key, refs)
     sent = []
@@ -38,7 +39,6 @@ def test_counts_extra_turns_without_sending_them_or_recording_content(workspace)
 
 
 def test_exploration_waits_for_a_real_opportunity_and_reuses_the_study(workspace):
-    from .support import CONNECTION
     from .test_automatic import check
     from .test_self_improvement import planner
 

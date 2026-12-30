@@ -245,7 +245,7 @@ def run_one(app, send, now):
 
 
 def objectives(results, followups):
-    # A model flag alone cannot start a study. Trials have their own lifecycle.
+    # A model flag alone cannot start a study. Requests from earlier trials stay separate.
     groups = {}
     for row in results:
         if row["corroborated"] and row["release"] is None:

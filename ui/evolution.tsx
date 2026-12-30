@@ -20,7 +20,7 @@ import type { LocalReport, Watch } from "./evaluations";
 import { LiveAudits, issues, type Audit } from "./liveAudits";
 import { Dialog } from "./common";
 import { CardHeading, Improvements, type WorkProps } from "./improvements";
-import { Pilot, RequestEvidence, type Dashboard } from "./overview";
+import { RequestEvidence, type Dashboard } from "./overview";
 import { Quality } from "./metrics";
 import { Evaluations } from "./evaluations";
 import { ScheduleStatus } from "./automatic";
@@ -113,8 +113,72 @@ type FollowUp = {
 };
 type Scores = Record<string, number | null>;
 type GuidanceEdit = { file: string; old: string; new: string };
+type PracticeItem = {
+  change: string | null;
+  examples: [string, string, string][];
+};
+type PracticeSelection = {
+  target: { id: number; weakness: string } | null;
+  guards: { id: number }[];
+};
+export type PracticeCase = {
+  id: number;
+  job: string;
+  study: number | null;
+  created: string;
+  state: string;
+  defect: keyof typeof issues | null;
+  weakness: string | null;
+  reason: string | null;
+  case: PracticeItem | null;
+  control: PracticeItem | null;
+  tries: number;
+  results: {
+    study: number;
+    outcome: string;
+    guard?: boolean;
+    before: number | null;
+    after: number | null;
+  }[];
+  done: number;
+  total: number;
+};
+export type Adoption = {
+  id: number;
+  study: number | null;
+  state: string;
+  created: string;
+  updated: string;
+  title: string;
+  job: string;
+  changes: Record<string, [number, number]>;
+  settings: { label: string; before: number; after: number }[];
+  edit: GuidanceEdit | null;
+  hypothesis: string | null;
+  reason: string;
+  active: boolean;
+  operator?: boolean;
+  live?: {
+    requests: number;
+    failed: number;
+    met: number;
+    missed: number;
+    unknown: number;
+    corrections: number;
+  };
+};
+export type Offer = {
+  study: number;
+  title: string;
+  job: string;
+  hypothesis: string | null;
+  settings: { label: string; before: number; after: number }[];
+  edit: GuidanceEdit | null;
+};
 type Evidence = {
   issue?: keyof typeof issues | null;
+  target?: string | null;
+  practice?: PracticeSelection | null;
   reopens?: number | null;
   hypothesis?: string;
   guidance?: GuidanceEdit | null;
@@ -175,7 +239,6 @@ type Entry = {
 };
 export type EvolutionReport = {
   audit: Audit;
-  discussion_offer: number | null;
   discussion_usage: {
     current: number;
     candidate: number;
@@ -191,6 +254,8 @@ export type EvolutionReport = {
   labels: Record<string, string>;
   mandate: { revision: number; created: string | null; goals: Priority[] };
   studies: Study[];
+  practice: { enabled: boolean; cases: PracticeCase[] };
+  adoptions?: { enabled: boolean; items: Adoption[]; offers: Offer[] };
   investigations: Investigation[];
   investigation_sources: Record<string, string[]>;
   plan: Objective[];
@@ -444,9 +509,8 @@ function LiveChanges({
       <h3>Live changes · 30 days</h3>
       <p>
         Compare each operation with earlier requests under the previous
-        settings. Batch trials use the scans that qualified for the trial.
-        History trials count only requests where extra turns fit. Workloads can
-        differ.
+        settings. Workloads can differ. Repeated problems also open an objective
+        in Direction.
       </p>
       {checks.map((check) => (
         <details key={check.key}>
@@ -478,19 +542,16 @@ function BriefChanges({
 }) {
   const review = checks.filter((c) => c.status === "Review");
   const recent = checks.filter((c) => c.updated >= start);
-  const reverted = recent.filter((c) => c.status === "Reverted");
   const gains = recent.filter((c) =>
-    ["Fewer requests", "Higher goal rate", "Consider adoption"].includes(
-      c.status,
-    ),
+    ["Fewer requests", "Higher goal rate"].includes(c.status),
   );
-  const first = review[0] ?? reverted[0] ?? gains[0];
+  const first = review[0] ?? gains[0];
   if (!first) return null;
   return (
     <>
       <small>
-        Live changes · For review {review.length} · Reverted this week{" "}
-        {reverted.length} · Gains observed this week {gains.length}
+        Live changes · For review {review.length} · Gains observed this week{" "}
+        {gains.length}
       </small>
       <p>
         <strong>{first.title}</strong> · {first.action}
@@ -677,11 +738,15 @@ function Findings({ data }: { data: Evidence }) {
   const { before, after, hypothesis, reason } = data;
   function score(key: string, value: number | null) {
     if (value == null) return "—";
-    if (key.endsWith("_case")) return value ? "Pass" : "Fail";
+    if (key.endsWith("_case") || key === "practice_control")
+      return value ? "Pass" : "Fail";
     return +value.toFixed(3);
   }
   function measure(key: string) {
     if (key === "control_case") return "Control case";
+    if (key === "practice_case") return "Practice case";
+    if (key === "practice_control") return "Practice control";
+    if (key === "practice_guard") return "Retained practice cases";
     if (data.issue && key === data.issue + "_case")
       return issues[data.issue][0];
     return label(key);
@@ -694,6 +759,13 @@ function Findings({ data }: { data: Evidence }) {
           The candidate must fix the failed case, pass the contrasting control
           and preserve the other scores. These synthetic checks cover one
           example of this defect type.
+        </small>
+      )}
+      {data.target === "practice_case" && data.practice?.target && (
+        <small>
+          Practice case #{data.practice.target.id} ·{" "}
+          {data.practice.target.weakness} The current version failed this case
+          when Obo wrote it, so it is the measured target here.
         </small>
       )}
       {hypothesis && <p>{hypothesis}</p>}
@@ -735,11 +807,227 @@ function Findings({ data }: { data: Evidence }) {
   );
 }
 
-function ProposedEdit({ edit }: { edit: GuidanceEdit }) {
+const practiceStates: Record<string, string> = {
+  writing: "Checking",
+  admitted: "Open",
+  mastered: "Regression guard",
+  unreproduced: "Not reproduced",
+  rejected: "Rejected",
+  declined: "Declined",
+  retired: "Retired",
+};
+
+export function Practice({
+  view,
+  retire,
+}: {
+  view: EvolutionReport;
+  retire: (id: number) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const cases = view.practice?.cases ?? [];
+  if (!cases.length) return null;
+  return (
+    <section>
+      <h3>Practice cases</h3>
+      <small>
+        Obo writes a synthetic case and control for each observed weakness. It
+        keeps a pair only when a blind check agrees with its answers and the
+        current version fails the case but passes the control. The next
+        comparison must solve an open case. Regression guards must keep passing.
+        Retired cases are no longer replayed, and their results stay in History.
+      </small>
+      {!view.practice.enabled && (
+        <p>Practice cases are off. Existing cases are not replayed.</p>
+      )}
+      {cases.map((c) => (
+        <article key={c.id}>
+          <small>
+            Practice case #{c.id} · {c.job} ·{" "}
+            {practiceStates[c.state] ?? label(c.state)}
+            {c.state === "writing" && (
+              <>
+                {" "}
+                · {c.done}/{c.total} requests
+              </>
+            )}
+            {c.study != null && <> · Study #{c.study}</>}
+          </small>
+          <h4>
+            {c.weakness ??
+              (c.defect ? issues[c.defect][0] : "Missed goals") +
+                " · writing a case"}
+          </h4>
+          {c.reason && <p>{c.reason}</p>}
+          {c.case && c.control && (
+            <details>
+              <summary>Case and control</summary>
+              {(["case", "control"] as const).map((side) => (
+                <div key={side}>
+                  <strong>
+                    {side === "case" ? "Case" : "Control"} · expects{" "}
+                    {c[side]!.change ?? "no change"}
+                  </strong>
+                  <ol>
+                    {c[side]!.examples.map(([request, reply, followUp], i) => (
+                      <li key={i}>
+                        {request} → {reply} → {followUp}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </details>
+          )}
+          {c.results.length > 0 && (
+            <ul>
+              {c.results.map((r, i) => (
+                <li key={i}>
+                  Study #{r.study} · {r.guard ? "guard" : "target"} ·{" "}
+                  {label(r.outcome)} · current{" "}
+                  {r.before == null ? "—" : r.before ? "pass" : "fail"},
+                  candidate {r.after == null ? "—" : r.after ? "pass" : "fail"}
+                </li>
+              ))}
+            </ul>
+          )}
+          {(c.state === "admitted" || c.state === "mastered") && (
+            <button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await retire(c.id);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Retire
+            </button>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
+const adoptionStates: Record<string, string> = {
+  adopted: "Adopted",
+  blocked: "Not adopted",
+  restored: "Restored",
+  kept: "Kept",
+  reverted: "Reverted",
+  replaced: "Configuration changed",
+};
+
+export function Adoptions({
+  view,
+  adopt,
+  restore,
+}: {
+  view: EvolutionReport;
+  adopt: (study: number) => Promise<void>;
+  restore: (id: number) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, warn] = useState("");
+  const items = view.adoptions?.items ?? [];
+  const offers = view.adoptions?.offers ?? [];
+  if (!items.length && !offers.length) return null;
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    warn("");
+    try {
+      await action();
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section>
+      <h3>Adopted changes</h3>
+      <small>
+        Later studies start from each adopted change. Obo never restores one by
+        itself. Live problems after an adoption open an objective, and a later
+        study can test the earlier value.
+      </small>
+      {error && <p role="alert">{error}</p>}
+      {offers.map((o) => (
+        <article key={"offer-" + o.study}>
+          <small>Supported · {o.job}</small>
+          <h4>
+            Study #{o.study} · {o.title}
+          </h4>
+          {o.hypothesis && <p>{o.hypothesis}</p>}
+          {o.settings.map((c) => (
+            <p key={c.label}>
+              {c.label} · {c.before} → {c.after}
+            </p>
+          ))}
+          {o.edit && (
+            <p>
+              Guidance {o.edit.new ? "edit" : "deletion"} · {o.edit.file}
+            </p>
+          )}
+          <button
+            disabled={busy}
+            onClick={() => void run(() => adopt(o.study))}
+          >
+            Adopt
+          </button>
+        </article>
+      ))}
+      {items.map((a) => (
+        <article key={a.id}>
+          <small>
+            {adoptionStates[a.state] ?? label(a.state)} · {a.job}
+            {a.operator && " · by you"}
+            {a.active && a.live && (
+              <>
+                {" "}
+                · {a.live.requests} live{" "}
+                {a.live.requests === 1 ? "request" : "requests"} since ·{" "}
+                {a.live.met} met · {a.live.missed} missed · {a.live.failed}{" "}
+                failed
+              </>
+            )}
+          </small>
+          <h4>{a.title}</h4>
+          <p>{a.reason}</p>
+          {a.settings.map((c) => (
+            <p key={c.label}>
+              {c.label} · {c.before} → {c.after}
+            </p>
+          ))}
+          {a.edit && <ProposedEdit edit={a.edit} status="Adopted" />}
+          {a.active && (
+            <button
+              disabled={busy}
+              onClick={() => void run(() => restore(a.id))}
+            >
+              Restore earlier configuration
+            </button>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function ProposedEdit({
+  edit,
+  status = "Proposed",
+}: {
+  edit: GuidanceEdit;
+  status?: string;
+}) {
   return (
     <div className="evEdit">
       <small>
-        {edit.new ? "Proposed edit" : "Proposed deletion"} · {edit.file}
+        {status} {edit.new ? "edit" : "deletion"} · {edit.file}
       </small>
       <del>{edit.old}</del>
       {edit.new && <ins>{edit.new}</ins>}
@@ -842,136 +1130,6 @@ function ApplyEdit({ study, file }: { study: number; file: string }) {
   );
 }
 
-function HistoryTrial({
-  view,
-  decide,
-  refresh,
-  activate,
-}: {
-  view: EvolutionReport;
-  decide: (study: number, enable: boolean) => Promise<void>;
-  refresh: () => Promise<void>;
-  activate: Props["activate"];
-}) {
-  const [busy, wait] = useState(false);
-  const [error, warn] = useState("");
-  const offer = view.discussion_offer;
-  const trials = view.followups.filter((c) => c.study);
-  const current = trials.find((c) => c.phase === "trial") ?? trials[0];
-  async function run(action: () => Promise<void>) {
-    wait(true);
-    warn("");
-    try {
-      await action();
-    } catch (e) {
-      warn((e as Error).message);
-    } finally {
-      wait(false);
-    }
-  }
-  if (!offer && !current) return null;
-  return (
-    <section>
-      <div className="evHeading">
-        <h3>Discussion history trial</h3>
-        {current?.phase === "trial" && (
-          <button
-            disabled={busy}
-            onClick={() => void run(() => decide(current.study!, false))}
-          >
-            Stop trial
-          </button>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {offer && (
-        <>
-          <p>
-            Study #{offer} passed validation. For this project, allow up to 12
-            earlier turns instead of 8 in discussions you send. Your provider
-            may receive more conversation text and charge for more tokens.
-          </p>
-          <p>
-            Stops after 10 longer requests or 30 days, or sooner for a missed
-            goal, correction, failure or excessive time or token use. The saved
-            setting stays at eight.
-          </p>
-          {view.discussion_usage && view.discussion_usage.affected < 3 && (
-            <p>
-              Fewer than three earlier requests qualify. Starting now leaves too
-              little evidence to recommend adoption.
-            </p>
-          )}
-          <button
-            disabled={busy}
-            onClick={() => void run(() => decide(offer, true))}
-          >
-            Start 12-turn trial
-          </button>
-        </>
-      )}
-      {current && (
-        <>
-          <p>
-            <strong>
-              Study #{current.study} · {current.status}
-            </strong>{" "}
-            · {current.live.requests} of 10 longer requests
-          </p>
-          <p>{current.action}</p>
-          {current.phase === "trial" && (
-            <small>
-              Up to 12 earlier turns per discussion request. Stops after 10
-              longer requests or on {stamp(current.expires!)}, whichever comes
-              first.
-            </small>
-          )}
-          <details>
-            <summary>Compare affected requests</summary>
-            <Comparison check={current} />
-          </details>
-          <details>
-            <summary>Rate affected requests</summary>
-            <p>
-              Use request numbers in History to review the evidence. A missed
-              goal at 12 turns stops the trial.
-            </p>
-            {current.ratings?.map((r) => (
-              <label className="evCount" key={r.id}>
-                Request #{r.id} · Limit of {r.turns} turns
-                <select
-                  disabled={busy}
-                  value={r.verdict}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    void run(async () => {
-                      await call("rate_execution", r.id, value);
-                      await refresh();
-                    });
-                  }}
-                >
-                  <option value="unknown">Unknown</option>
-                  <option value="met">Goal met</option>
-                  <option value="missed">Missed goal</option>
-                </select>
-              </label>
-            ))}
-          </details>
-          {current.suggested && (
-            <DiscoveryHarness
-              update={activate}
-              suggestion={{
-                version: view.version,
-                settings: current.suggested,
-              }}
-            />
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
 function Studies({
   view,
   info,
@@ -993,7 +1151,7 @@ function Studies({
             {
               off: "Local checks only",
               compare: "Model comparisons",
-              trial: "Model comparisons and delegated batch trials",
+              adopt: "Model comparisons and automatic adoption",
             }[policy]
           }
         </strong>
@@ -1007,8 +1165,10 @@ function Studies({
       {policy !== "off" && (
         <small>
           Problem reviews use aggregate measurements and appear in Direction.
-          Comparisons use synthetic cases. Only delegated batch trials can
-          change scheduled scans automatically.
+          Comparisons use synthetic cases.{" "}
+          {policy === "adopt"
+            ? "Obo adopts each supported change itself. Live problems afterwards open new objectives."
+            : "Obo offers each supported change under Adopted changes. Nothing changes until you adopt it."}
         </small>
       )}
       {usage && (usage.measured > 0 || usage.unknown > 0) && (
@@ -1078,6 +1238,14 @@ function Studies({
               fail.
             </small>
           )}
+          {view.practice?.cases
+            .filter((c) => c.study === s.id && c.state === "writing")
+            .map((c) => (
+              <small key={c.id}>
+                Writing practice case #{c.id} · {c.done}/{c.total} requests. The
+                planner waits until Obo has checked it.
+              </small>
+            ))}
           {s.field && (
             <p>
               Proposed {label(s.field).toLowerCase()} · {s.value}
@@ -1100,10 +1268,13 @@ function Studies({
               </small>
             ))}
           <Findings data={s} />
-          {s.state === "supported" && s.guidance && (
-            <ApplyEdit study={s.id} file={s.guidance.file} />
-          )}
           {s.state === "supported" &&
+            s.guidance &&
+            !view.adoptions?.items.some((a) => a.study === s.id) && (
+              <ApplyEdit study={s.id} file={s.guidance.file} />
+            )}
+          {s.state === "supported" &&
+            !view.adoptions?.items.some((a) => a.study === s.id) &&
             s.settings &&
             !s.guidance &&
             s.field !== "scan_batch" &&
@@ -1508,8 +1679,8 @@ export function Evolution(props: Props) {
                       {flagged > 0 && (
                         <strong className="attention">
                           {" "}
-                          · {flagged} with a regression, blocked trial or missed
-                          benchmark target
+                          · {flagged} with a regression or missed benchmark
+                          target
                         </strong>
                       )}
                     </small>
@@ -1688,7 +1859,7 @@ export function Evolution(props: Props) {
                               {item.key === "integrity"
                                 ? "Inspect integrity"
                                 : item.key === "batch"
-                                  ? "Review trial"
+                                  ? "Review experiments"
                                   : "Review requests"}{" "}
                               <ArrowUpRight />
                             </button>
@@ -1759,33 +1930,6 @@ export function Evolution(props: Props) {
                     Show all experiments
                   </button>
                 )}
-                {dashboard && (
-                  <Pilot
-                    view={dashboard}
-                    running={running}
-                    info={info}
-                    settings={settings}
-                    update={update}
-                  />
-                )}
-                <HistoryTrial
-                  view={view}
-                  refresh={refresh}
-                  activate={activate}
-                  decide={async (study, enable) => {
-                    ++sequence.current;
-                    const data = await call(
-                      "discussion_trial",
-                      project,
-                      source,
-                      study,
-                      enable,
-                    );
-                    ++sequence.current;
-                    show(data);
-                    warn("");
-                  }}
-                />
                 <Studies
                   view={
                     study === "all"
@@ -1799,6 +1943,52 @@ export function Evolution(props: Props) {
                   settings={settings}
                   activate={activate}
                 />
+                {study === "all" && (
+                  <Adoptions
+                    view={view}
+                    adopt={async (key) => {
+                      ++sequence.current;
+                      const data = await call(
+                        "adopt_study",
+                        project,
+                        source,
+                        key,
+                      );
+                      ++sequence.current;
+                      show(data);
+                      warn("");
+                    }}
+                    restore={async (key) => {
+                      ++sequence.current;
+                      const data = await call(
+                        "restore_adoption",
+                        project,
+                        source,
+                        key,
+                      );
+                      ++sequence.current;
+                      show(data);
+                      warn("");
+                    }}
+                  />
+                )}
+                {study === "all" && (
+                  <Practice
+                    view={view}
+                    retire={async (key) => {
+                      ++sequence.current;
+                      const data = await call(
+                        "retire_practice",
+                        project,
+                        source,
+                        key,
+                      );
+                      ++sequence.current;
+                      show(data);
+                      warn("");
+                    }}
+                  />
+                )}
                 {dashboard && (
                   <Evaluations
                     local={local}

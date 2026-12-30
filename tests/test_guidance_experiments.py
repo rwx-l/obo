@@ -75,7 +75,7 @@ def run(f, n):
 
 def test_planner_reads_failures_and_edit_is_confirmed_on_held_out_decisions(workspace):
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
     seen = []
     f.app.sender = model(f, plan=seen.append)
@@ -132,7 +132,7 @@ def test_edit_that_only_fits_the_reference_cases_gets_no_support(
     workspace, held_out, state, reason
 ):
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
 
     def overfit(expected, request):
@@ -171,7 +171,7 @@ def test_held_out_check_rejects_new_false_positives():
 )
 def test_invalid_edits_pause_without_testing(workspace, edit, message):
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
     f.app.sender = model(f, edit=edit)
     run(f, 5)
@@ -203,7 +203,7 @@ def test_candidate_identity_matches_the_edited_installation(monkeypatch):
 
 def test_supported_edit_is_applied_only_through_a_checked_library_edit(workspace):
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
     f.app.sender = model(f)
     run(f, 26)
@@ -254,7 +254,7 @@ def test_window_shows_the_edit_and_saves_it_only_after_review(workspace):
 
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
     f.app.sender = model(f)
     run(f, 26)
@@ -282,7 +282,7 @@ def test_window_shows_the_edit_and_saves_it_only_after_review(workspace):
 
 def test_planner_can_decline_after_reading_the_baseline(workspace):
     f = workspace
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 40})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 40})
     missed_discussions(f)
     f.app.sender = model(f, edit=None)
     run(f, 6)

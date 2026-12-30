@@ -49,7 +49,9 @@ def restart(f):
 
 def test_manual_default_notify_and_project_isolation(f):
     conversation(f, "one", repeat=3)
-    assert f.app.refresh()["schedule_scope"] is None
+    # Scans are manual by default. Self-Improvement still gives a connected project a schedule.
+    assert f.app.settings()["schedule"]["mode"] == "manual"
+    assert f.app.refresh()["schedule_scope"]
     assert "error" in Bridge(f.app, None).invoke("check_discovery", [None])
     old = enable(f, mode="notify", exchanges=3)
     assert check(f)["reason"] == "Exchange threshold"
@@ -58,7 +60,7 @@ def test_manual_default_notify_and_project_isolation(f):
     assert "error" in Bridge(f.app, None).invoke("check_discovery", [old])
     project(f, "other")
     assert "error" in Bridge(f.app, None).invoke("check_discovery", [scope])
-    assert f.app.schedule_scope() is None and not f.calls
+    assert f.app.schedule_scope() not in (None, scope) and not f.calls
     f.app.switch(str(f.project))
     assert check(f)["pending"] == 0 and len(f.calls) == 1
     assert f.app.scan_batch()["runs"][0]["trigger_reason"] == "Exchange threshold"
@@ -221,11 +223,26 @@ def test_browse_and_stop_during_request_without_overlapping_runs(f):
     ],
 )
 def test_reject_invalid_options_and_local_only(f, options):
+    before = f.app.schedule_scope()
     with pytest.raises(Problem):
         enable(f, **options)
     with pytest.raises(Problem):
         f.app.configure({"model": "", "endpoint": "", "secret": ""}, {"mode": "automatic"})
-    assert not f.app.schedule_scope()
+    assert f.app.schedule_scope() == before
+    assert f.app.settings()["schedule"]["mode"] == "manual"
+
+
+def test_connected_projects_default_to_adoption(f):
+    local = {"model": "", "endpoint": "", "secret": ""}
+    assert f.app.settings()["schedule"]["experiments"] == "adopt"
+    f.app.configure(local)
+    assert f.app.settings()["schedule"]["experiments"] == "off"
+    assert f.app.schedule_scope() is None
+    with pytest.raises(Problem):
+        f.app.configure(local, {"experiments": "adopt"})
+    f.app.configure(CONNECTION)
+    assert f.app.settings()["schedule"]["experiments"] == "adopt"
+    assert f.app.schedule_scope()
 
 
 def test_upgrade_reindexes_compactions_and_keeps_approved_results(f):

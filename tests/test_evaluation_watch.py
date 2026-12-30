@@ -16,7 +16,7 @@ def enable(f, **options):
         return synthetic(settings, data)
 
     f.app.sender = send
-    f.app.configure(CONNECTION, {"evaluate": True, "daily": 100, **options})
+    f.app.configure(CONNECTION, {"evaluate": True, "daily": 100, "experiments": "off", **options})
 
 
 def panel(f):
@@ -62,7 +62,7 @@ def test_replay_targets_changed_operations_and_keeps_history_private(workspace, 
     assert len(f.calls) == 22 and panel(f)["discussion"] == changed
 
     # The local harness can use a completed comparison with model scheduling off.
-    app.configure(CONNECTION)
+    app.configure(CONNECTION, {"experiments": "off"})
     summary = app.check_improvements(str(f.project), str(f.source))
     (suggestion,) = summary["review"]["suggestions"]
     assert "memory" in suggestion["evidence"]
@@ -183,6 +183,7 @@ def test_evaluation_opt_in_and_report_window(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
     app = f.app
+    app.configure(CONNECTION, {"experiments": "off"})
     (f.project / "AGENTS.md").write_text("")
 
     def send(settings, data):

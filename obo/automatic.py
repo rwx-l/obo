@@ -16,7 +16,9 @@ DEFAULTS = {
     "evaluate": False,
     "audit": False,
     "recheck_empty": False,
-    "experiments": "off",
+    # Programmatic self-improvement (L3) by default. Without a model, local checks only.
+    "experiments": "adopt",
+    "practice": True,
     "conversations": 5,
     "exchanges": discovery.BATCH,
     "compaction": True,
@@ -25,8 +27,18 @@ DEFAULTS = {
 }
 
 
+POLICIES = ("off", "compare", "adopt")
+# Batch trials were replaced by direct adoption. Keep their autonomy: offer, never adopt.
+RETIRED = {"trial": "compare"}
+
+
 def experiments(settings):
-    return settings.get("experiments") in ("compare", "trial")
+    return settings.get("experiments") in ("compare", "adopt")
+
+
+def adopts(settings):
+    """Self-Improvement may adopt a supported change without asking each time."""
+    return settings.get("experiments") == "adopt"
 
 
 def scheduled(settings):
@@ -39,28 +51,26 @@ def scheduled(settings):
 
 
 def validate(options, connection):
-    if options is None:
-        return DEFAULTS.copy()
+    options = {} if options is None else options
     require(isinstance(options, dict) and options.keys() <= DEFAULTS.keys(), "Invalid schedule.")
     settings = {**DEFAULTS, **options}
+    settings["experiments"] = RETIRED.get(settings["experiments"], settings["experiments"])
+    if "experiments" not in options and not connection:
+        # Comparisons need a model. Choosing one later restores the default policy.
+        settings["experiments"] = "off"
     require(type(settings["audit"]) is bool, "Choose whether to audit Discovery.")
     require(not settings["audit"] or connection, "Connect a model to audit Discovery.")
     require(type(settings["evaluate"]) is bool, "Choose whether to evaluate Discovery.")
     require(not settings["evaluate"] or connection, "Connect a model to evaluate Discovery.")
-    require(
-        settings["experiments"] in ("off", "compare", "trial"), "Choose a valid experiment policy."
-    )
+    require(settings["experiments"] in POLICIES, "Choose a valid experiment policy.")
     require(not experiments(settings) or connection, "Connect a model to run experiments.")
     require(type(settings["recheck_empty"]) is bool, "Choose whether to recheck empty scans.")
+    require(type(settings["practice"]) is bool, "Choose whether to write practice cases.")
     require(
         not settings["recheck_empty"] or experiments(settings),
         "Enable model comparisons before rechecking empty scans.",
     )
     mode = settings["mode"]
-    require(
-        settings["experiments"] != "trial" or mode == "automatic",
-        "Trials require automatic discovery.",
-    )
     require(mode in ("manual", "notify", "automatic"), "Choose a discovery mode.")
     require(settings["review"] in ("off", "propose", "resolve"), "Invalid review mode.")
     if mode != "automatic":

@@ -1,35 +1,33 @@
+from obo import discovery_harness as harness
 from obo.common import MeteredReply
 
 from .support import conversation
+from .test_batches import adopted_batch, scheduled
 from .test_evolution import read
-from .test_pilot import scheduled, start
 
 
-def test_batch_followup_separates_throughput_from_quality_and_updates_after_rollback(workspace):
+def test_batch_followup_separates_throughput_from_quality_and_never_restores(workspace):
     f = workspace
-    trial = start(f)
+    # The operator adopts the offered limit. Delegated adoption would save it the same way.
+    adopted_batch(f, "compare")
     app = f.app
     app.sender = lambda *_: MeteredReply({"patterns": []}, 100, 20)
-    conversation(f, "more", repeat=48)
-    scheduled(f)
-    scheduled(f)
-    conversation(f, "last", repeat=24)
+    conversation(f, "more", repeat=54)
     scheduled(f)
 
     view = read(f)
     (check,) = view["followups"]
-    assert check["trial"] == trial and check["phase"] == "deployed"
-    assert check["status"] == "Observing"
-    assert check["baseline"]["requests"] == 2
-    assert check["baseline"]["units"] == 24
-    assert check["baseline"]["tokens"] is None
+    assert check["title"] == "Scan · Exchanges per scan 12 → 18"
+    assert check["phase"] == "active" and check["status"] == "Observing"
+    assert check["baseline"]["units"] > 0 and check["baseline"]["tokens"] is None
     assert check["live"]["requests"] == 3
-    assert check["live"]["units"] == 72
+    assert check["live"]["units"] == 54
     assert check["live"]["tokens"] == 360
     assert check["live"]["unknown"] == 3
     assert read(f)["history"] == view["history"]
 
-    requests = [r["id"] for r in app.overview()["executions"] if r["release"] == trial]
+    requests = [r["id"] for r in app.overview()["executions"] if r["units"] == 18]
+    assert len(requests) == 3
     for key in requests:
         app.rate_execution(key, "met")
     assert read(f)["followups"][0]["status"] == "Fewer requests"
@@ -37,9 +35,11 @@ def test_batch_followup_separates_throughput_from_quality_and_updates_after_roll
     app.check_improvements(str(f.project), str(f.source))
     view = read(f)
     (check,) = view["followups"]
-    assert check["status"] == "Reverted"
+    assert check["status"] == "Review"
     assert check["live"]["missed"] == 1 and check["live"]["met"] == 2
     assert any(e["kind"] == "followup" and e["data"]["check"] == check for e in view["history"])
+    # Follow-up only reports. The adopted limit stays until a study or the operator changes it.
+    assert harness.effective(app.config)["scan_batch"] == 18
     assert "Install pytest." not in str(view)
 
 
@@ -155,7 +155,7 @@ def test_weekly_brief_opens_evidence_and_preserves_the_decision_in_history(works
 
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
-    trial = start(f)
+    adopted_batch(f)
     conversation(f, "new", repeat=18)
     scheduled(f)
     key = f.app.overview()["executions"][0]["id"]
@@ -165,19 +165,20 @@ def test_weekly_brief_opens_evidence_and_preserves_the_decision_in_history(works
         page.get_by_role("button", name="Evolution", exact=True).click()
         page.get_by_role("button", name="Review live changes").click()
         page.get_by_role("heading", name="Live changes · 30 days").wait_for()
-        page.get_by_text(f"Batch trial #{trial} · 12 → 24 exchanges", exact=True).click()
-        page.get_by_text(f"Request #{key} missed its goal.", exact=True).wait_for()
+        page.get_by_text("Scan · Exchanges per scan 12 → 18", exact=True).click()
+        page.get_by_text(
+            "Check missed goals and failed requests in Evolution history.", exact=True
+        ).wait_for()
         page.get_by_text(f"Recent flagged requests · #{key}", exact=True).wait_for()
         if (folder := os.getenv("OBO_TEST_CAPTURE")) is not None:
             page.screenshot(path=f"{folder}/live-change.png")
         table = page.get_by_role("table", name="Live comparison")
         pw.expect(table.get_by_role("row", name="Missed goals 0 1")).to_be_visible()
-        pw.expect(table.get_by_role("row", name="Unrated 2 0")).to_be_visible()
         page.set_viewport_size({"width": 800, "height": 740})
         assert page.locator("main.evolution").evaluate("el=>el.scrollWidth<=el.clientWidth")
         page.get_by_role("button", name="History", exact=True).click()
         page.get_by_label("Filter history").select_option("followup")
-        page.locator("main.evolution summary").filter(has_text="Reverted").first.click()
+        page.locator("main.evolution summary").filter(has_text="Review").first.click()
         pw.expect(table).to_be_visible()
         browser.close()
 

@@ -33,6 +33,22 @@ def closure(sources, root):
     return selected
 
 
+def contract_failures(sources, prompts):
+    """Confirmed request-contract failures for these prompts. Integrate requires none."""
+    failures = []
+    for job in prompts:
+        selected = closure(sources, job)
+        try:
+            for variant in composition.variants(selected, job):
+                failures.extend(
+                    f"{guidance.LABELS[job][0]} · {error}"
+                    for error in composition.exercise(job, variant, selected)
+                )
+        except Problem as exc:
+            failures.append(f"{guidance.LABELS[job][0]} · {exc}")
+    return list(dict.fromkeys(failures))
+
+
 def simulate_removal(job, sources, ref):
     # Drop only the include in an isolated copy. Other requests keep their original inputs.
     candidate = {name: text.replace("{{" + ref + "}}", "") for name, text in sources.items()}

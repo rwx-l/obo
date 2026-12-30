@@ -5,13 +5,19 @@ import pytest
 from obo.common import Problem
 from obo.desktop import Bridge
 
+from .support import CONNECTION
 from .test_automatic import restart
+from .test_batches import baseline
 from .test_discovery_harness import proposal
-from .test_pilot import baseline
 
 
 def read(f):
     return f.app.evolution(str(f.project), str(f.source))
+
+
+def local(f):
+    # With experiments off, the local harness proposes settings instead of waiting for usage.
+    f.app.configure(CONNECTION, {"experiments": "off"})
 
 
 def save(f, mandate, goals):
@@ -35,11 +41,12 @@ def test_priorities_persist_and_reorder_live_work_without_granting_authority(wor
     restart(f)
     f.app.refresh()
     assert read(f)["mandate"] == revised["mandate"]
-    assert not f.app.overview()["pilot"]["history"]
+    assert not read(f)["adoptions"]["items"]
 
 
 def test_periodic_checks_record_transitions_only_and_delete_clears_them(workspace):
     f = workspace
+    local(f)
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
 
     def check():
@@ -71,22 +78,21 @@ def test_periodic_checks_record_transitions_only_and_delete_clears_them(workspac
     assert not any(e["kind"] == "objective" for e in read(f)["history"])
 
 
-def test_experiments_and_reversal_survive_between_checks(workspace):
-    from .test_pilot import start
+def test_experiments_and_restores_survive_between_checks(workspace):
+    from .test_batches import adopted_batch
 
     f = workspace
-    key = start(f)
+    adopted = adopted_batch(f)
+    f.app.restore_adoption(str(f.project), str(f.source), adopted["id"])
     view = read(f)
-    assert view["plan"][0]["status"] == "In trial"
-    f.app.delegate_pilot(key, False)
-    view = read(f)
+    title = adopted["title"]
     assert [e["title"] for e in reversed(view["history"]) if e["kind"] == "rollout"] == [
-        "Batch trial · trial",
-        "Batch trial · reverted",
+        f"{title} · adopted",
+        f"{title} · restored",
     ]
-    assert view["effort"]["cost"]["requests"] == 12
-    assert view["effort"]["cost"]["tokens"] == 3600
-    assert not view["plan"]
+    assert view["effort"]["cost"]["requests"] == 13
+    # The restored configuration matches the study again, but a study is adopted once.
+    assert len(view["adoptions"]["items"]) == 1 and not view["adoptions"]["offers"]
     assert "Install pytest." not in str(view)
 
 
@@ -166,6 +172,7 @@ def test_only_matching_candidate_updates_proposal_status_and_spending(workspace)
     from .test_discovery_harness import synthetic
 
     f = workspace
+    local(f)
     f.app.sender = synthetic
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
     target = read(f)["plan"][0]
@@ -208,6 +215,7 @@ def test_repeated_regressions_suspend_the_proposal_until_evidence_changes(worksp
     from .test_discovery_harness import synthetic
 
     f = workspace
+    local(f)
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
 
     def unreliable(settings, data):

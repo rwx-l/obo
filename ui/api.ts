@@ -33,7 +33,8 @@ export type Schedule = {
   evaluate?: boolean;
   audit?: boolean;
   recheck_empty?: boolean;
-  experiments?: "off" | "compare" | "trial";
+  practice?: boolean;
+  experiments?: "off" | "compare" | "adopt";
   review?: "off" | "propose" | "resolve";
   conversations: number;
   exchanges: number;
@@ -47,6 +48,8 @@ export type Config = {
   worktrees: string[];
   source: string;
   connection: Partial<Connection>;
+  // An optional second model for the practice case blind check.
+  check?: Partial<Connection>;
 };
 export type Draft = Partial<Config> & {
   schedule: Schedule;
@@ -478,7 +481,6 @@ export type DiscoveryAssessment = {
   matched: boolean;
 };
 export type Discussion = {
-  trial?: number;
   token: string;
   prompt: string;
   messages: {
@@ -800,12 +802,12 @@ type Results = {
   };
   attach_configuration: string;
   evolution: import("./evolution").EvolutionReport;
-  discussion_trial: import("./evolution").EvolutionReport;
+  adopt_study: import("./evolution").EvolutionReport;
+  retire_practice: import("./evolution").EvolutionReport;
+  restore_adoption: import("./evolution").EvolutionReport;
   save_mandate: import("./evolution").EvolutionReport;
   overview: import("./overview").Dashboard;
   rate_execution: import("./overview").Dashboard;
-  evaluate_pilot: import("./overview").Dashboard;
-  delegate_pilot: import("./overview").Dashboard;
   metrics: ProjectMetrics;
   preview_benchmark: BenchmarkPreview;
   run_benchmark: BenchmarkResult[];

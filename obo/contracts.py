@@ -63,6 +63,25 @@ When the request includes `editable_guidance`, also return "guidance". Use null 
 change or a decline. For a guidance edit set field and value to null and give
 {"file":"supplied file name","old":"exact passage that occurs once","new":"replacement"}.
 An empty "new" deletes the passage. Neither string can contain braces.""",
+    "system-prompts/practice-case.md": """Return only a JSON object with exactly "weakness", "case" and "control".
+{"weakness":"the decision the operation gets wrong",
+"case":{"change":"Instruction improvement","examples":[
+{"request":"user request","reply":"agent reply","follow_up":"user follow-up"}
+]},
+"control":{"change":null,"examples":[...]}
+}
+Give two to four examples in each item. Use single-line strings of 1 to 300 characters
+without braces. "change" is one of Spec improvement, Instruction improvement, Skill improvement,
+Harness improvement or System prompt improvement, or null when the follow-ups establish no
+reusable change. The case and the control need different decisions. For a missed or
+inaccurate weakness the case needs a change. For an unnecessary or unsupported weakness
+it needs null. Scans and discussions are scored only on change versus null.
+To decline, give the reason in "weakness" and set "case" and "control" to null.""",
+    "system-prompts/practice-check.md": """Return only a JSON object with one field, "labels".
+Map each supplied item id to Spec improvement, Instruction improvement, Skill improvement,
+Harness improvement or System prompt improvement, or to null when no reusable change is
+established. For example {"labels":{"A":"Skill improvement","B":null}
+}""",
     "system-prompts/integrity-review.md": """Return only a JSON object with "limits" (a nonempty string)
 and "findings" (up to eight objects, empty if none). Each finding must contain exactly
 "asset" (supplied id such as A1), "quote" (exact contiguous text from that asset),

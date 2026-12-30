@@ -45,39 +45,6 @@ def measure(rows):
     }
 
 
-def batches(db, cfg, since):
-    for key, created, phase, raw in db.execute(
-        """SELECT id,created,state,data FROM discovery_pilots WHERE project=? AND source=?
-           AND created>=? AND state IN ('trial','deployed','reverted','expired') ORDER BY id DESC""",
-        (*outcomes.location(cfg), since),
-    ):
-        plan = json.loads(raw)
-        if not any(event["state"] == "trial" for event in plan["events"]):
-            continue
-        baseline = db.execute(
-            f"""SELECT {COLUMNS} FROM discovery_executions
-                WHERE id IN (SELECT value FROM json_each(?)) AND project=? AND source=?
-                AND operation='scan' AND release IS NULL""",
-            (json.dumps(plan["executions"]), *outcomes.location(cfg)),
-        ).fetchall()
-        live = db.execute(
-            f"""SELECT {COLUMNS} FROM discovery_executions
-                WHERE operation='scan' AND release=? AND project=? AND source=? AND state!='running'""",
-            (key, *outcomes.location(cfg)),
-        ).fetchall()
-        yield {
-            "key": f"trial-{key}",
-            "trial": key,
-            "title": f"Batch trial #{key} · {plan['base']} → {plan['size']} exchanges",
-            "created": created,
-            "phase": phase,
-            "reason": plan["events"][-1]["reason"],
-            "job": "scan",
-            "baseline": measure(baseline),
-            "live": measure(live),
-        }
-
-
 def settings(db, cfg, since):
     # IDs distinguish repeated adoptions and requests in the same second.
     current = outcomes.identity(cfg)
@@ -189,10 +156,6 @@ def higher_goal_rate(check):
 
 def verdict(check):
     base, live = check["baseline"], check["live"]
-    if check["phase"] == "reverted":
-        return "Reverted", check["reason"]
-    if check["phase"] == "expired":
-        return "Expired", check["reason"]
     if check["phase"] in ("inactive", "superseded"):
         return "Inactive", "The active configuration changed. Earlier results remain available."
     if any(w["examples"] for w in check.get("watches", [])):
@@ -229,9 +192,9 @@ def verdict(check):
     return "Observing", "No reduction in calls per exchange observed yet."
 
 
-def observe(db, cfg, stamp, trials=()):
+def observe(db, cfg, stamp):
     since = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
-    checks = [*settings(db, cfg, since), *batches(db, cfg, since), *trials]
+    checks = list(settings(db, cfg, since))
     with db:
         for check in checks:
             if "status" not in check:

@@ -10,8 +10,8 @@ from obo.common import Problem
 from obo.desktop import Bridge, document
 
 from .support import CONNECTION
+from .test_batches import baseline
 from .test_discovery_harness import proposal
-from .test_pilot import baseline
 
 
 def review(f):
@@ -43,7 +43,7 @@ def test_periodic_review_refreshes_outcomes_even_without_asset_changes(workspace
     f = workspace
     baseline(f)
     app = f.app
-    app.configure(CONNECTION)
+    app.configure(CONNECTION, {"experiments": "off"})
     assert app.schedule_scope() is None
     (batch,) = review(f)["suggestions"]
     assert "12 and 24" in batch["action"]
@@ -79,6 +79,8 @@ def test_repeated_request_failures_expire_on_delete(workspace):
 def test_default_timer_runs_across_tabs_and_prepares_review(workspace):
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
+    # With experiments off, the review proposes more turns before any long discussion.
+    f.app.configure(CONNECTION, {"experiments": "off"})
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
     bridge = Bridge(f.app, None)
     with pw.sync_playwright() as runtime:

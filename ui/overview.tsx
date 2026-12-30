@@ -1,5 +1,3 @@
-import { useState } from "react";
-import { FlaskConical } from "lucide-react";
 import { call, type Info } from "./api";
 import "./overview.css";
 import { type Watch } from "./evaluations";
@@ -15,45 +13,6 @@ type Operation = {
   units: number;
 };
 type Period = { operations: Operation[]; actions: Record<string, number> };
-type Plan = {
-  signature: string;
-  base: number;
-  size: number;
-  seconds: number;
-  requests: number;
-  samples: number;
-  splits: number;
-  baseline: string;
-  candidate: string;
-  model: string;
-  executions: number[];
-};
-type Score = {
-  matched: number;
-  extra: number;
-  tokens: number | null;
-  seconds: number;
-  requests: number;
-  missing: [string, number[]][];
-  unexpected: [string | null, number[]][];
-};
-type Release = {
-  id: number;
-  state: string;
-  created: string;
-  live: {
-    larger: number;
-    requests: number;
-    seconds: number | null;
-    exchanges: number;
-  };
-  data: Plan & {
-    events: { created: string; state: string; reason: string }[];
-    trials: { name: string; baseline: Score; candidate: Score }[];
-    suite: string;
-    fixtures: Record<string, [string, string, string, string | null][]>;
-  };
-};
 export type Dashboard = {
   evaluations: Watch | null;
   scanned: number;
@@ -100,7 +59,6 @@ export type Dashboard = {
     execution: number | null;
     action: string;
   }[];
-  pilot: { history: Release[]; proposal: Plan | null };
 };
 type Props = {
   info: Info;
@@ -119,272 +77,6 @@ function duration(n: number | null) {
         : (n / 60).toFixed(1) + " min";
 }
 const stamp = (s: string) => s.slice(0, 16).replace("T", " ");
-function ScoreCell({ value }: { value: Score }) {
-  return (
-    <td>
-      {value.matched}/5 · {value.extra} extra · {value.requests} calls ·{" "}
-      {duration(value.seconds)}
-      <small>
-        {value.tokens == null ? "Tokens unknown" : value.tokens + " tokens"}
-      </small>
-      {[...value.missing, ...value.unexpected].map(([label, ids], i) => (
-        <small key={i}>
-          {i < value.missing.length ? "Missed" : "Extra"} ·{" "}
-          {label ?? "Unclassified"} ·{" "}
-          {ids.map((id) => "E" + (id + 1)).join(", ")}
-        </small>
-      ))}
-    </td>
-  );
-}
-function Evidence({ release: r }: { release: Release }) {
-  return (
-    <details className="audit">
-      <summary>
-        Evaluation #{r.id} · {stamp(r.created)} UTC · {r.state}
-      </summary>
-      <p>
-        {r.data.model} · Batch {r.data.base} → {r.data.size} · Suite{" "}
-        {r.data.suite.slice(0, 10)}
-      </p>
-      <p>
-        Baseline from requests{" "}
-        {r.data.executions.map((id) => "#" + id).join(", ")} · Median{" "}
-        {duration(r.data.seconds)} per exchange.
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Exact groups</th>
-            <th>Baseline · {r.data.baseline.slice(0, 8)}</th>
-            <th>Candidate · {r.data.candidate.slice(0, 8)}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {r.data.trials.map((t) => (
-            <tr key={t.name}>
-              <td>{t.name}</td>
-              <ScoreCell value={t.baseline} />
-              <ScoreCell value={t.candidate} />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {Object.entries(r.data.fixtures).map(([name, cases]) => (
-        <details key={name}>
-          <summary>
-            {name} · {cases.length} synthetic exchanges and answer key
-          </summary>
-          <p>
-            The first ID applies to the original order and the second to the
-            reversed replay. Each pair with the same category should form one
-            finding.
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>IDs</th>
-                <th>Request</th>
-                <th>Reply</th>
-                <th>Follow-up</th>
-                <th>Expected</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cases.map(([request, reply, follow, expected], i) => (
-                <tr key={i}>
-                  <td>
-                    E{i + 1} / E{cases.length - i}
-                  </td>
-                  <td>{request}</td>
-                  <td>{reply}</td>
-                  <td>{follow}</td>
-                  <td>{expected ?? "No finding"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      ))}
-      {r.data.events.map((e) => (
-        <p key={e.state}>
-          <strong>
-            {stamp(e.created)} · {e.state}
-          </strong>{" "}
-          {e.reason}
-        </p>
-      ))}
-      <p>
-        Live use · {r.live.exchanges} exchanges in {r.live.requests} completed
-        requests · {duration(r.live.seconds)}
-        {r.live.seconds != null && r.live.exchanges > 0 && (
-          <> · {duration(r.live.seconds / r.live.exchanges)} per exchange</>
-        )}
-      </p>
-    </details>
-  );
-}
-export function Pilot({
-  view,
-  info,
-  running,
-  settings,
-  update,
-}: { view: Dashboard; update: (d: Dashboard) => void } & Pick<
-  Props,
-  "info" | "running" | "settings"
->) {
-  const { history, proposal } = view.pilot;
-  const latest = history[0];
-  const active = latest && ["trial", "deployed"].includes(latest.state);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number>();
-  const disabled = busy || running;
-  async function evaluate(plan: Plan) {
-    setBusy(true);
-    setProgress(0);
-    const timer = window.setInterval(async () => {
-      const p = await call("scan_progress", plan.signature);
-      if (p) setProgress(p.completed);
-    }, 700);
-    try {
-      update(await call("evaluate_pilot", plan.signature));
-    } finally {
-      window.clearInterval(timer);
-      setProgress(undefined);
-      setBusy(false);
-    }
-  }
-  async function delegate(enable: boolean) {
-    setBusy(true);
-    try {
-      update(await call("delegate_pilot", latest.id, enable));
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!proposal && !latest) return null;
-  return (
-    <section className="pilot">
-      <div className="row">
-        <FlaskConical />
-        <h3>Scheduled scan improvements</h3>
-        <span className="spacer" />
-        <strong>
-          {active
-            ? latest.state === "trial"
-              ? "Trial · " + latest.live.larger + "/3"
-              : "Deployed"
-            : "Delegation off"}
-        </strong>
-      </div>
-      {latest && (
-        <p
-          className={
-            ["reverted", "blocked"].includes(latest.state) ? "attention" : ""
-          }
-        >
-          {latest.data.events.at(-1)?.reason}
-        </p>
-      )}
-      {active ? (
-        <>
-          <p>
-            Scheduled limit increased from {latest.data.base} to{" "}
-            {latest.data.size}. {latest.live.exchanges} exchanges in{" "}
-            {latest.live.requests} completed requests.
-          </p>
-          <button disabled={disabled} onClick={() => delegate(false)}>
-            Restore original limit
-          </button>
-        </>
-      ) : proposal ? (
-        <>
-          <p>
-            {proposal.splits} of {proposal.samples} full requests left exchanges
-            waiting. Test a limit of{" "}
-            <strong>
-              {proposal.size} instead of {proposal.base}
-            </strong>{" "}
-            to reduce requests while preserving findings.
-          </p>
-          {latest?.state === "passed" &&
-            info.config.schedule?.mode === "automatic" && (
-              <>
-                <p>
-                  Delegate one batch of up to {latest.data.size} exchanges per
-                  check for three larger batches, then all eligible scheduled
-                  scans. Daily limits still apply. A missed goal, failed or
-                  interrupted request or excessive latency restores the original
-                  limit. Approval expires 30 days after evaluation.
-                </p>
-                <button
-                  className="primary"
-                  disabled={disabled}
-                  onClick={() => delegate(true)}
-                >
-                  Delegate scheduled scans
-                </button>
-              </>
-            )}
-          {latest?.state === "passed" &&
-            info.config.schedule?.mode !== "automatic" && (
-              <p>
-                Delegation requires automatic discovery. Changing the schedule
-                requires a new evaluation.{" "}
-                <button className="link" onClick={settings}>
-                  Open settings
-                </button>
-              </p>
-            )}
-          <details open={busy || !latest}>
-            <summary>Compare with the baseline</summary>
-            <p>
-              Send synthetic exchanges, earlier synthetic titles and the menu to{" "}
-              {proposal.model}. The {proposal.requests} manual requests may
-              incur charges. Project history and answer keys stay local.
-            </p>
-            {busy && progress !== undefined ? (
-              <button onClick={() => call("stop_scan", proposal.signature)}>
-                Stop after this request · {progress}/{proposal.requests}
-              </button>
-            ) : (
-              <button disabled={disabled} onClick={() => evaluate(proposal)}>
-                Run evaluation · {proposal.requests} requests
-              </button>
-            )}
-          </details>
-        </>
-      ) : (
-        <p>
-          {!info.config.connection?.model
-            ? "Connect a model to begin collecting a baseline."
-            : "Waiting for two full scan requests and at least one split in the last 30 days. Eligible batch limits are 6–23."}
-        </p>
-      )}
-      <details>
-        <summary>What can Obo change?</summary>
-        <p>
-          Only the scheduled batch limit can increase, up to 24. Manual previews
-          and project files stay unchanged. Obo checks five labelled pairs and
-          one-off requests on reference and held-out cases in both orders. All
-          candidate groups must match exactly with no extras and fewer requests.
-          Total replay time may reach 125% of baseline or one second, whichever
-          is higher.
-        </p>
-        <p>
-          Live requests may take up to 150% of baseline time per exchange, with
-          a one-second minimum allowance per request. A new model, schedule,
-          workspace or harness voids approval. Synthetic scores cannot establish
-          real-world accuracy.
-        </p>
-      </details>
-      {history.map((r) => (
-        <Evidence key={r.id} release={r} />
-      ))}
-    </section>
-  );
-}
 export function RequestEvidence({
   expanded,
   view,
@@ -420,8 +112,8 @@ export function RequestEvidence({
                       : r.data.tokens + " tokens"}{" "}
                     {r.release
                       ? (r.operation === "discussion"
-                          ? "· History trial · Study #"
-                          : "· Evaluation #") + r.release
+                          ? "· Earlier history trial · Study #"
+                          : "· Earlier batch trial #") + r.release
                       : ""}
                   </p>
                   {r.data.patterns.map(
@@ -475,22 +167,6 @@ export function RequestEvidence({
                         <option value="met">Goal met</option>
                         <option value="missed">Missed goal</option>
                       </select>
-                      {r.release && r.operation === "discussion" && (
-                        <small>
-                          A missed goal stops an active history trial.
-                        </small>
-                      )}
-                      {r.release &&
-                        r.operation === "scan" &&
-                        view.pilot.history.some(
-                          (p) =>
-                            p.id === r.release &&
-                            ["trial", "deployed"].includes(p.state),
-                        ) && (
-                          <small>
-                            A miss restores the original batch limit.
-                          </small>
-                        )}
                     </div>
                   )}
                   <dl>

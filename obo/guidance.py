@@ -31,6 +31,8 @@ AUDIT = "system-prompts/discovery-audit.md"
 PROBLEM_REVIEW = "system-prompts/problem-review.md"
 EXPERIMENT = "system-prompts/experiment.md"
 EXPERIMENT_HARNESS = "harnesses/self-improvement.md"
+PRACTICE = "system-prompts/practice-case.md"
+PRACTICE_CHECK = "system-prompts/practice-check.md"
 LABELS = {
     AUDIT: (
         "Discovery auditor",
@@ -68,10 +70,31 @@ LABELS = {
         "During authorised Self-Improvement experiments.",
         "No live evidence or tools.",
     ),
+    "instructions/practice-design.md": (
+        "Practice case design",
+        "Defines how Self-Improvement turns an observed weakness into a synthetic case.",
+        "When Self-Improvement writes a practice case.",
+        "Obo checks the answer key and replays the case before using it.",
+    ),
+    PRACTICE: (
+        "Practice case writer",
+        "Writes a synthetic case and a contrasting control for an observed weakness.",
+        "During authorised Self-Improvement experiments.",
+        "No live evidence or tools. Obo admits a case only after separate checks.",
+    ),
+    PRACTICE_CHECK: (
+        "Practice case check",
+        "Decides each practice item without the writer's answer key.",
+        "Before Self-Improvement admits a practice case.",
+        "A disagreement rejects the case. Agreement cannot approve a change.",
+    ),
     "instructions/discovery-scope.md": (
         "Discovery scope",
         "Defines which patterns in your feedback suggest a change to how the agent works.",
-        "When Obo scans conversations, assesses a discovery or discusses a possible fix.",
+        (
+            "When Obo scans conversations, assesses a discovery or discusses a possible fix, "
+            "and when Self-Improvement writes or checks a practice case."
+        ),
         "Change these criteria to include or exclude a kind of feedback.",
     ),
     "instructions/current-obo.md": (
@@ -214,20 +237,27 @@ LABELS = {
 MODEL_MODULES = ("model.py", "codex.py", "contracts.py")
 INTEGRITY = "system-prompts/integrity-review.md"
 INTEGRITY_HARNESS = "harnesses/integrity.md"
-IMPROVEMENTS = "harnesses/continuous-improvement.md"
 HARNESSES = {
+    # One fixed improvement mechanism, listed by stage.
     EXPERIMENT_HARNESS: (
-        "self_improvement.py",
+        # Diagnose
+        "improvements.py",
+        "evolution.py",
+        "followup.py",
+        "live_audit.py",
         "problem_review.py",
         "investigations.py",
+        # Propose
+        "self_improvement.py",
+        "practice.py",
+        # Evaluate
         "audit_cases.py",
         "discussion_validation.py",
-        "history_trial.py",
         "assurance.py",
+        # Integrate
+        "integration.py",
         "journal.py",
-        "pilot.py",
     ),
-    IMPROVEMENTS: ("improvements.py", "evolution.py", "followup.py", "live_audit.py", "journal.py"),
     INTEGRITY_HARNESS: ("integrity.py",),
     "harnesses/discovery.md": (
         "app.py",
@@ -440,16 +470,17 @@ def consumers(name):
 
 
 @lru_cache(maxsize=16)
-def _variant(name, old, new):
-    source = SOURCES[name]
-    require(source.count(old) == 1, f"The passage must occur exactly once in {name}.")
-    sources = {**SOURCES, name: source.replace(old, new, 1)}
+def _variant(edits):
+    sources = dict(SOURCES)
+    for name, old, new in edits:
+        source = sources[name]
+        require(source.count(old) == 1, f"The passage must occur exactly once in {name}.")
+        sources[name] = source.replace(old, new, 1)
     texts, _ = render(sources)
     return sources, texts
 
 
-def variant(edit):
-    """Render one replaced passage in memory. Includes and the response format stay fixed."""
+def _edit(edit):
     error = "Invalid guidance edit. Replace one exact passage without template references."
     require(isinstance(edit, dict) and edit.keys() == {"file", "old", "new"}, error)
     name, old, new = edit["file"], edit["old"], edit["new"]
@@ -465,11 +496,21 @@ def variant(edit):
             error,
         )
     require(old != new, error)
-    return _variant(name, old, new)
+    return name, old, new
+
+
+def variant(edit):
+    """Render replaced passages in memory, in order. Includes and the response format stay fixed.
+
+    A single edit is tested on its own. A list holds adopted edits followed by any candidate.
+    """
+    edits = edit if isinstance(edit, list) else [edit]
+    require(edits, "Invalid guidance edit. Replace one exact passage without template references.")
+    return _variant(tuple(_edit(e) for e in edits))
 
 
 def sources(edit=None):
-    return SOURCES if edit is None else variant(edit)[0]
+    return SOURCES if not edit else variant(edit)[0]
 
 
 def _input(context, key, *, required=False):

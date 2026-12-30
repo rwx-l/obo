@@ -3,8 +3,8 @@ import json
 from obo.common import MeteredReply
 
 from .support import CONNECTION
+from .test_batches import scheduled
 from .test_evolution import read
-from .test_pilot import scheduled
 
 
 def judge(f, issue="clear", example=None):
@@ -124,7 +124,9 @@ def test_operator_can_review_an_exception_and_turn_off_audits_in_manual_mode(wor
         option.uncheck()
         click("Save and index")
         page.get_by_text("Live audits are off.", exact=False).first.wait_for()
-        assert not f.app.schedule_scope()
+        # Self-Improvement keeps its own schedule. Scans stay manual.
+        schedule = f.app.config["schedule"]
+        assert not schedule["audit"] and schedule["mode"] == "manual"
         assert read(f)["audit"]["results"][0]["human"] == "met"
         browser.close()
 
@@ -241,7 +243,7 @@ def test_planner_only_gets_aggregate_evidence_and_respects_paused_quality(worksp
     key = scan(f)
     judge(f, "unsupported", 2)
     f.app.rate_execution(key, "missed")
-    f.app.configure(CONNECTION, {"audit": True, "experiments": "compare"})
+    f.app.configure(CONNECTION, {"audit": True, "experiments": "compare", "practice": False})
     policy = read(f)["mandate"]
     paused = save(f, policy, [dict(g, enabled=g["id"] != "quality") for g in policy["goals"]])
     assert not paused["studies"]

@@ -653,8 +653,11 @@ class Configuration:
         for folder in self.bundles:
             for document, prompt in (
                 (guidance.INTEGRITY_HARNESS, guidance.INTEGRITY),
+                (guidance.EXPERIMENT_HARNESS, guidance.AUDIT),
                 (guidance.EXPERIMENT_HARNESS, guidance.EXPERIMENT),
                 (guidance.EXPERIMENT_HARNESS, guidance.PROBLEM_REVIEW),
+                (guidance.EXPERIMENT_HARNESS, guidance.PRACTICE),
+                (guidance.EXPERIMENT_HARNESS, guidance.PRACTICE_CHECK),
             ):
                 parent = by_path.get(folder / document)
                 child = by_path.get(folder / prompt)

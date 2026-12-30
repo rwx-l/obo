@@ -74,7 +74,7 @@ def test_repeatable_gain_preserves_exceptions_and_respects_a_reversal(tmp_path):
     for metric in ("accuracy", "precision", "recall", "repeatability"):
         assert report["candidate"][metric] == 1
     assert report["followup"] == "Higher goal rate"
-    assert report["decision"] == "consider a limited trial"
+    assert report["decision"] == "consider adoption"
     assert report["settings"] == {"baseline": 8, "candidate": 12}
 
 

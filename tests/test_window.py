@@ -277,7 +277,7 @@ def test_evolution_shows_work_when_it_exists(workspace):
         page.get_by_text("No active objectives.", exact=False).wait_for()
         assert not page.get_by_text("Current objectives", exact=False).count()
         click("Experiments")
-        page.get_by_text("Local checks only", exact=True).wait_for()
+        page.get_by_text("Model comparisons and automatic adoption", exact=True).wait_for()
         assert not page.locator(".evCount").count()
         assert not workspace.calls
 
@@ -1321,7 +1321,8 @@ def test_schedule_notifies_then_analyses_across_tabs(tmp_path):
             page.get_by_text("Test quota reached.", exact=True).wait_for()
             page.clock.fast_forward(61000)
             assert len(f.calls) == 1
-            click("Resume automatic discovery")
+            # Self-Improvement shares the daily limit, so the pause covers all scheduled requests.
+            click("Resume scheduled requests")
             page.get_by_text("Test quota reached.", exact=True).wait_for(state="hidden")
             assert not page.get_by_text("automatic requests left today", exact=False).count()
             assert not page.get_by_text("on compaction", exact=False).count()

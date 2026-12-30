@@ -58,9 +58,11 @@ def payload(context, question):
     return {**context, "question": question}
 
 
-def prepare(db, config, key, context, *, measure_to=None, trial=None):
+def prepare(db, config, key, context, *, measure_to=None):
     settings = config["connection"]
-    prompt = guidance.compose(harness.PROMPTS["discussion"], context)
+    prompt = guidance.compose(
+        harness.PROMPTS["discussion"], context, sources=harness.sources(config)
+    )
     if settings and context.get("current_assets"):
         # Reject an oversized selection while the picker is still open.
         model.request(settings, payload({**context, "previous": []}, ""), prompt)
@@ -74,19 +76,15 @@ def prepare(db, config, key, context, *, measure_to=None, trial=None):
     limit = harness.effective(config)["discussion_turns"]
     depth = max(limit, measure_to or 0)
     available = recent(config, context, rows, fingerprint, prompt, limit=depth)
-    # The wider suffix stays local unless a live trial explicitly permits it.
+    # The wider suffix is only measured locally. Requests send the configured limit.
     previous = available[-limit:] if limit else []
     state = {"messages": messages, "context": {**context, "previous": previous}, "prompt": prompt}
     if depth > limit:
         state["history_fit"] = {"limit": depth, "extra": len(available) - len(previous)}
-        if trial and len(available) > limit:
-            state["trial"] = trial
-            state["context"]["previous"] = available
     signature = digest(
         [
             fingerprint,
             rows[-1]["id"] if rows else None,
-            state.get("trial"),
             state["context"]["previous"],
         ]
     )

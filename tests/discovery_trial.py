@@ -147,7 +147,10 @@ def run(root, connection, send, *, fixed=False, turns=12):
                 trial_project(Path(folder), connection) as trial,
             ):
                 seed_long_discussion(trial.app)
-                trial.app.configure(connection, {"experiments": "compare", "daily": STUDY_REQUESTS})
+                trial.app.configure(
+                    connection,
+                    {"experiments": "compare", "practice": False, "daily": STUDY_REQUESTS},
+                )
                 study = study_result(trial, send)
                 require(study["baseline"] == baseline["version"], "Baseline changed.")
         supported = study.get("state") == "supported"
@@ -210,7 +213,7 @@ def run(root, connection, send, *, fixed=False, turns=12):
             and change["baseline"]["tokens"] is not None
             and change["live"]["tokens"] is not None
         ):
-            report["decision"] = "consider a limited trial"
+            report["decision"] = "consider adoption"
         return report
 
 

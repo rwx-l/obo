@@ -8,9 +8,9 @@ from obo.common import MeteredReply, Problem
 
 from .support import CONNECTION, conversation, seed_long_discussion
 from .test_automatic import check, restart
+from .test_batches import baseline, batch_sender
 from .test_discovery_harness import proposal, synthetic
 from .test_evolution import read, save
-from .test_pilot import baseline
 from .test_problem_review import REVIEW
 
 
@@ -108,49 +108,51 @@ def test_automatic_comparison_resumes_and_records_only_validated_outcomes(worksp
     assert not check(f)["remaining"] and len(f.calls) == 29
 
 
-def batch_sender(settings, data):
-    from .test_pilot import labelled
-
-    if "Self-Improvement" in data["messages"][0]["content"]:
-        return {"field": "scan_batch", "value": 18, "hypothesis": "Group 18 exchanges in one call."}
-    return labelled(settings, data)
-
-
 def pause_capability(f):
     # Isolate scan spending even when the batch objective retires.
     policy = read(f)["mandate"]
     save(f, policy, [dict(g, enabled=g["id"] != "capability") for g in policy["goals"]])
 
 
-def test_authorized_batch_trial_uses_exact_winner_then_rolls_back(workspace):
+def batch_study(f):
+    row = f.app.db.execute(
+        """SELECT state,data FROM improvement_studies
+           WHERE json_extract(data,'$.key')='batch' ORDER BY id DESC"""
+    ).fetchone()
+    return row and {"state": row["state"], **json.loads(row["data"])}
+
+
+def test_supported_batch_limit_is_adopted_and_used_by_scheduled_scans(workspace):
     f = workspace
     pause_capability(f)
     baseline(f)
     app = f.app
     app.configure(
-        CONNECTION, {"mode": "automatic", "exchanges": 1, "daily": 30, "experiments": "trial"}
+        CONNECTION, {"mode": "automatic", "exchanges": 1, "daily": 30, "experiments": "adopt"}
     )
     app.sender = batch_sender
     for n in range(13):
         status = check(f)
         assert not status["paused"]
         assert status["remaining"] == 29 - n
-        if n < 12:
-            assert not app.overview()["pilot"]["history"]
-    view = app.overview()
-    pilot = view["pilot"]["history"][0]
-    assert pilot["state"] == "trial" and pilot["data"]["size"] == 18
-    assert read(f)["effort"]["cost"]["requests"] == 13
-    assert app.scan_batch()["size"] == 12
+    assert batch_study(f)["state"] == "supported"
+    assert batch_study(f)["reason"] == "All four replays passed."
+    view = read(f)
+    assert view["effort"]["cost"]["requests"] == 13
+    (adopted,) = view["adoptions"]["items"]
+    assert adopted["state"] == "adopted" and adopted["changes"] == {"scan_batch": [12, 18]}
+    assert app.scan_batch()["size"] == 18 == harness.effective(app.config)["scan_batch"]
     app.sender = lambda *_: {"patterns": []}
     conversation(f, "new", repeat=19)
-    assert check(f)["pending"] == 1
-    row = app.overview()["executions"][0]
-    assert row["units"] == 18 and row["release"] == pilot["id"]
-    restored = app.rate_execution(row["id"], "missed")
-    assert restored["pilot"]["history"][0]["state"] == "reverted"
+    # Scheduled scans use the saved limit for all pending work.
     assert check(f)["pending"] == 0
-    assert check(f)["remaining"] == 15
+    rest, row = app.overview()["executions"][:2]
+    assert (row["units"], rest["units"]) == (18, 1) and row["release"] is None
+    app.rate_execution(row["id"], "missed")
+    # A live miss is Diagnose evidence. It never restores the change by itself.
+    read(f)
+    assert harness.effective(app.config)["scan_batch"] == 18
+    assert read(f)["adoptions"]["items"][0]["live"]["missed"] == 1
 
 
 def test_experiment_window(workspace):
@@ -160,6 +162,8 @@ def test_experiment_window(workspace):
 
     pw = pytest.importorskip("playwright.sync_api")
     f = workspace
+    # An operator who chose local checks can opt in to comparisons and back out.
+    f.app.configure(CONNECTION, {"experiments": "off"})
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
     seed_long_discussion(f.app)
 
@@ -198,8 +202,9 @@ def test_experiment_window(workspace):
 def test_planner_cannot_change_authority_and_declines_are_terminal(workspace):
     f = workspace
     f.app.adopt_harness(proposal(f.app, discussion_turns=0)["adoption"])
-    with pytest.raises(Problem, match="automatic discovery"):
-        f.app.configure(CONNECTION, {"experiments": "trial"})
+    # The retired batch trial policy keeps its autonomy: offer, never adopt.
+    f.app.configure(CONNECTION, {"experiments": "trial"})
+    assert f.app.config["schedule"]["experiments"] == "compare"
     seed_long_discussion(f.app)
     f.app.configure(CONNECTION, {"experiments": "compare", "daily": 2})
     f.app.sender = lambda *_: {"field": "daily", "value": 100, "hypothesis": "More requests."}
@@ -209,34 +214,49 @@ def test_planner_cannot_change_authority_and_declines_are_terminal(workspace):
     assert check(f, True)["remaining"] == 0
     assert read(f)["studies"][0]["state"] == "declined"
     assert read(f)["effort"]["capability"]["requests"] == 1
-    assert not f.app.overview()["pilot"]["history"]
 
 
-def test_stale_batch_experiment_cannot_start_a_trial(workspace):
+def test_new_scan_evidence_cancels_a_running_batch_study(workspace):
     f = workspace
     baseline(f)
-    cfg = {"experiments": "trial", "mode": "automatic", "daily": 20}
-    f.app.configure(CONNECTION, cfg)
+    f.app.configure(CONNECTION, {"experiments": "adopt", "mode": "automatic", "daily": 20})
     f.app.sender = batch_sender
     assert check(f)["remaining"] == 19
-    f.app.configure(CONNECTION, {**cfg, "daily": 21})
-    assert check(f)["remaining"] == 20
-    assert read(f)["studies"][0]["state"] == "expired"
-    assert not f.app.overview()["pilot"]["history"]
+    assert batch_study(f)["state"] == "testing"
+    # Another full scan at the current limit changes the evidence behind the study.
+    f.app.sender = lambda *_: {"patterns": []}
+    conversation(f, "later", repeat=13)
+    f.app.refresh()
+    f.app.analyse_scan(f.app.preview_scan(f.app.scan_batch()["refs"])["token"])
+    f.app.sender = batch_sender
+    check(f)
+    cancelled = f.app.db.execute(
+        "SELECT data FROM improvement_studies WHERE state='expired'"
+    ).fetchone()
+    assert "scan evidence for larger batches changed" in json.loads(cancelled[0])["reason"]
+    assert not read(f)["adoptions"]["items"]
 
 
-def test_comparison_mode_requires_explicit_delegation(workspace):
+def test_comparison_mode_offers_a_supported_change_for_operator_adoption(workspace):
     f = workspace
     baseline(f)
     f.app.configure(CONNECTION, {"experiments": "compare", "mode": "automatic", "daily": 15})
     f.app.sender = batch_sender
     for _ in range(13):
         assert not check(f)["paused"]
-    item = f.app.overview()["pilot"]["history"][0]
-    assert item["state"] == "passed" and item["data"]["size"] == 18
-    assert check(f)["remaining"] == 2
-    f.app.delegate_pilot(item["id"], True)
-    assert f.app.overview()["pilot"]["history"][0]["state"] == "trial"
+    view = read(f)
+    assert not view["adoptions"]["items"] and not view["adoptions"]["enabled"]
+    assert harness.effective(f.app.config)["scan_batch"] == 12
+    (offer,) = view["adoptions"]["offers"]
+    assert offer["settings"] == [{"label": "Exchanges per scan", "before": 12, "after": 18}]
+    view = f.app.adopt_study(str(f.project), str(f.source), offer["study"])
+    (adopted,) = view["adoptions"]["items"]
+    assert adopted["operator"] and adopted["state"] == "adopted"
+    assert adopted["reason"].endswith("You adopted it.")
+    assert harness.effective(f.app.config)["scan_batch"] == 18
+    assert not view["adoptions"]["offers"]
+    with pytest.raises(Problem, match="no longer matches"):
+        f.app.adopt_study(str(f.project), str(f.source), offer["study"])
 
 
 def test_no_credit_for_identical_inputs_or_regressions():
@@ -262,7 +282,7 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
     app = f.app
     app.adopt_harness(proposal(app, discussion_turns=0)["adoption"])
     seed_long_discussion(f.app)
-    app.configure(CONNECTION, {"experiments": "compare", "daily": 35})
+    app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 35})
 
     def send(settings, data):
         f.calls.append(data)
@@ -298,11 +318,11 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
     assert check(f)["remaining"] == 0 and len(f.calls) == 35
 
 
-def test_failed_held_out_trial_is_retained_without_deployment(workspace):
+def test_failed_held_out_batch_replay_is_rejected_and_never_adopted(workspace):
     f = workspace
     pause_capability(f)
     baseline(f)
-    f.app.configure(CONNECTION, {"experiments": "trial", "mode": "automatic", "daily": 20})
+    f.app.configure(CONNECTION, {"experiments": "adopt", "mode": "automatic", "daily": 20})
 
     def send(settings, data):
         f.calls.append(data)
@@ -313,10 +333,11 @@ def test_failed_held_out_trial_is_retained_without_deployment(workspace):
     f.app.sender = send
     for _ in range(13):
         assert not check(f)["paused"]
-    trial = f.app.overview()["pilot"]["history"][0]
-    assert trial["state"] == "blocked"
-    assert "Held out" in trial["data"]["failures"][0]
+    study = batch_study(f)
+    assert study["state"] == "rejected" and "Held out" in study["reason"]
     assert check(f)["remaining"] == 7
+    assert not read(f)["adoptions"]["items"]
+    assert harness.effective(f.app.config)["scan_batch"] == 12
     event = next(e for e in read(f)["history"] if e["kind"] == "experiment")
     assert event["data"]["failed"] and event["data"]["after"]["matched"] == 15
     assert event["data"]["before"]["requests"] == 8

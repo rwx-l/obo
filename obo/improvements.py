@@ -3,9 +3,38 @@
 import json
 from datetime import datetime, timedelta
 
-from . import automatic, benchmark, comparison, discovery, evaluation_watch, outcomes, pilot
+from . import automatic, benchmark, comparison, discovery, evaluation_watch, outcomes
 from . import discovery_harness as harness
-from .common import Problem
+from .common import Problem, digest
+
+STALE = "Discovery settings or evidence changed. Refresh Evolution."
+
+
+def batch_signal(db, cfg, now):
+    """Full scheduled scans that left exchanges waiting suggest a larger batch."""
+    size = discovery.batch_size(cfg)
+    if not cfg["connection"] or not 6 <= size < 24:
+        return None
+    # Use only comparable, successful requests at the exact configured limit.
+    rows = db.execute(
+        """SELECT id, json_extract(data,'$.overflow') AS overflow
+           FROM discovery_executions WHERE scope=? AND operation='scan' AND state='complete'
+           AND release IS NULL AND units=? AND started>=? ORDER BY id DESC LIMIT 20""",
+        (
+            outcomes.identity(cfg),
+            size,
+            (datetime.fromisoformat(now) - timedelta(days=30)).isoformat(),
+        ),
+    ).fetchall()
+    if len(rows) < 2 or not any(r["overflow"] for r in rows):
+        return None
+    return {
+        "signature": digest([outcomes.identity(cfg), [r["id"] for r in rows]]),
+        "base": size,
+        "size": min(24, 2 * size),
+        "samples": len(rows),
+        "splits": sum(bool(r["overflow"]) for r in rows),
+    }
 
 
 def discussion_usage(db, cfg, stamp):
@@ -194,23 +223,17 @@ def review(db, cfg, stamp):
             ]
         suggestions.append(item)
 
-    plan = pilot.proposal(db, cfg, stamp)
-    if plan:
-        latest = next(iter(pilot.history(db, cfg)), None)
-        if not latest or (
-            latest["state"] not in (*pilot.ACTIVE, "passed")
-            and latest["data"]["signature"] != plan["signature"]
-        ):
-            suggestions.append(
-                {
-                    "key": "batch",
-                    "goal": "cost",
-                    "job": "scan",
-                    "title": "Scan · Test larger batches",
-                    "evidence": f"{plan['splits']} of {plan['samples']} full requests left exchanges waiting.",
-                    "action": f"Compare limits of {plan['base']} and {plan['size']} under Scheduled scan improvements.",
-                }
-            )
+    if plan := batch_signal(db, cfg, stamp):
+        suggestions.append(
+            {
+                "key": "batch",
+                "goal": "cost",
+                "job": "scan",
+                "title": "Scan · Test larger batches",
+                "evidence": f"{plan['splits']} of {plan['samples']} full requests left exchanges waiting.",
+                "action": f"Compare limits of {plan['base']} and {plan['size']} on held-out scans.",
+            }
+        )
     return {
         "checked": stamp,
         "discussion_usage": usage,

@@ -19,7 +19,10 @@ from .test_problem_review import GAP, REVIEW, empty_scans
 
 def start(f, recheck=False):
     empty_scans(f)
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 75, "recheck_empty": recheck})
+    f.app.configure(
+        CONNECTION,
+        {"experiments": "compare", "practice": False, "daily": 75, "recheck_empty": recheck},
+    )
     f.app.sender = lambda *_: GAP
     assert check(f)["remaining"] == 74
 
@@ -45,7 +48,7 @@ def detected():
 def test_rechecks_are_opt_in_bounded_and_do_not_modify_history(workspace):
     f = workspace
     with pytest.raises(Problem, match="comparisons"):
-        automatic.validate({"recheck_empty": True}, CONNECTION)
+        automatic.validate({"recheck_empty": True, "experiments": "off"}, CONNECTION)
     start(f, True)
     originals = f.app.overview()["executions"]
 
@@ -91,7 +94,7 @@ def test_missing_evidence_and_revocation_do_not_resend_history(workspace):
     f.app.sender = send
     assert check(f)["remaining"] == 74
     assert list(case(f)["rechecks"].values()) == [{"unavailable": True}]
-    f.app.configure(CONNECTION, {"experiments": "compare", "daily": 75})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False, "daily": 75})
     assert check(f)["remaining"] == 73
     assert "checksum policy" in str(f.calls) and "Install pytest." not in str(f.calls)
 
@@ -201,7 +204,7 @@ def test_repeated_corrections_follow_exact_findings(workspace):
     f = workspace
     for key in ("one", "two"):
         outcomes.action(f.app, now(), "Edited step", key)
-    f.app.configure(CONNECTION, {"experiments": "compare"})
+    f.app.configure(CONNECTION, {"experiments": "compare", "practice": False})
     f.app.sender = lambda *_: REVIEW
     check(f)
     for key in ("other", "one"):

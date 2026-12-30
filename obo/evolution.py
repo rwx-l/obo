@@ -9,12 +9,10 @@ from . import (
     comparison,
     evaluation_watch,
     followup,
-    history_trial,
     improvements,
     journal,
     live_audit,
     outcomes,
-    pilot,
     problem_review,
 )
 from .common import require
@@ -136,28 +134,6 @@ def opportunities(db, cfg, review, counts, audit, followups):
                 "action": "Replay equivalent batches and compare input size and provider time.",
             }
 
-    row = db.execute(
-        """SELECT id,state,data FROM discovery_pilots WHERE project=? AND source=?
-           ORDER BY id DESC LIMIT 1""",
-        outcomes.location(cfg),
-    ).fetchone()
-    if row and row["state"] in (*pilot.ACTIVE, "passed"):
-        data = json.loads(row["data"])
-        yield {
-            "key": "batch",
-            "goal": "cost",
-            "job": "scan",
-            "title": "Scan · Test larger batches",
-            "trial": row["id"],
-            "status": {"passed": "Evaluated", "trial": "In trial", "deployed": "Monitoring"}[
-                row["state"]
-            ],
-            "evidence": f"Trial #{row['id']} · {data['base']} to {data['size']} exchanges. "
-            + data["events"][-1]["reason"],
-            "action": "Review the replay results and rollout in Evolution experiments.",
-            "criteria": "Monitor larger batches for failures, missed goals and excess latency.",
-        }
-
 
 def transition(old, new):
     if not new:
@@ -226,7 +202,7 @@ def observe(db, cfg, review, counts):
     ]
     items = {}
     audit = live_audit.panel(db, cfg, stamp)
-    followups = followup.observe(db, cfg, stamp, history_trial.checks(db, cfg, stamp))
+    followups = followup.observe(db, cfg, stamp)
     discussion_usage = review["discussion_usage"]
     work = list(opportunities(db, cfg, review, counts, audit, followups))
     # Explore longer histories only in spare capacity, after observed problems and batch work.
@@ -245,10 +221,6 @@ def observe(db, cfg, review, counts):
         }
         objective = items[item["key"]]
         apply_results(cfg, objective, runs)
-        if item.get("trial"):
-            matches = [r for r in runs if r.get("trial") == item["trial"]]
-            if matches:
-                objective["usage"] = usage(matches)
     ordered = sorted(items.values(), key=lambda i: i["rank"])
     previous = journal.latest(db, cfg, "plan")[2] or {}
     current = {
@@ -278,7 +250,6 @@ def observe(db, cfg, review, counts):
             journal.record(db, cfg, stamp, "plan", "Plan checked", current)
     state = {
         "discussion_usage": discussion_usage,
-        "discussion_offer": history_trial.offer(db, cfg, discussion_usage),
         "audit": audit,
         "followups": followups,
         "mandate": policy,
