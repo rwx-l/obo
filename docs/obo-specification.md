@@ -33,7 +33,7 @@ Obo has two related processes with different units of success.
 | --- | --- | --- |
 | What started it? | A correction, repeated need or manually selected example | Measured misses, repeated decisions, a backlog, a failed check or inadequate evidence |
 | What is being judged? | An instruction, skill, spec, prompt or workflow | An operation and its configuration under a project policy |
-| What could change? | A reviewed passage, new local skill or manually edited asset | A bounded setting, a tested passage of discussion guidance, an evaluation priority or the scope of a trial |
+| What could change? | A reviewed passage, new local skill or manually edited asset | A bounded setting, a tested passage of discussion guidance, an evaluation priority, the scope of a trial or the synthetic cases a comparison uses |
 | Who decides? | The user chooses the file and approves a write | The operator sets priorities, budget and permissions. Code checks any delegated trial |
 | What counts as evidence? | The relevant task succeeds in a fresh session with the intended file | Comparable requests, controlled replays, independent scoring and follow-up on real use |
 
@@ -371,7 +371,7 @@ There are **four built-in harness documents** in [Obo's agent package](../obo/ag
 | [Discovery](../obo/agent/harnesses/discovery.md) | Authorized scan or user-requested analysis | Builds evidence, runs a selected operation and validates findings, assessments, diagnoses or discussion | A return value cannot directly edit files |
 | [Asset integrity](../obo/agent/harnesses/integrity.md) | Inventory and integrity checks, optional explicit review | Inspects dependencies and assembled requests, classifies defects, can check quoted model findings | A suspected inconsistency needs review. An absent caller can mean incomplete coverage |
 | [Continuous improvement](../obo/agent/harnesses/continuous-improvement.md) | Active project at startup, project changes, Evolution and periodic local checks | Reads integrity results, recent outcomes, usage, backlogs and previous studies. Ranks objectives and journals transitions | Local observation can run with no analysis connection. It cannot grant model access or rollout permission |
-| [Self-Improvement](../obo/agent/harnesses/self-improvement.md) | An eligible objective or continuing investigation under the current priorities | Probes alternatives locally, requests authorized reviews or proposals, compares candidates, tracks trials and later evidence | Runtime code owns the allowed settings, editable guidance, test data, scoring and release rules |
+| [Self-Improvement](../obo/agent/harnesses/self-improvement.md) | An eligible objective or continuing investigation under the current priorities | Probes alternatives locally, writes and checks practice cases, requests authorized reviews or proposals, compares candidates, tracks trials and later evidence | Runtime code owns the allowed settings, editable guidance, fixed and held-out test data, scoring and release rules |
 
 The four documents have different jobs. The four operations inside Discovery are a separate count. The native terminal, provider defaults and benchmark dataset are separate components. The [Library test](../tests/test_configuration.py) checks which files ship as built-in harnesses.
 
@@ -415,7 +415,7 @@ Local workflow checks exercise affected condition combinations, assemble synthet
 
 ### Which prompt owns each answer
 
-The snapshot ships thirteen [system prompts](../obo/agent/system-prompts). This inventory answers a different question from the harness count. Some harness operations are local, several use different prompts and projects can supply additional detectable prompts.
+The snapshot ships fifteen [system prompts](../obo/agent/system-prompts). This inventory answers a different question from the harness count. Some harness operations are local, several use different prompts and projects can supply additional detectable prompts.
 
 | Prompt file | Responsibility | Result boundary |
 | --- | --- | --- |
@@ -432,6 +432,8 @@ The snapshot ships thirteen [system prompts](../obo/agent/system-prompts). This 
 | [discovery-audit](../obo/agent/system-prompts/discovery-audit.md) | Review a sampled operation using its original evidence | Issue label and example position |
 | [problem-review](../obo/agent/system-prompts/problem-review.md) | Explain aggregate evidence and suggest how to investigate | Advisory problem, optional cause and fix, required check |
 | [experiment](../obo/agent/system-prompts/experiment.md) | Predict a change worth comparing | One bounded proposal or a decline |
+| [practice-case](../obo/agent/system-prompts/practice-case.md) | Write a synthetic case and contrasting control for an observed weakness | Two to four examples per item with a decision for each, or a decline |
+| [practice-check](../obo/agent/system-prompts/practice-check.md) | Decide each practice item without the writer's answer key | One decision per item. A disagreement rejects the case |
 
 ### Connections
 
@@ -454,7 +456,8 @@ The snapshot ships thirteen [system prompts](../obo/agent/system-prompts). This 
 | Automatic source review | Confirmed requirement, title, examples and one matching source or excerpt | This is separate consent. A previously linked source can be outside the project |
 | Integrity or workflow second opinion | Selected asset text or applicable diff, optional related context | This is an additional request even if the original proposal already used a model |
 | Benchmark, comparison and validation | Synthetic cases, prompts, settings or setup needed for the operation | Expected labels and local scoring logic stay out of the replay input |
-| Problem review and experiment planning | Aggregates, priorities, relevant limits and permitted structured results. A discussion planner also gets the synthetic reference cases with their replies and expected decisions, the editable prompt and any matching review | Neither requires raw conversations. Held-out keys stay local |
+| Problem review and experiment planning | Aggregates, priorities, relevant limits and permitted structured results. A discussion planner also gets the synthetic reference cases with their replies and expected decisions, the editable prompt and any matching review. A planner sees the practice case its study targets | Neither requires raw conversations. Held-out keys stay local |
+| Practice case writing and check | The writer gets the operation, defect type, counts, any advisory review and earlier practice outcomes. The check gets the synthetic examples alone | No conversations, fixed or held-out cases. The check never sees the writer's decisions |
 | Live audit | A sampled original input and validated reply, potentially including shared file text or discussion history | Explicit permission allows resending real evidence even under Manual scanning |
 | Empty-scan recheck | Unchanged excerpts from the original unrated scans | Requires its own permission. Omits matching hints and assets. Preserves original outcomes |
 
@@ -480,7 +483,7 @@ These are UI timers. Open dialogs can defer work and closing the app stops it. T
 
 ### Default authority and dispatch order
 
-[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, experiments off and empty-scan recheck off. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual on connection, history or worktree changes. Inspect the other permissions independently.
+[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, experiments off and empty-scan recheck off. Practice cases default to on but take effect only while model comparisons are enabled. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual on connection, history or worktree changes. Inspect the other permissions independently.
 
 The default triggers are five distinct pending conversations, twelve pending exchanges, a compaction after pending evidence in that session, or fifteen minutes since the latest visible project message. A zero numeric threshold disables that trigger. A deferred unfinished batch can qualify before the normal thresholds are met again. **The exchange trigger and maximum batch size are separate settings** even though both start at twelve.
 
@@ -490,7 +493,7 @@ The default triggers are five distinct pending conversations, twelve pending exc
 2. When no scan is due, attempt one eligible automatic source review, if enabled under Automatic.
 3. If that did not take the slot, advance a separately authorized scheduled benchmark.
 4. Next, advance reviewer calibration or a live audit if authorized.
-5. Finally, advance eligible Self-Improvement work under its policy. It uses at most one provider request per available check. A long comparison spans checks, restarts or UTC days.
+5. Finally, advance eligible Self-Improvement work under its policy. A quality study first writes and checks its practice case, then plans and replays. It uses at most one provider request per available check. A long comparison spans checks, restarts or UTC days.
 
 The default allowance is **ten scheduled attempts per project per UTC day**. The database reserves an attempt and sets an interruption marker before sending. Even a crash after reservation can consume an attempt. This conservative accounting avoids resending something that might already have been billed. Errors and explicit stops can leave scheduled work paused. A new allowance does not repair a bad credential. Manual requests are separately approved and fall outside this scheduled count.
 
@@ -568,6 +571,9 @@ After an audit-driven adoption, Obo watches for the same operation and defect ty
 ```mermaid
 flowchart TD
     Signal[Observed problem or unmet goal] --> Probe[Local measurement]
+    Signal --> Practice[Write and check a practice case]
+    Practice --> Planner
+    Practice --> Replay
     Probe --> Options[Compute allowed values]
     Options --> Planner[Planner selects one change or declines]
     Planner --> Replay[Replay baseline and candidate]
@@ -594,6 +600,26 @@ The baseline replies used for diagnosis become the measured baseline, so the req
 
 Adoption is a [checked Library edit](../obo/app.py). Obo requires a supported study under the current configuration and one Obo checkout in the project whose file matches the tested source. The operator reviews the diff and workflow warnings and saves. Installed copies are read-only.
 
+### Practice cases choose the experience a comparison needs
+
+The fixed audit cases describe one checksum policy. They can miss the weakness that a live audit or a missed goal revealed. A study that passes such a case proves nothing about that weakness, and one that fails it may be measuring the wrong thing. [Practice cases](../obo/practice.py) let Self-Improvement decide what synthetic experience the next comparison needs. This makes Obo an [L3 system](recursive-self-improvement.md).
+
+A quality study for one operation qualifies before planning. The study comes from a corroborated audit defect, repeated missed goals or an empty-scan investigation. Studies for cost, speed, capacity or request failures do not qualify. If an open case exists for the same operation and weakness, Obo reuses it. Otherwise it writes one, unless two attempts for that weakness have already failed under the current configuration.
+
+| Step | Request | Outcome |
+| --- | --- | --- |
+| Write | The [writer](../obo/agent/system-prompts/practice-case.md) gets the operation, defect type, counts, any advisory review and earlier practice outcomes | Malformed output is rejected. A decline ends the attempt |
+| Screen | None | Rejects equal decisions, a case on the wrong side for the defect, wording shared with a fixed or held-out case and a duplicate |
+| Check | The [check](../obo/agent/system-prompts/practice-check.md) decides both items in an order set by their content | Any disagreement with the writer rejects the key. Scans and discussions compare change against no change. Assessment and diagnosis compare the category |
+| Replay the case | The current version's own Discovery request | A pass means the weakness was not reproduced |
+| Replay the control | The same request with the control | A failure means the pair cannot isolate the weakness |
+
+An admitted case targets its study. After the operation's reference cases, each side of the comparison replays up to one retained guard, the practice control and the practice case. That adds up to six requests to the comparison. The verdict keeps the [existing regression rule](../obo/assurance.py). The target becomes `practice_case`, and support also requires every control to pass. A guidance edit still needs the held-out decisions afterwards.
+
+After the study, Obo records the result on each case it replayed. A case the current version passes in the comparison becomes a regression guard, and so does one passed by a candidate Obo later adopts. A case that two comparisons fail to solve retires. Obo keeps four guards per operation and replays the least recent guard first. The operator can retire any open case or guard in Experiments. **Write practice cases** in Settings stops both writing and replay. Writing requests are charged to the study's priority.
+
+A practice case can add a requirement. It can make an unsupported change look supported only through a wrong key, which needs the writer and the blind check to make the same mistake. Adoption stays with the operator. The planner cannot edit the writer, the check or any scoring rule, and both prompts always use the installed text.
+
 ### Which checks answer which question
 
 | Check | Design and typical cost at defaults | Evidence it provides |
@@ -603,6 +629,7 @@ Adoption is a [checked Library edit](../obo/app.py). Obo requires a supported st
 | [Scheduled evaluation](../obo/evaluation_watch.py) | Initial baseline of 17 requests, five scans and four each for assessment, diagnosis and discussion | Detects changes in affected operations. At a daily cap of ten this baseline needs at least two UTC days |
 | [Manual comparison](../obo/comparison.py) | Both complete configurations, normally 34 calls. Paired positive and negative cases for non-scan operations | Shows tradeoffs by operation. A manual settings change can also be adopted without evaluation after confirmation |
 | [Planner-led comparison](../obo/self_improvement.py) | One planning call plus baseline and candidate replays. Normally 11 calls for scan quality, 9 for a non-scan operation or 13 for a larger batch | Tests one hypothesis. A decline ends planning without a scored change. A discussion study can decline after its four baseline calls |
+| [Practice case](../obo/practice.py) | Up to four calls to write, check and replay the pair on the current version. Up to six more in each comparison that replays it | Whether a change fixes the observed weakness without failing its control or an earlier solved case |
 | [Targeted audit cases](../obo/audit_cases.py) | Four extra calls for baseline and candidate on a defect and control | Requires a changed target request, a previous miss repaired and a passing control without measured regression |
 | [Held-out discussion validation](../obo/discussion_validation.py) | Twenty additional calls. Five policies twice per side with case and side order reversed | Tests transfer to separate tasks, repeated correctness and resource overhead |
 | [Held-out decision validation](../obo/discussion_validation.py) | Sixteen additional calls for a guidance edit. Four decisions twice per side with case and side order reversed | Tests whether an edit chosen from visible reference failures transfers to unseen decisions without new false positives |
@@ -698,6 +725,7 @@ The distinction matters for future work. A request-size failure suggests reducin
 | [Packaged agent guidance](../obo/agent) | Runtime templates, shared rules, response specs, harness descriptions and skills | Changes can alter model inputs or supported settings. Verify consumers, contracts and variants |
 | [Documentation audit](../harnesses/documentation-audit.md) and [repository instructions](../AGENTS.md) | Maintainers reviewing a screen or explanation | Compare the claim with the actual screen and underlying effect, then separate discrepancies from missing evidence |
 | [Design records](adr/README.md), [plans](plans/2026-12-29-fix-discovery-reassessment.md) and [trial data](trials/2026-12-29-discovery-discussion.json) | Maintainers reconstructing decisions or reproducing a result | Preserve status, baseline, date, failed attempts and limits of the conclusion |
+| [Recursive self-improvement levels](recursive-self-improvement.md) | Maintainers deciding which improvement decisions Obo may make itself | Defines L1 to L5 and fully L3. Update it when Self-Improvement gains or loses a decision |
 | [Autonomous improvement](autonomous-improvement-research.md), [harness engineering](harness-engineering-research.md) and [package research](agent-package-managers-research.md) | Background and possible directions | These documents are research. Check code and test evidence before treating a suggestion as shipped behaviour |
 
 The eight tutorial chapters are **Understand Evolution**, **Set your priorities**, **Discover opportunities**, **Review improvements**, **Verify results**, **Measure progress**, **Manage autonomy** and **Use Codex**. The exercises use examples such as excluding a private exchange from a selection, distinguishing approval from a write and rating a request separately from testing a fix. The manual serves a different purpose. It explains exceptions such as why an inconclusive result stays open or why a changed file prevents undo.
@@ -720,7 +748,7 @@ A useful documentation review begins with the reader's location and existing kno
 | Follow-up | An inconclusive result stays open, a successful observation resolves a linked fix and a recurrence returns it to investigation | [Window](../tests/test_window.py), [manual behaviour](../tests/test_documentation.py), [metrics](../tests/test_metrics.py) |
 | Automation | Verify trigger order, daily allowance, pause, reserve, project scope and resumption | [Scheduling](../tests/test_automatic.py), [subscription](../tests/test_subscription.py), [evaluation watch](../tests/test_evaluation_watch.py) |
 | Improvement | Recompute priorities without increasing authority, retain cases, respect cooling periods and separate ratings from audit labels | [Evolution](../tests/test_evolution.py), [problem reviews](../tests/test_problem_review.py), [investigations](../tests/test_investigations.py), [live audits](../tests/test_live_audit.py) |
-| Experiment decisions | Check changed inputs, protected scoring, held-out failures, inactive configurations and rollback on regressions. Reject guidance edits that reach other operations, alter includes or fit only the reference cases | [Benchmark](../tests/test_benchmark.py), [Self-Improvement](../tests/test_self_improvement.py), [guidance experiments](../tests/test_guidance_experiments.py), [audit experiments](../tests/test_audit_experiments.py), [batch pilot](../tests/test_pilot.py), [discussion trial](../tests/test_discussion_trial.py), [follow-up](../tests/test_followup.py) |
+| Experiment decisions | Check changed inputs, protected scoring, held-out failures, inactive configurations and rollback on regressions. Reject guidance edits that reach other operations, alter includes or fit only the reference cases. Admit practice cases only with an agreed key, a reproduced weakness and a passing control | [Benchmark](../tests/test_benchmark.py), [Self-Improvement](../tests/test_self_improvement.py), [guidance experiments](../tests/test_guidance_experiments.py), [audit experiments](../tests/test_audit_experiments.py), [practice cases](../tests/test_practice.py), [batch pilot](../tests/test_pilot.py), [discussion trial](../tests/test_discussion_trial.py), [follow-up](../tests/test_followup.py) |
 | Desktop and delivery | Build the typed UI, load the installed package, exercise the real bridge, check navigation, terminal and reload behaviour | [Desktop CI](../.github/workflows/desktop.yml), [native smoke](../tests/native_smoke.py), [development smoke](../tests/dev_smoke.py), [terminal](../tests/test_terminal.py) |
 
 ### Reproducing the checks

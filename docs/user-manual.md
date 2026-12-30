@@ -403,7 +403,7 @@ To reverse a file edit, see [Undo a change](#undo-a-change). To bring an issue b
 
 ## Improving Discovery
 
-Discovery scans conversations for problems. Open Experiments to see which approaches Obo has tried. Choose Compare outcomes to see how well they worked in practice.
+Discovery scans conversations for problems. Open Experiments to see which approaches Obo has tried and the practice cases it wrote for weaknesses. Choose Compare outcomes to see how well they worked in practice.
 
 If a scan missed a recurring correction, check [the selected exchanges](#run-your-first-scan) before changing a setting. If the scan found the problem but the fix failed, [test the change](#test-the-change) and record what happened.
 
@@ -429,6 +429,8 @@ for details about how Obo selects objectives.
 **Compare with model** allows synthetic comparisons and [problem reviews](#current-objectives). Each problem review uses one scheduled request and cannot apply its suggestion.
 
 When discussions miss their goals or an audit flags one, the comparison can test an edit to the discussion prompt. A win on the cases the planner studied is not enough. The edit must also improve answers on discussions it never saw. A supported edit changes nothing until you choose **Review edit** and save the diff. That works only in an Obo checkout opened as the project. Live discussions use the new prompt once Obo runs from that checkout, which for an installed app means a rebuild and reinstall.
+
+With **Write practice cases** on, a comparison for an audit flag or repeated missed goals starts with a case Obo writes for that weakness. The writer gets counts and earlier synthetic results, never your conversations. Obo keeps the case only if a separate check agrees with its answers and your current setup fails the case but passes a similar control. The comparison must then fix the case without failing the control. Writing and checking take up to four scheduled requests, and each later comparison that replays the case uses up to six more. A practice case cannot replace the fixed or held-out checks or approve anything. If a case tests something you don't want, retire it under **Practice cases** in Experiments.
 
 Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
 

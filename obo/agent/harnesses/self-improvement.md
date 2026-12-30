@@ -1,8 +1,10 @@
 # Self-Improvement
 
-Run local comparisons for Discovery objectives. When authorised, test one
-bounded setting or one discussion guidance edit at a time with synthetic
-requests. The proposer cannot choose the answer keys, scores or release policy.
+Run local comparisons for Discovery objectives. When authorised, write a
+practice case for an observed weakness, then test one bounded setting or one
+discussion guidance edit at a time with synthetic requests. The planner cannot
+choose answer keys, scores or release policy. A practice case counts only after
+a blind check and a failing current version.
 
 ```mermaid
 flowchart TD
@@ -37,6 +39,22 @@ flowchart TD
     %% Data signals Look for repeated corrections, request failures, missed discussion goals, slower scans or three unrated scans with no findings.
     %% Constraints advice Use aggregate measurements only. A review may suggest a check alone. Never change settings or start a trial.
     %% State history Keep the evidence and suggestion together. Reuse matching reviews. Wait seven days before reviewing changed evidence for the same objective.
+    evidence --> practice[Write a practice case for the weakness]
+    advice --> practice
+    practice --> vet[Check the case blind and on the current version]
+    vet --> keep[Keep cases and choose which to replay]
+    keep --> propose
+    keep --> replay
+    %% code practice practice.py#run_one
+    %% asset practice ../system-prompts/practice-case.md
+    %% Data practice Send the operation, defect type, counts, any advisory review and earlier practice outcomes. No conversations, held-out cases or answer keys.
+    %% Constraints practice One case and one contrasting control per study. Reuse an open case first. Stop after two unsuccessful attempts for a weakness under one configuration.
+    %% code vet practice.py#acquire
+    %% asset vet ../system-prompts/practice-check.md
+    %% Constraints vet Reject equal decisions, the wrong side for the defect, wording from fixed or held-out cases and any key the blind check disputes. Admit only when the current version fails the case and passes the control.
+    %% code keep practice.py#select
+    %% State keep Keep an open case until a comparison solves it or two comparisons fail. A solved case becomes a regression guard. Keep four guards per operation. The operator can retire any case.
+    %% Constraints keep A practice case can add a requirement to a comparison. It never replaces fixed or held-out checks or changes scoring, budgets or approval.
     probe --> propose[Propose one experiment]
     probe --> diagnose[Measure current discussion guidance]
     advice --> diagnose

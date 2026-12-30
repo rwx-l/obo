@@ -85,7 +85,7 @@ the local check without using a model.
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
 | Progress | Sampled audits, live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
-| Experiments | Self-Improvement studies, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
+| Experiments | Self-Improvement studies, practice cases, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Edit priorities | Reorder or pause the five standing priorities, then **Save priorities**. Keep at least one active. Each revision applies to this project and history folder. |
 
@@ -222,7 +222,7 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Setting | What Obo can do |
 | --- | --- |
 | Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
-| Compare with model | Review problems and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
+| Compare with model | Review problems, [write practice cases](#let-self-improvement-write-practice-cases) for observed weaknesses and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
 Both model modes allow advisory **problem reviews** for repeated next-step
@@ -363,6 +363,38 @@ Installed copies are read-only. Live discussions use the saved prompt once
 Obo loads that checkout. [Development mode](#edit-the-running-obo-window)
 reloads on save. An installed app needs a rebuild and reinstall. Undo is
 available in the Library until the file changes again.
+
+### Let Self-Improvement write practice cases
+
+The fixed audit cases test one checksum policy, which may not resemble the
+weakness an audit or a missed goal revealed. With **Write practice cases** on
+under **Settings → Discovery experiments**, the default for model comparisons,
+Obo writes its own synthetic case for that weakness before planning a quality
+study. This is what makes Obo [L3](docs/recursive-self-improvement.md). Cost,
+speed and failed-request objectives skip this step.
+
+The writer receives the operation, defect type, counts, any matching problem
+review and earlier practice outcomes. Conversation text, fixed and held-out
+cases stay local. It returns a case and a similar control that needs the
+other decision. Obo rejects the pair if the decisions match, if the case sits
+on the wrong side for the defect, if it shares wording with a fixed or
+held-out case or if Obo already keeps it. A separate blind check then decides
+both items. Any disagreement rejects the key. Finally, Obo replays both on
+the current configuration. The pair is admitted only if the case fails and
+the control passes. That costs up to four scheduled requests.
+
+An admitted case becomes the study's target. The planner sees it. Both sides
+replay the control, the case and up to one earlier solved case, which adds up
+to six requests. **Supported** then needs a gain on the practice case, passing
+controls and no regression elsewhere. Discussion edits still need the
+held-out decisions. Obo reuses an open case for the same weakness before
+writing another and stops after two failed attempts per configuration. A
+solved case becomes a regression guard for later comparisons of that
+operation. A case two comparisons cannot solve retires.
+
+**Direction → Experiments → Practice cases** lists each case, its answers,
+its results by study and why it was kept or rejected. **Retire** stops later
+comparisons from replaying it. History keeps the record.
 
 ### How Obo validates a discussion change
 
