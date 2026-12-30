@@ -238,6 +238,30 @@ Obo waits at least seven days between reviews of the same objective in
 this project and history folder. An unchanged review stays on file.
 These requests are separate from scored experiments.
 
+**Direction → Investigations** follows each reviewed problem independently
+of the rolling objective list. Obo checks recovery from failed requests
+against the last three later requests and scan speed against five later
+scans. For repeated corrections, it looks for a successful verification
+on each affected finding. New failures or corrections can reopen a case.
+These observations cannot prove that a suggested change caused recovery.
+
+For empty scans, model comparisons allow two synthetic requests to test
+a known correction and a no-change control. **Settings → Recheck empty scans**
+separately allows up to three requests per investigation with excerpts
+from the original unrated scans. Obo omits earlier titles and assets, skips
+changed or unavailable evidence and leaves original results untouched.
+General live audits use separate permission.
+
+A missed synthetic correction with a passing control can trigger a study.
+A human-rated miss can trigger a broader recall comparison if both checks
+passed. Obo tries at most two comparisons per investigation and stops on
+a declined or repeated proposal. A supported setting requires approval.
+Only adoption of that exact candidate starts monitoring for three later
+scans rated Goal met without failures or linked corrections. The scheduler
+uses the same daily limit and one request per available check. Pausing
+the priority suspends the investigation. Configuration changes can block
+it. See [Investigations](docs/user-manual.md#investigations).
+
 **Direction → Experiments → Discussion history** appears when there are
 comparable requests. It shows how often a longer history would have
 included more turns. Obo checks locally when you send

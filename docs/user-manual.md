@@ -307,6 +307,24 @@ the current file and preserve any later edits.
 directly in the Codex terminal, use your project's version history.
 **Reopen** returns a finding to review while leaving the file in place.
 
+## Investigations
+
+Self-Improvement keeps following a reviewed problem when the list of current objectives changes. Each investigation shows what Obo checked, what happened and what it needs next. A successful synthetic test cannot establish that a real scan was correct.
+
+### When three scans found nothing
+
+Obo tests a known correction and a similar exchange that needs no change. If both pass, the original scans can still need evidence. Under **Check original scans**, the numbered exchanges belong to the scan above them. Rate each scan only after checking its examples.
+
+- Choose **Missed goal** if a scan overlooked reusable feedback. This can start a comparison even if both synthetic checks passed.
+- **Goal met** on all three rules out the suspected omission for this group. One correct scan cannot settle the other two.
+- Leave **Unknown** when you cannot tell. **Recheck empty scans** in Settings separately allows Obo to send previously scanned excerpts to the selected model again. A disagreement points to an exchange worth inspecting. A second model answer cannot change your rating.
+
+### What happens after a test
+
+**Needs approval** means a change passed a comparison. Inspect the study before adopting it. Obo looks for three later scans rated Goal met and checks for failures, corrections and recurrences. A later problem can reopen the investigation.
+
+**Blocked** gives the reason Obo cannot proceed. If a proposed change regresses or fails to show a gain, Obo can try one alternative. **Edit priorities** can pause work on a goal. Filter **History** by **Investigations** to see earlier decisions.
+
 ## Current objectives
 
 An objective is an improvement Obo suggests for how Discovery finds and addresses problems. Check the evidence behind each suggestion and the success criteria for judging it.
@@ -324,7 +342,7 @@ A finding might say “Use pnpm in this repository.” An objective might say �
 
 A **Model review** uses counts and timings. Treat a possible cause as a hypothesis. If the evidence is weak, Obo can suggest just a check.
 
-For example, three unrated scans with no findings can all be correct. Choose **Review requests**, match the request numbers and inspect **Source exchanges**. Rate a scan **Missed goal** only if you find reusable feedback it overlooked. Leave it **Unknown** if you cannot tell. Earlier suggestions remain under **History** in the **Problem reviews** filter.
+For example, three unrated scans with no findings can all be correct. Choose **Review requests**, match the request numbers and inspect **Source exchanges**. Rate a scan **Missed goal** only if you find reusable feedback it overlooked. Leave it **Unknown** if you cannot tell. Earlier suggestions remain under **History** in the **Problem reviews** filter. [Investigations](#investigations) keep the original scan numbers and later results together.
 
 ### Repeated corrections
 

@@ -10,6 +10,27 @@ flowchart TD
     evidence --> signals[Check for problems outside setting comparisons]
     signals --> advice[Suggest a cause, fix and check]
     advice --> history[Save an unverified review in Evolution]
+    history --> own[Follow the reviewed problem]
+    own --> observed[Check subsequent requests and linked tests]
+    own --> original[Optionally recheck original empty scans]
+    own --> synthetic[Check a known correction and a no-change control]
+    original --> synthetic
+    synthetic --> decision[Evaluate evidence and earlier attempts]
+    decision --> propose
+    decision --> wait[Record a blocker or wait for evidence]
+    observed --> wait
+    record --> approval[Require approval for a supported setting]
+    approval --> observed
+    %% code own investigations.py#follow
+    %% code observed investigations.py#monitor
+    %% code original investigations.py#recheck
+    %% code synthetic investigations.py#run_one
+    %% code decision investigations.py#scan_next
+    %% code approval investigations.py#adopted
+    %% code wait investigations.py#save
+    %% Constraints original Require separate project permission. Only resend unchanged excerpts from the original unrated scans. Keep existing ratings and results intact.
+    %% Constraints decision Never infer live success from a synthetic score. Limit each empty-scan investigation to two comparison attempts.
+    %% State own Remember the original evidence across restarts and record decisions in History. Respect paused priorities.
     %% code signals problem_review.py#prepare
     %% asset advice ../system-prompts/problem-review.md
     %% code history problem_review.py#run_one
