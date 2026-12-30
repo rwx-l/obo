@@ -1,8 +1,8 @@
 # Self-Improvement
 
 Run local comparisons for Discovery objectives. When authorised, test one
-bounded setting at a time with synthetic requests. The proposer cannot
-choose the answer keys, scores or release policy.
+bounded setting or one discussion guidance edit at a time with synthetic
+requests. The proposer cannot choose the answer keys, scores or release policy.
 
 ```mermaid
 flowchart TD
@@ -34,10 +34,24 @@ flowchart TD
     %% code signals problem_review.py#prepare
     %% asset advice ../system-prompts/problem-review.md
     %% code history problem_review.py#run_one
-    %% Data signals Look for repeated corrections, request failures, slower scans or three unrated scans with no findings.
+    %% Data signals Look for repeated corrections, request failures, missed discussion goals, slower scans or three unrated scans with no findings.
     %% Constraints advice Use aggregate measurements only. A review may suggest a check alone. Never change settings or start a trial.
     %% State history Keep the evidence and suggestion together. Reuse matching reviews. Wait seven days before reviewing changed evidence for the same objective.
     probe --> propose[Propose one experiment]
+    probe --> diagnose[Measure current discussion guidance]
+    advice --> diagnose
+    diagnose --> propose
+    verify --> decisions[Check an edit on held-out decisions]
+    decisions --> record
+    record --> apply[Offer a checked Library edit]
+    %% code diagnose self_improvement.py#start
+    %% Data diagnose Run the discussion reference cases under the current guidance. The same replies become the measured baseline.
+    %% Constraints diagnose Only discussion objectives without a context probe. Wait for a pending advisory review. Show the planner reference failures and the editable text, never held-out cases.
+    %% code decisions discussion_validation.py#validate_decisions
+    %% Data decisions Replay four reserved decisions twice on each version. Reverse the decision and version order on the second pass.
+    %% Constraints decisions Require a gain, eight correct candidate answers, no new false positives and acceptable time and token use.
+    %% code apply self_improvement.py#adoption
+    %% Constraints apply Require a supported edit, the current configuration and an Obo checkout holding the tested text. The operator saves the diff. Live requests change once Obo loads the saved copy.
     propose --> replay[Replay both versions]
     replay --> verify[Check measured benefit]
     replay --> cases[Check an audit defect and its control]
@@ -64,7 +78,7 @@ flowchart TD
     %% Constraints consent Require a supported eight to twelve turn study, current affected requests and explicit approval for this project. Keep the saved setting unchanged.
     %% Data monitor Compare only affected requests. Stop after ten longer requests or 30 days. Stop sooner on withdrawal, configuration change, failure, missed goal, correction, recurrence or excessive usage.
     %% asset review ../skills/review-discovery-experiment/SKILL.md
-    %% Constraints propose Send aggregate diagnostics and settings only. No conversations, credentials or answer keys.
+    %% Constraints propose Send aggregate diagnostics, settings and synthetic reference results only. No conversations, credentials or held-out answer keys. Edit only text that reaches one operation alone. Keep includes and the response format fixed.
     %% Constraints replay Use the scheduled request budget and stop on errors.
     %% Data cases Select built-in examples by operation and corroborated defect type. Keep the answer keys local.
     %% Constraints cases Require a changed target request, a failed case that now passes, a passing control and no measured regression.

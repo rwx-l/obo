@@ -428,6 +428,8 @@ for details about how Obo selects objectives.
 
 **Compare with model** allows synthetic comparisons and [problem reviews](#current-objectives). Each problem review uses one scheduled request and cannot apply its suggestion.
 
+When discussions miss their goals or an audit flags one, the comparison can test an edit to the discussion prompt. A win on the cases the planner studied is not enough. The edit must also improve answers on discussions it never saw. A supported edit changes nothing until you choose **Review edit** and save the diff. That works only in an Obo checkout opened as the project. Live discussions use the new prompt once Obo runs from that checkout, which for an installed app means a rebuild and reinstall.
+
 Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
 
 ## Use Codex

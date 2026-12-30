@@ -211,8 +211,8 @@ settings in place.
 
 ### Let Self-Improvement test a change
 
-Open **Evolution → Direction → Experiments** to see which Discovery setting Obo is
-testing and why. Use **Edit priorities** to reorder or pause priorities. Active
+Open **Evolution → Direction → Experiments** to see which Discovery setting or
+guidance edit Obo is testing and why. Use **Edit priorities** to reorder or pause priorities. Active
 studies resume before new ones. Pausing a priority suspends its studies.
 To end a running batch trial, use **Restore original limit** in Direction → Experiments.
 
@@ -222,11 +222,12 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Setting | What Obo can do |
 | --- | --- |
 | Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
-| Compare with model | Review problems and test one bounded setting at a time on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Direction → Experiments. |
+| Compare with model | Review problems and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
 Both model modes allow advisory **problem reviews** for repeated next-step
-edits or reopenings, failed requests and scan slowdowns. Obo also checks
+edits or reopenings, failed requests, scan slowdowns and missed discussion
+goals. Obo also checks
 for a gap in feedback when the last three scans in 30 days used the same
 configuration, completed outside trials, returned no findings and have
 no ratings. The objective identifies scans from an earlier configuration
@@ -305,9 +306,9 @@ operation on both versions. At default batch size this totals 11 requests
 for scan quality, 9 for other operations or 13 for a larger batch.
 Audit studies add four requests for the target and control. A promising
 discussion comparison adds **20 validation requests** for a total of 29,
-or 33 with audit cases. The model receives built-in prompts, menu layout
-and synthetic examples.
-Conversation excerpts and answer keys stay out of experiment requests.
+or 33 with audit cases. A guidance edit adds 16 instead, for 25 or 29.
+The model receives built-in prompts, menu layout and synthetic examples.
+Conversation excerpts and held-out answer keys stay out of experiment requests.
 Usage limits or charges apply. Scans, reviews, scheduled benchmarks and live audits take
 priority. Experiments use at most one request per remaining scheduler check
 while Obo is open and share the daily cap. Obo saves validated synthetic
@@ -324,6 +325,44 @@ same trial on the same configuration. Check live ratings and corrections in
 **Progress** before inferring that synthetic gains carried over. The
 [research notes](docs/autonomous-improvement-research.md) explain the design
 and describe further experiments.
+
+### Let the planner edit discussion guidance
+
+For a discussion objective from missed goals or an audit defect, the
+planner can choose what kind of change to test. It can set one allowed
+limit, replace or delete one passage of up to 600 characters in the
+discussion prompt, or decline. Longer-history studies from the local
+probe still test only the turn limit.
+
+Obo first replays the four reference requests under the current guidance.
+The planner then sees those synthetic cases, the replies, the expected
+decisions and the prompt text it may edit. A matching problem review is
+included as a hypothesis. When one is pending, the study waits for it.
+The same four replies become the baseline score, so reading the failures
+costs no extra requests.
+
+Only text that reaches the discussion request alone is editable, currently
+[discovery-discussion.md](obo/agent/system-prompts/discovery-discussion.md).
+Shared instructions also shape scans, assessments and diagnoses, which a
+discussion study does not test. An edit cannot add, remove or move an
+include or the response format. Obo renders the edited prompt in memory
+for the study. Live requests keep the installed guidance.
+
+The planner has seen the reference answers, so a reference gain alone
+cannot support an edit. Obo then asks four
+[held-out decisions](#how-obo-validates-a-discussion-change) with
+different topics and wording. A **Supported** edit needs a gain, eight
+correct answers out of eight, no new CHANGE answers on cases that should
+stay unchanged, complete token reports and time and tokens within 50% of
+the baseline.
+
+**Review edit** on a supported study shows the diff, applies the usual
+Library workflow checks and saves the tested text locally. It needs an Obo
+checkout open as the project, with the same file contents Obo tested.
+Installed copies are read-only. Live discussions use the saved prompt once
+Obo loads that checkout. [Development mode](#edit-the-running-obo-window)
+reloads on save. An installed app needs a rebuild and reinstall. Undo is
+available in the Library until the file changes again.
 
 ### How Obo validates a discussion change
 
@@ -342,6 +381,12 @@ use for every validation request. An increase above 50% in tokens or time
 per request blocks support. The time increase must also exceed 0.1 seconds.
 Validation shares the daily budget and resumes after a restart. An error
 pauses scheduling. Adoption still requires your approval.
+
+A guidance edit uses a separate held-out set instead. Four discussions ask
+the reference question about new examples. Two contain repeated
+corrections that name a standing project rule and expect CHANGE. Two
+contain one-off or explicitly temporary requests and expect KEEP. Each
+version answers all four twice, with the order reversed on the second pass.
 
 These tests measure specific decisions under controlled conditions. A
 longer history may also send more of your conversation to the provider.
