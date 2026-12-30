@@ -1,5 +1,8 @@
 # Obo
 
+**[Obo user manual](docs/user-manual.md)** · Launch Obo, set up a project,
+review your first finding and test or undo a change.
+
 Obo opens **Codex** in the active project. Work in the interactive CLI and
 switch to **Evolution** to review what Obo has learned from your corrections.
 Switching tabs preserves the terminal session. The project selector and
