@@ -10,6 +10,10 @@ The optional **Codex** tab opens a terminal in the active project.
 Switching back to Evolution preserves the session. The project selector
 and **Settings** are available from either tab.
 
+The [product and engineering specification](docs/obo-specification.md) traces
+a correction through the interface, architecture, approval checks and tests.
+It also records earlier designs and the results of Discovery experiments.
+
 ### Review improvements in Evolution
 
 - **Direction** brings project findings and Obo's own Discovery objectives
@@ -1122,8 +1126,8 @@ a different project never changes the running app’s instructions.
 | [system-prompts](obo/agent/system-prompts) | The workflow prompts, including [Discovery assessment](obo/agent/system-prompts/discovery-assessment.md) |
 | [instructions](obo/agent/instructions) | Discovery scope, [discovery assessment rules](obo/agent/instructions/assessment-rules.md), current Obo context and the optional saved-step prefix |
 | [specs](obo/agent/specs) | The [finding format](obo/agent/specs/finding.md) for scans and [assessment format](obo/agent/specs/assessment.md) for classified findings |
-| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), [Asset integrity](obo/agent/harnesses/integrity.md) and [Continuous improvement](obo/agent/harnesses/continuous-improvement.md) |
-| [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
+| [harnesses](obo/agent/harnesses) | [Discovery defaults and prompt mappings](obo/agent/harnesses/discovery.md), [Asset integrity](obo/agent/harnesses/integrity.md), [Continuous improvement](obo/agent/harnesses/continuous-improvement.md) and [Self-Improvement](obo/agent/harnesses/self-improvement.md) |
+| [skills](obo/agent/skills) | [Evaluate discovery changes](obo/agent/skills/evaluate-discovery/SKILL.md), [Review a Discovery experiment](obo/agent/skills/review-discovery-experiment/SKILL.md) and [Write an Obo response spec](obo/agent/skills/obo-write-spec/SKILL.md) |
 
 ### What does Obo assess?
 
@@ -1254,10 +1258,11 @@ only when you include that step.
 
 Discovery’s Markdown links to its Python implementation and defines its
 settings in a TOML block. Permission checks, validation and execution stay
-in Python. The built-in harnesses are Discovery, Asset integrity and
-Continuous improvement.
-Open **Evolution → Experiments → Benchmarks** to evaluate Discovery. You can still
-register a specific implementation file for review.
+in Python. The four built-in harnesses are Discovery, Asset integrity,
+Continuous improvement and Self-Improvement. The Library can also show
+detected project harnesses and files you register for review.
+
+Use **Evolution → Direction → Experiments → Benchmarks** to evaluate Discovery.
 
 Installed files are read-only in the Library. When the project
 contains an identical copy of Obo’s guidance, the library shows the project
