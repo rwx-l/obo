@@ -1828,6 +1828,16 @@ provider code in its version checks.
 
 ## Verify
 
+### Audit the documentation
+
+After installing the test dependencies below, run `npm run audit:docs`.
+This rebuilds the app and checks the manual, card help and tutorial against
+the interface using temporary projects. The desktop CI suite also runs these
+tests. The [documentation audit harness](harnesses/documentation-audit.md)
+describes how to check claims and repetition that the tests cannot judge.
+
+### Run the full test suite
+
 After building, install the test extras in the same environment. On Python
 3.14 or newer, use `ty check --python-version 3.14` so ty resolves the
 standard library Zstandard module.

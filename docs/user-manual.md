@@ -18,7 +18,7 @@
 
 ## Weekly briefing
 
-**This is a summary. There is no deadline.** The briefing combines work waiting for you **right now** with activity from **the last seven days**. You can verify a fix as soon as you have tried it.
+“Right now” shows how many decisions and tests are pending and how many findings are resolved. Weekly results cover the last seven days. There’s no weekly deadline for testing a fix.
 
 ### Read an example
 
@@ -50,7 +50,7 @@ The test fraction counts **results recorded during the week** for fixes linked t
 
 ## Needs attention
 
-**Obo is waiting for a choice.** Read the label on the right of a row. The list can mix a request to scan conversations, a possible issue and a proposed file edit. Each calls for a different decision.
+Review pending exchanges to choose which conversations to scan. Investigate a possible problem before approving a fix. For a proposed edit, check the file and the changes before you decide.
 
 ### If you see a scan or connection prompt
 
@@ -81,11 +81,11 @@ The briefing counts decisions on findings and reviews. A scan button can cover m
 
 ## Awaiting verification
 
-**Obo found a change. You tell it whether the change helped.** A file can contain the new instruction while the agent still behaves exactly as before.
+Obo checks whether the file changed. To see whether the fix helped, repeat the task in a fresh session and save the outcome. If the evidence is unclear, choose Inconclusive to keep the change here.
 
 ### Is there a weekly verification task?
 
-There is no weekly verification deadline. The **Weekly briefing** reports past test results. **Awaiting verification** lists changes that still need a result, regardless of when they were made. The section disappears when nothing is waiting.
+No. The **Weekly briefing** reports past test results. **Awaiting verification** lists changes that still need a result, regardless of when they were made. The section disappears when nothing is waiting.
 
 ### Why did this item appear?
 
@@ -110,11 +110,13 @@ While Obo is open, it checks local files when you change views and about once a 
 3. Repeat the task without telling the agent the answer. Compare what happened with the promised behaviour.
 4. Return to the row. Choose **Outcome**, write a short **Observation** and select **Save outcome**. In an applied review, you can also link a selected later turn when that option is available.
 
-| What happened | Result to choose | What happens next for a finding |
-| --- | --- | --- |
-| The task exercised the rule and the agent followed it. | **Worked** | Obo checks the file again and moves the finding to **Resolved**. |
-| The same mistake happened again. | **Problem recurred** | The finding returns to **Investigate**. The file stays as it is until you change or undo it. |
-| The task never reached the relevant step, or the evidence is unclear. | **Inconclusive** | The item stays under **Awaiting verification** for another attempt. |
+The two forms use different labels for the same results. In an applied review, **untested** means you have no result yet.
+
+| What happened | Record a local test | Applied review | What happens next for a finding |
+| --- | --- | --- | --- |
+| The task exercised the rule and the agent followed it. | **Worked** | **worked** | Obo checks the file again and moves the finding to **Resolved**. |
+| The same mistake happened again. | **Problem recurred** | **recurred** | The finding returns to **Investigate**. The file stays as it is until you change or undo it. |
+| The task never reached the relevant step, or the evidence is unclear. | **Inconclusive** | **inconclusive** | The item stays under **Awaiting verification** for another attempt. |
 
 If you have not tried the task, leave it untested. You can come back later. If **Save outcome** is disabled, check that you chose a result and supplied an observation. See [Test the change](#test-the-change) for examples of what to write.
 
@@ -126,19 +128,19 @@ Imagine you keep correcting Codex for recommending npm in a project that uses pn
 2. **Needs attention → Investigate.** You find a pnpm lockfile and no instruction about the package manager. You confirm that this project needs a rule.
 3. **Review change.** You review a one-line edit to the project’s AGENTS.md. **Accept** records your agreement. **Apply** writes the line.
 4. **Awaiting verification → Verify fix.** You start a fresh session and ask how to install dependencies. The agent chooses pnpm without prompting.
-5. **Save outcome → Worked.** The finding becomes **Resolved**. You can look it up later in **History**.
+5. In the applied review, choose **worked** and then **Save outcome**. The finding becomes **Resolved**. You can look it up later in **History**.
 
-If the agent had chosen npm again, you would choose **Problem recurred** at step five. Check which instruction file the session loaded before rewriting the rule.
+If the agent had chosen npm again, you would choose **recurred** in the applied review at step five. Check which instruction file the session loaded before rewriting the rule.
 
 ## Resolved findings
 
-**Resolved** means Obo has a reason to close a finding. Read the line beneath its title to see what evidence supported that decision.
+A user verified the fix or a model judged that the file already covered it. The label under the title tells you which. Choose Reopen if the problem returns.
 
 - **Verified by user** means someone recorded a successful test of the current fix.
 - **Model judgment** means a model judged that the current file already met the requirement. No behaviour test ran. If the outcome matters, inspect the quoted evidence and try a representative task yourself.
 - **Dismissed** is a separate decision. It means the pattern was set aside. Use **History → Restore pattern** to reconsider it.
 
-Direction shows up to three resolved findings. Search **History** for the full list. Choose **Reopen** if the problem remains. A missing or changed file, or fresh evidence, can return a finding to **Investigate**. Reopening leaves the file intact. [Undo a change](#undo-a-change) restores file contents when it is safe to do so.
+Direction shows up to three resolved findings. Search **History** for the full list. A missing or changed file, or fresh evidence, can return a finding to **Investigate**. Reopening leaves the file intact. [Undo a change](#undo-a-change) restores file contents when it is safe to do so.
 
 ## Words you see
 
@@ -173,7 +175,7 @@ Use **Settings → Agent files** to inspect the files Obo can see. For a new ski
 If this is your first installation, follow [Install on Linux](../README.md#install-on-linux).
 Otherwise, close any running Obo window and choose one way to start.
 
-**To try the latest changes**, run this from the Obo checkout.
+To try the latest changes, run this from the Obo checkout.
 
 ```sh
 npm run dev
@@ -182,7 +184,7 @@ npm run dev
 This builds the interface, opens Obo with your usual data and reloads
 changes as you edit the source. Keep the launching terminal open.
 
-**For everyday use**, launch the installed copy with `.venv/bin/obo`.
+For everyday use, launch the installed copy with `.venv/bin/obo`.
 After a source update, run these commands once to update and open that copy.
 
 ```sh
@@ -307,7 +309,9 @@ directly in the Codex terminal, use your project's version history.
 
 ## Current objectives
 
-A **finding** concerns your project. An **objective** concerns how well Discovery identifies and addresses problems. A finding might say “Use pnpm in this repository.” An objective might say “Reduce repeated manual corrections” because you keep narrowing suggestions to the right repository.
+An objective is an improvement Obo suggests for how Discovery finds and addresses problems. Check the evidence behind each suggestion and the success criteria for judging it.
+
+A finding might say “Use pnpm in this repository.” An objective might say “Reduce repeated manual corrections” because you keep narrowing suggestions to the right repository.
 
 ### How to read an objective
 
@@ -316,7 +320,7 @@ A **finding** concerns your project. An **objective** concerns how well Discover
 - **Success criteria** tell you what would count as improvement. For example, fewer manual corrections only help if the same mistakes do not return more often.
 - **Suspended** means Obo has set the objective aside. **No active objectives** can simply mean there is too little evidence. Neither message means every project issue is fixed.
 
-**When Discovery keeps getting something wrong**, use the same view to
+When Discovery keeps getting something wrong, use the same view to
 investigate. Suppose you keep narrowing its suggestions from “all projects”
 to “this repository only.”
 
@@ -370,6 +374,14 @@ Open **Evolution → History** when an item disappears from Direction or you nee
 4. **Evolution history** records changes to priorities, objectives, experiments and rollouts. An objective that retires has stopped qualifying for the plan. Check the actual results in Progress before counting it as a win.
 
 To reverse a file edit, see [Undo a change](#undo-a-change). To bring an issue back for investigation, see [Resolved findings](#resolved-findings).
+
+## Improving Discovery
+
+Discovery scans conversations for problems. Open Experiments to see which approaches Obo has tried. Choose Compare outcomes to see how well they worked in practice.
+
+If a scan missed a recurring correction, check [the selected exchanges](#run-your-first-scan) before changing a setting. If the scan found the problem but the fix failed, [test the change](#test-the-change) and record what happened.
+
+Use [Progress](#read-progress) to compare results. Before enabling an experiment, check [which requests it can send](#automation-and-experiments).
 
 ## Automation and experiments
 

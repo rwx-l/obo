@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "npm run build && .venv/bin/python dev.py",
+    "audit:docs": "npm run build && .venv/bin/python -m pytest -q --tb=short tests/test_documentation.py tests/test_window.py tests/test_evolution.py",
     "build": "tsc --noEmit && vite build",
     "format": "prettier --write 'ui/*.{tsx,ts,css}' vite.config.ts"
   },

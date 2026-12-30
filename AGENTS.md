@@ -17,3 +17,8 @@ Remove directions to open the page the reader is on and explanations of
 familiar controls such as **?**, **Back** and **Done**. Keep steps that
 reveal a hard-to-find action, explain a consequence or prevent a mistake.
 For example, explain why a fix still needs testing after a file check.
+
+When user-facing behaviour or its documentation changes, follow the
+[documentation audit](harnesses/documentation-audit.md). Run
+`npm run audit:docs` and review the affected claims against the application.
+Report any unverified behaviour separately from confirmed discrepancies.
