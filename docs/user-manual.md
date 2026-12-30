@@ -320,6 +320,14 @@ A finding might say “Use pnpm in this repository.” An objective might say �
 - **Success criteria** tell you what would count as improvement. For example, fewer manual corrections only help if the same mistakes do not return more often.
 - **Suspended** means Obo has set the objective aside. **No active objectives** can simply mean there is too little evidence. Neither message means every project issue is fixed.
 
+### Checking a model suggestion
+
+A **Model review** uses counts and timings. Treat a possible cause as a hypothesis. If the evidence is weak, Obo can suggest just a check.
+
+For example, three unrated scans with no findings can all be correct. Choose **Review requests**, match the request numbers and inspect **Source exchanges**. Rate a scan **Missed goal** only if you find reusable feedback it overlooked. Leave it **Unknown** if you cannot tell. Earlier suggestions remain under **History** in the **Problem reviews** filter.
+
+### Repeated corrections
+
 When Discovery keeps getting something wrong, use the same view to
 investigate. Suppose you keep narrowing its suggestions from “all projects”
 to “this repository only.”
@@ -400,7 +408,9 @@ Discovery settings. You can leave experiments on **Local checks only**
 while reviewing real results. See [Follow Discovery in Evolution](../README.md#follow-discovery-in-evolution)
 for details about how Obo selects objectives.
 
-**Compare with model** can use additional requests to test a setting. Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
+**Compare with model** allows synthetic comparisons and [problem reviews](#current-objectives). Each problem review uses one scheduled request and cannot apply its suggestion.
+
+Delegated batch trials can temporarily change how many exchanges a scheduled request handles. Read the study’s expected benefit, cost and rollback conditions first. Raising a priority does not authorise a trial. Project file edits still require your approval.
 
 ## Use Codex
 

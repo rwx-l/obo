@@ -7,6 +7,15 @@ choose the answer keys, scores or release policy.
 ```mermaid
 flowchart TD
     evidence[Read active objectives] --> probe[Compare local alternatives]
+    evidence --> signals[Check for problems outside setting comparisons]
+    signals --> advice[Suggest a cause, fix and check]
+    advice --> history[Save an unverified review in Evolution]
+    %% code signals problem_review.py#prepare
+    %% asset advice ../system-prompts/problem-review.md
+    %% code history problem_review.py#run_one
+    %% Data signals Look for repeated corrections, request failures, slower scans or three unrated scans with no findings.
+    %% Constraints advice Use aggregate measurements only. A review may suggest a check alone. Never change settings or start a trial.
+    %% State history Keep the evidence and suggestion together. Reuse matching reviews. Wait seven days before reviewing changed evidence for the same objective.
     probe --> propose[Propose one experiment]
     propose --> replay[Replay both versions]
     replay --> verify[Check measured benefit]

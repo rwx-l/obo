@@ -207,10 +207,10 @@ settings in place.
 
 ### Let Self-Improvement test a change
 
-Open **Evolution → Experiments** to see which Discovery setting Obo is
+Open **Evolution → Direction → Experiments** to see which Discovery setting Obo is
 testing and why. Use **Edit priorities** to reorder or pause priorities. Active
 studies resume before new ones. Pausing a priority suspends its studies.
-To end a running batch trial, use **Restore original limit** in Evolution → Experiments.
+To end a running batch trial, use **Restore original limit** in Direction → Experiments.
 
 Choose **Settings → Discovery experiments** with a model connected, then
 **Save and index**. Benchmark permission is separate.
@@ -218,10 +218,27 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Setting | What Obo can do |
 | --- | --- |
 | Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
-| Compare with model | Propose and test one bounded setting on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Evolution → Experiments. |
+| Compare with model | Review problems and test one bounded setting at a time on synthetic cases. Review a supported change in the Discovery editor or a passing batch comparison in Direction → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
 
-**Evolution → Experiments → Discussion history** appears when there are
+Both model modes allow advisory **problem reviews** for repeated next-step
+edits or reopenings, failed requests and scan slowdowns. Obo also checks
+for a gap in feedback when the last three scans in 30 days used the same
+configuration, completed outside trials, returned no findings and have
+no ratings. The objective identifies scans from an earlier configuration
+so you can check whether the concern still applies.
+
+After queued comparisons, a review uses one scheduled request from the
+daily budget. It sends the priority and aggregate counts or timings.
+Conversation text and request IDs stay local. A review may suggest a
+cause, fix and test, or only a check. It cannot apply changes or start a
+trial. See **Direction → Current objectives** for matching advice and
+filter **History** by **Problem reviews** for earlier evidence and usage.
+Obo waits at least seven days between reviews of the same objective in
+this project and history folder. An unchanged review stays on file.
+These requests are separate from scored experiments.
+
+**Direction → Experiments → Discussion history** appears when there are
 comparable requests. It shows how often a longer history would have
 included more turns. Obo checks locally when you send
 a discussion question. It applies the same evidence, connection and size
