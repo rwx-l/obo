@@ -23,8 +23,8 @@ Liu and colleagues separate the levels by who proposes, applies and validates a 
 | Level | Definition | Obo |
 | --- | --- | --- |
 | L1 · Manual improvement | Every change goes through an external development and deployment process | — |
-| L2 · Assisted improvement | The system proposes changes or provides diagnostic evidence. Humans validate and apply substantive changes | The default. Obo proposes and validates, and the operator adopts each change |
-| L3 · Programmatic self-improvement | The system proposes, applies and validates changes to its operational components. *Imp* remains fixed or externally maintained | With **Compare and adopt supported changes** |
+| L2 · Assisted improvement | The system proposes changes or provides diagnostic evidence. Humans validate and apply substantive changes | **Compare with model**, **Compare and delegate batch trials**, and **Local checks only**, which applies without a model. Obo proposes changes, and the operator adopts each one |
+| L3 · Programmatic self-improvement | The system proposes, applies and validates changes to its operational components. *Imp* remains fixed or externally maintained | The default with a model connected: **Compare and adopt supported changes** |
 | L4 · Bounded recursive self-improvement | The system also rewrites its own improvement mechanism, and the changed mechanism produces later improvements | Not permitted |
 | L5 · General recursive self-improvement | L4 improvement that transfers across broad and changing domains | Not permitted |
 
@@ -42,7 +42,7 @@ Obo is **fully L3** when, under one delegation from the operator, all five state
 4. **It applies and keeps changes without per-change approval.** Obo saves each supported change to the configuration itself. Later studies start from that configuration, so the change carries into later improvement rounds. One change at a time is on probation. Obo restores the earlier configuration if live requests of the changed operation regress.
 5. **The improvement mechanism stays fixed.** No change Obo can apply reaches the planner, the practice case writer or check, the scoring, the held-out suites, or the probation and rollback rules.
 
-Choosing **Compare and adopt supported changes** is the one delegation. It is not approval of each update. The operator still sets the priorities, the request budget and the allowed ranges, and can restore any adopted change. Yu and colleagues note that fixed outer constraints may remain. Any other experiment policy keeps Obo at L2 by design.
+**Compare and adopt supported changes** is the one delegation. It is the default once a model is connected, so connecting a model without changing the policy grants it. It is not approval of each update. The operator still sets the priorities, the request budget and the allowed ranges, and can restore any adopted change. Yu and colleagues note that fixed outer constraints may remain. Choosing any other experiment policy keeps Obo at L2 by design.
 
 ## How Obo meets each requirement
 

@@ -110,7 +110,7 @@ flowchart TD
     probation --> restore[Restore the earlier configuration]
     probation --> review
     %% code adopt integration.py#adopt
-    %% Constraints adopt Only under the delegated adoption policy. Adopt one supported study of the exact current configuration at a time and wait while a trial runs. Never change the planner, the practice case writer or check, scoring or these rules.
+    %% Constraints adopt Only under the delegated adoption policy, the default with a model. Adopt one supported study of the exact current configuration at a time and wait while a trial runs. Never change the planner, the practice case writer or check, scoring or these rules.
     %% code probation integration.py#watch
     %% Data probation Compare completed live requests of the changed operation after the adoption with up to 20 earlier requests.
     %% State probation Keep the change after three completed requests without a regression. Record each step in History.

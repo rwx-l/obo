@@ -483,7 +483,7 @@ These are UI timers. Open dialogs can defer work and closing the app stops it. T
 
 ### Default authority and dispatch order
 
-[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, experiments off and empty-scan recheck off. Practice cases default to on but take effect only while model comparisons are enabled. The experiment policies are local checks only, model comparisons, delegated batch trials and delegated adoption. Only delegated adoption lets Obo save a supported change itself. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual on connection, history or worktree changes. Inspect the other permissions independently.
+[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, delegated adoption and empty-scan recheck off. Without a model connection, the experiment policy defaults to local checks only, and an explicit model policy is rejected. Practice cases default to on but take effect only while model comparisons are enabled. The experiment policies are local checks only, model comparisons, delegated batch trials and delegated adoption. Only delegated adoption lets Obo save a supported change itself. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual and the experiment policy to its default on connection, history or worktree changes. Inspect the other permissions independently.
 
 The default triggers are five distinct pending conversations, twelve pending exchanges, a compaction after pending evidence in that session, or fifteen minutes since the latest visible project message. A zero numeric threshold disables that trigger. A deferred unfinished batch can qualify before the normal thresholds are met again. **The exchange trigger and maximum batch size are separate settings** even though both start at twelve.
 
@@ -626,7 +626,7 @@ A practice case can add a requirement. It can make an unsupported change look su
 
 ### Delegated adoption completes the loop
 
-With delegated adoption, [integration](../obo/integration.py) applies supported changes without per-change approval. This is the Integrate stage that makes Obo [fully L3](recursive-self-improvement.md). Adoption runs in the improvement cycle, when a scheduler check reaches Self-Improvement or Evolution opens. Probation is also checked at the start of every scheduler check.
+With delegated adoption, the default once a model is connected, [integration](../obo/integration.py) applies supported changes without per-change approval. This is the Integrate stage that makes Obo [fully L3](recursive-self-improvement.md). Adoption runs in the improvement cycle, when a scheduler check reaches Self-Improvement or Evolution opens. Probation is also checked at the start of every scheduler check.
 
 | Step | Rule | Why |
 | --- | --- | --- |

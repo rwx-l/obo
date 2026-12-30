@@ -217,17 +217,21 @@ guidance edit Obo is testing and why. Use **Edit priorities** to reorder or paus
 studies resume before new ones. Pausing a priority suspends its studies.
 To end a running batch trial, use **Restore original limit** in Direction → Experiments.
 
-Choose **Settings → Discovery experiments** with a model connected, then
-**Save and index**. Benchmark permission is separate.
+With a model connected, **Settings → Discovery experiments** defaults to
+**Compare and adopt supported changes**. Self-Improvement then uses scheduled
+requests from the daily limit while Obo is open, even with Manual scans. To
+review each change yourself or to send no comparisons, choose another policy and
+**Save and index**. Without a model, Obo uses **Local checks only**. Benchmark
+permission is separate.
 
 | Setting | What Obo can do |
 | --- | --- |
-| Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
+| Local checks only | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. The only policy without a model. |
 | Compare with model | Review problems, [write practice cases](#let-self-improvement-write-practice-cases) for observed weaknesses and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
-| Compare and adopt supported changes | [Adopt each supported change itself](#let-self-improvement-adopt-supported-changes), watch it on live requests and restore the earlier configuration if it regresses. Includes batch trials when Automatic discovery is enabled. |
+| Compare and adopt supported changes (default) | [Adopt each supported change itself](#let-self-improvement-adopt-supported-changes), watch it on live requests and restore the earlier configuration if it regresses. Includes batch trials when Automatic discovery is enabled. |
 
-Both model modes allow advisory **problem reviews** for repeated next-step
+All model policies allow advisory **problem reviews** for repeated next-step
 edits or reopenings, failed requests, scan slowdowns and missed discussion
 goals. Obo also checks
 for a gap in feedback when the last three scans in 30 days used the same
@@ -262,8 +266,9 @@ General live audits use separate permission.
 A missed synthetic correction with a passing control can trigger a study.
 A human-rated miss can trigger a broader recall comparison if both checks
 passed. Obo tries at most two comparisons per investigation and stops on
-a declined or repeated proposal. A supported setting requires approval
-unless you delegated adoption. Only adoption of that exact candidate,
+a declined or repeated proposal. Under **Compare and adopt supported
+changes**, Obo adopts a supported setting itself. Other policies need your
+approval. Only adoption of that exact candidate,
 by you or by Obo, starts monitoring for three later
 scans rated Goal met without failures or linked corrections. The scheduler
 uses the same daily limit and one request per available check. Pausing
@@ -404,10 +409,12 @@ comparisons from replaying it. History keeps the record.
 
 ### Let Self-Improvement adopt supported changes
 
-With **Compare and adopt supported changes** under **Settings → Discovery
-experiments**, Obo applies each supported change itself instead of waiting for
+Under **Compare and adopt supported changes**, the default with a model
+connected, Obo applies each supported change itself instead of waiting for
 **Review edit** or the Discovery editor. This makes Obo a
-[fully L3](docs/recursive-self-improvement.md) system. The planner, the
+[fully L3](docs/recursive-self-improvement.md) system. To approve each change
+yourself, choose **Compare with model** under **Settings → Discovery
+experiments**. The planner, the
 practice case writer and check, the scoring and these rules stay fixed.
 Adoption sends no requests.
 
@@ -418,7 +425,7 @@ Adoption sends no requests.
 | Batch trial | The larger limit, after three larger scheduled batches pass. Requires Automatic discovery |
 
 Obo adopts a study only if it was supported under the exact configuration now
-in use, including studies supported before you chose the option. It adopts
+in use, including studies supported under another policy. It adopts
 one change at a time and waits while a batch or discussion trial runs. Later
 studies start from the adopted configuration. A configuration holds at most
 four adopted guidance edits. A further supported edit waits for **Review edit**.
@@ -455,8 +462,8 @@ answer all ten validation requests correctly. Both sides must report token
 use for every validation request. An increase above 50% in tokens or time
 per request blocks support. The time increase must also exceed 0.1 seconds.
 Validation shares the daily budget and resumes after a restart. An error
-pauses scheduling. Adoption still requires your approval unless you chose
-**Compare and adopt supported changes**.
+pauses scheduling. Under **Compare and adopt supported changes**, Obo then
+adopts the change itself. Other policies need your approval.
 
 A guidance edit uses a separate held-out set instead. Four discussions ask
 the reference question about new examples. Two contain repeated
@@ -875,7 +882,9 @@ may undercount when tracking first starts and can differ from billing.
 reserve of 1–99% to check limits before each automatic discovery request.
 Obo pauses when any Codex window reaches the reserve or limits are unavailable.
 Requests already underway can cross the threshold. Manual requests are
-unaffected. Use **Resume automatic discovery** in Evolution → Direction to retry.
+unaffected. Use **Resume scheduled requests** in Evolution → Direction to retry.
+With **Local checks only** and no benchmarks or audits, the button reads
+**Resume automatic discovery**.
 Saving 0 disables protection.
 
 ## Folder settings
@@ -1028,7 +1037,8 @@ Choose **Settings → Automatic discovery** after connecting a model, then
   with their categories and the current menu layout.
   Subscription limits or API charges apply. Source reviews have a separate
   opt-in below. Edits always require your approval. Changing the connection,
-  history or worktrees in Settings resets the mode to Manual.
+  history or worktrees in Settings resets the mode to Manual and Discovery
+  experiments to the default.
 
 With Notify, Automatic, benchmarks, audits or experiments enabled, Obo checks the
 active project at startup, on project switches and every minute across
@@ -1054,7 +1064,7 @@ The status bar shows progress and **Stop after this request**. **Evolution → P
 shows trigger counts, time to idle, the last run and requests left today. Open
 **Evolution → History → Analysis history** to see what triggered each automatic run. A provider
 error, interrupted request, manual stop or deletion of reviews pauses automatic
-analysis. Check the pending history and choose **Resume automatic discovery**
+analysis. Check the pending history and choose **Resume scheduled requests**
 to continue. A provider may have counted an interrupted request.
 
 ### Automatically review confirmed improvements
