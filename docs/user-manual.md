@@ -4,6 +4,14 @@ Work in **Codex**. Open **Evolution** when you keep correcting the same
 mistake or see a dot beside the tab. You can switch back to your terminal
 without losing the session.
 
+**Try the built-in tutorial.** Choose **Start tutorial** during setup or
+in **Settings**. You can also select the **?** button beside Settings.
+In eight steps, you'll choose sample conversations, review a proposed
+instruction and test the result. The tutorial uses fictional data and
+works without a model connection. Its buttons send no requests and change
+no files. Use **Back** to retry a step or **Esc** to return to your work.
+Opening the tutorial again starts from the beginning.
+
 | I want to… | Where to go |
 | --- | --- |
 | [Run the latest version](#launch-obo) | A terminal in the Obo checkout |
