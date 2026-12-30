@@ -4,7 +4,9 @@ Run local comparisons for Discovery objectives. When authorised, write a
 practice case for an observed weakness, then test one bounded setting or one
 discussion guidance edit at a time with synthetic requests. The planner cannot
 choose answer keys, scores or release policy. A practice case counts only after
-a blind check and a failing current version.
+a blind check and a failing current version. When the operator delegates
+adoption, save each supported change, watch it on live requests and restore the
+earlier configuration if it regresses.
 
 ```mermaid
 flowchart TD
@@ -101,6 +103,18 @@ flowchart TD
     %% Data cases Select built-in examples by operation and corroborated defect type. Keep the answer keys local.
     %% Constraints cases Require a changed target request, a failed case that now passes, a passing control and no measured regression.
     %% Data confirm Replay five reserved policy decisions twice on each setting. Reverse the decision and setting order on the second pass. Keep answers and keys out of planner requests.
-    %% Constraints confirm Require higher accuracy, ten correct candidate answers, complete token counts and acceptable time and token use. Leave adoption to the operator.
+    %% Constraints confirm Require higher accuracy, ten correct candidate answers, complete token counts and acceptable time and token use. Leave adoption to the operator unless the operator delegated it.
+    record --> adopt[Adopt a supported change when delegated]
+    pilot --> adopt
+    adopt --> probation[Watch live requests on probation]
+    probation --> restore[Restore the earlier configuration]
+    probation --> review
+    %% code adopt integration.py#adopt
+    %% Constraints adopt Only under the delegated adoption policy. Adopt one supported study of the exact current configuration at a time and wait while a trial runs. Never change the planner, the practice case writer or check, scoring or these rules.
+    %% code probation integration.py#watch
+    %% Data probation Compare completed live requests of the changed operation after the adoption with up to 20 earlier requests.
+    %% State probation Keep the change after three completed requests without a regression. Record each step in History.
+    %% code restore integration.py#revert
+    %% Constraints restore Restore on a missed goal, failure, correction, recurrence or a rise above 150% in time or tokens. The operator can restore any adopted change.
     %% State record Keep the hypothesis, comparison and decision for the active project and history folder.
 ```

@@ -34,7 +34,7 @@ Obo has two related processes with different units of success.
 | What started it? | A correction, repeated need or manually selected example | Measured misses, repeated decisions, a backlog, a failed check or inadequate evidence |
 | What is being judged? | An instruction, skill, spec, prompt or workflow | An operation and its configuration under a project policy |
 | What could change? | A reviewed passage, new local skill or manually edited asset | A bounded setting, a tested passage of discussion guidance, an evaluation priority, the scope of a trial or the synthetic cases a comparison uses |
-| Who decides? | The user chooses the file and approves a write | The operator sets priorities, budget and permissions. Code checks any delegated trial |
+| Who decides? | The user chooses the file and approves a write | The operator sets priorities, budget and permissions. Code checks any delegated trial or adoption |
 | What counts as evidence? | The relevant task succeeds in a fresh session with the intended file | Comparable requests, controlled replays, independent scoring and follow-up on real use |
 
 ### A correction followed through both processes
@@ -371,7 +371,7 @@ There are **four built-in harness documents** in [Obo's agent package](../obo/ag
 | [Discovery](../obo/agent/harnesses/discovery.md) | Authorized scan or user-requested analysis | Builds evidence, runs a selected operation and validates findings, assessments, diagnoses or discussion | A return value cannot directly edit files |
 | [Asset integrity](../obo/agent/harnesses/integrity.md) | Inventory and integrity checks, optional explicit review | Inspects dependencies and assembled requests, classifies defects, can check quoted model findings | A suspected inconsistency needs review. An absent caller can mean incomplete coverage |
 | [Continuous improvement](../obo/agent/harnesses/continuous-improvement.md) | Active project at startup, project changes, Evolution and periodic local checks | Reads integrity results, recent outcomes, usage, backlogs and previous studies. Ranks objectives and journals transitions | Local observation can run with no analysis connection. It cannot grant model access or rollout permission |
-| [Self-Improvement](../obo/agent/harnesses/self-improvement.md) | An eligible objective or continuing investigation under the current priorities | Probes alternatives locally, writes and checks practice cases, requests authorized reviews or proposals, compares candidates, tracks trials and later evidence | Runtime code owns the allowed settings, editable guidance, fixed and held-out test data, scoring and release rules |
+| [Self-Improvement](../obo/agent/harnesses/self-improvement.md) | An eligible objective or continuing investigation under the current priorities | Probes alternatives locally, writes and checks practice cases, requests authorized reviews or proposals, compares candidates, adopts supported changes when delegated, tracks trials and later evidence | Runtime code owns the allowed settings, editable guidance, fixed and held-out test data, scoring, release, probation and rollback rules |
 
 The four documents have different jobs. The four operations inside Discovery are a separate count. The native terminal, provider defaults and benchmark dataset are separate components. The [Library test](../tests/test_configuration.py) checks which files ship as built-in harnesses.
 
@@ -483,11 +483,11 @@ These are UI timers. Open dialogs can defer work and closing the app stops it. T
 
 ### Default authority and dispatch order
 
-[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, experiments off and empty-scan recheck off. Practice cases default to on but take effect only while model comparisons are enabled. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual on connection, history or worktree changes. Inspect the other permissions independently.
+[Schedule defaults](../obo/automatic.py) are Manual, source review off, evaluation off, live audit off, experiments off and empty-scan recheck off. Practice cases default to on but take effect only while model comparisons are enabled. The experiment policies are local checks only, model comparisons, delegated batch trials and delegated adoption. Only delegated adoption lets Obo save a supported change itself. Notify indicates a ready batch but leaves selection and approval to the operator. Automatic permits unattended scanning. The Settings UI resets scan scheduling to Manual on connection, history or worktree changes. Inspect the other permissions independently.
 
 The default triggers are five distinct pending conversations, twelve pending exchanges, a compaction after pending evidence in that session, or fifteen minutes since the latest visible project message. A zero numeric threshold disables that trigger. A deferred unfinished batch can qualify before the normal thresholds are met again. **The exchange trigger and maximum batch size are separate settings** even though both start at twelve.
 
-[The dispatcher](../obo/app.py) checks the schedule identity, refreshes the index and checks the connection, folder availability, pause and allowance. Its effective order is as follows.
+[The dispatcher](../obo/app.py) checks the schedule identity, refreshes the index and checks the connection and folder availability. Before the pause and allowance, it checks any adopted change on probation. That costs no requests. A restore ends the check, so the next one uses the earlier configuration. It then checks the pause and allowance. Its effective order is as follows.
 
 1. Process a due automatic scan oldest first. Splitting and evidence checks follow the manual path. A scan can use several of the day's remaining requests. A pilot in its trial phase permits one candidate part per check.
 2. When no scan is due, attempt one eligible automatic source review, if enabled under Automatic.
@@ -549,7 +549,7 @@ Consider three apparently empty scans. They might have missed a correction, or a
 | Both tests pass | Seek original ratings. A rated miss can justify a broader recall comparison. A disagreement needs inspection | Synthetic success cannot settle the original conversations |
 | Correction missed, control passes | Compare a bounded change with baseline | A reproducible target and guard against over-reporting now exist |
 | Unsupported or regressing proposal | Allow at most one different follow-up comparison after a rejection or inconclusive result | Two attempts bound the search. A decline or repeated proposal can end it earlier |
-| Supported candidate | Show Needs approval. Track adoption of the exact candidate | Passing cases cannot grant production authority |
+| Supported candidate | Show Needs approval, or adopt under delegated adoption. Track adoption of the exact candidate | Passing cases cannot grant production authority. Only the operator's policy can |
 | After adoption | Monitor for three later successful scans rated Goal met. A failure, miss or linked correction can reopen the case | A setting deserves credit only after relevant later observations |
 
 Unavailable evidence, stale configuration, disabled comparisons or aged evidence can block work. A paused goal suspends the relevant work. Other investigations use different measures. Request failure recovery looks for three later completed requests. Speed uses five later scans. Repeated corrections follow successful verification of each affected finding. A recovered service can complete three calls while still giving poor answers.
@@ -562,7 +562,7 @@ The sampler takes completed requests 1, 6, 11 and so on per operation. Its in-me
 
 The reviewer supplies a label and a one-based example position, or null for a clear result. **Missed**, **inaccurate**, **unsupported** and **unnecessary** are defect types. **Uncertain** and **consequential** call for attention. A clear judgment leaves the human rating untouched. A defect needs a linked correction, recurrence or missed goal to support an objective. A human Goal met rating overrides that signal for planning. Audit records store the label and reference alongside usage and timing. The original sampled body is absent from the audit record.
 
-After an audit-driven adoption, Obo watches for the same operation and defect type over 30 days up to the next adoption. A corroborated repeat can reopen investigation. Its effect is to direct attention, without automatically restoring a setting.
+After an audit-driven adoption, Obo watches for the same operation and defect type over 30 days up to the next adoption. A corroborated repeat can reopen investigation. Its effect is to direct attention, without automatically restoring a setting. Only the probation of a delegated adoption restores a setting, and only on its own live measures.
 
 ## 11. Experiments, scoring and rollout
 
@@ -583,8 +583,12 @@ flowchart TD
     Validate --> Review[Review supported result]
     Review --> Adopt[Explicit settings adoption]
     Review --> Pilot[Authorized bounded trial]
+    Score --> Delegated[Delegated adoption on probation]
+    Pilot --> Delegated
+    Delegated --> Restore[Restore on a live regression]
     Pilot --> Observe[Observe comparable live requests]
     Adopt --> Observe
+    Delegated --> Observe
     Observe --> Revisit[Reopen, stop a trial or consider adoption]
 ```
 
@@ -598,11 +602,11 @@ The permitted subset is smaller than the settings editor. Examples include earli
 
 The baseline replies used for diagnosis become the measured baseline, so the request count is unchanged. A reference gain then moves the study to [held-out decisions](../obo/discussion_validation.py). Four discussions ask the reference question about new topics. Two repeat a named project rule and expect CHANGE. Two are one-off or explicitly temporary and expect KEEP. Each side answers them twice, with case and side order reversed on the second pass. Support requires more correct answers than the baseline, all eight correct, no added false CHANGE answers, no loss of repeatability, complete token counts and time and tokens per request within 150% of the baseline. A setting change from the same study keeps the five-policy memory check.
 
-Adoption is a [checked Library edit](../obo/app.py). Obo requires a supported study under the current configuration and one Obo checkout in the project whose file matches the tested source. The operator reviews the diff and workflow warnings and saves. Installed copies are read-only.
+Operator adoption of an edit is a [checked Library edit](../obo/app.py). Obo requires a supported study under the current configuration and one Obo checkout in the project whose file matches the tested source. The operator reviews the diff and workflow warnings and saves. Installed copies are read-only. Under delegated adoption, Obo instead saves the edit in the project's configuration, as described below.
 
 ### Practice cases choose the experience a comparison needs
 
-The fixed audit cases describe one checksum policy. They can miss the weakness that a live audit or a missed goal revealed. A study that passes such a case proves nothing about that weakness, and one that fails it may be measuring the wrong thing. [Practice cases](../obo/practice.py) let Self-Improvement decide what synthetic experience the next comparison needs. This makes Obo an [L3 system](recursive-self-improvement.md).
+The fixed audit cases describe one checksum policy. They can miss the weakness that a live audit or a missed goal revealed. A study that passes such a case proves nothing about that weakness, and one that fails it may be measuring the wrong thing. [Practice cases](../obo/practice.py) let Self-Improvement decide what synthetic experience the next comparison needs. They improve Obo's evaluation data. On their own they do not change Obo's [self-improvement level](recursive-self-improvement.md).
 
 A quality study for one operation qualifies before planning. The study comes from a corroborated audit defect, repeated missed goals or an empty-scan investigation. Studies for cost, speed, capacity or request failures do not qualify. If an open case exists for the same operation and weakness, Obo reuses it. Otherwise it writes one, unless two attempts for that weakness have already failed under the current configuration.
 
@@ -618,7 +622,25 @@ An admitted case targets its study. After the operation's reference cases, each 
 
 After the study, Obo records the result on each case it replayed. A case the current version passes in the comparison becomes a regression guard, and so does one passed by a candidate Obo later adopts. A case that two comparisons fail to solve retires. Obo keeps four guards per operation and replays the least recent guard first. The operator can retire any open case or guard in Experiments. **Write practice cases** in Settings stops both writing and replay. Writing requests are charged to the study's priority.
 
-A practice case can add a requirement. It can make an unsupported change look supported only through a wrong key, which needs the writer and the blind check to make the same mistake. Adoption stays with the operator. The planner cannot edit the writer, the check or any scoring rule, and both prompts always use the installed text.
+A practice case can add a requirement. It can make an unsupported change look supported only through a wrong key, which needs the writer and the blind check to make the same mistake. Adoption stays with the operator unless the operator delegated it. The planner cannot edit the writer, the check or any scoring rule, and both prompts always use the installed text.
+
+### Delegated adoption completes the loop
+
+With delegated adoption, [integration](../obo/integration.py) applies supported changes without per-change approval. This is the Integrate stage that makes Obo [fully L3](recursive-self-improvement.md). Adoption runs in the improvement cycle, when a scheduler check reaches Self-Improvement or Evolution opens. Probation is also checked at the start of every scheduler check.
+
+| Step | Rule | Why |
+| --- | --- | --- |
+| Select | The newest supported study of the exact current configuration that no adoption has used. Batch studies go through the pilot instead. The candidate's version must still match | A change supported under another configuration was not tested against this one |
+| Wait | Nothing is adopted while another change is on probation or a batch or discussion trial runs | A new configuration would end the trial and mix the evidence |
+| Apply | Save the tested settings. Append a guidance edit to the configuration's list of adopted edits, at most four. Record the change in History with the same boundary as an operator adoption | Later studies start from the adopted configuration. Investigations and follow-up see the same record |
+| Probation | Watch completed live requests of the changed operation under the new configuration, after the boundary | Three requests are a short, cheap check. They do not prove a gain |
+| Restore | A missed goal, a failed request, a correction or recurrence, or time or tokens per request above 150% of up to 20 earlier requests restores the earlier values. The cost test needs three requests on each side. Scans compare per exchange | The same signals the follow-up uses to flag a regression |
+| Keep | Three completed requests without those signals end probation | The next change can then be adopted |
+| Batch | A deployed pilot becomes the saved scan limit and needs no further probation | Three larger batches already passed the pilot's live checks |
+
+Live scans, assessments, diagnoses and discussions compose their prompts from the installed guidance plus the adopted edits. A candidate edit applies after those edits, and the planner sees the text in effect. Restoring an edit removes the edits tested on top of it. The operator can restore any adopted change, which leaves later changes to other values in place. At startup, Obo drops saved edits that no longer match the installed text and records this. A configuration change by the operator during probation ends the watch and keeps the change.
+
+The planner, the practice case writer and check, the problem reviewer and the auditor never read adopted edits, because editable guidance must reach exactly one Discovery operation. Scoring, held-out data and these rules are code. Obo therefore cannot change its improvement mechanism, which keeps it below L4.
 
 ### Which checks answer which question
 
@@ -655,10 +677,10 @@ A stopped manual comparison saves no partial score. Scheduled studies can save v
 | Eligibility | Current limit 6–23, two full comparable scans among up to 20 in 30 days and at least one with more queued work | Current eight-turn configuration, supported validated eight-to-twelve study, comparison permission and recent evidence of affected requests |
 | Candidate | Up to twice the original limit, capped at 24. Manual scans retain their setting | Up to twelve compatible turns only where additional history fits. Stored default stays at eight |
 | Independent gate | Reference and reserved cases in both orders. Exact groups, fewer calls every replay and total candidate time at most the larger of one second or 125% of baseline | Higher held-out accuracy, ten correct candidate answers, complete usage and acceptable time and token cost |
-| Authority | Automatic mode plus explicit delegation of a passing evaluation or an eligible delegated trial policy | Explicit project approval for the supported study. No automatic adoption |
+| Authority | Automatic mode plus explicit delegation of a passing evaluation or an eligible delegated trial policy | Explicit project approval for the supported study. Under delegated adoption, Obo saves twelve instead and watches it on probation |
 | Exposure | One candidate request per check during the first three qualifying larger batches, then monitored eligible runs | Existing discussion requests only, ending after ten longer requests or 30 days |
 | Early stop | Failure, interruption, reported missed goal, excessive latency, withdrawal or scope change. Authority expires 30 days after evaluation | Failure, interruption, missed goal, linked correction, recurrence, excessive overhead, withdrawal or scope change |
-| Result | Old limit resumes when delegation ends. Already saved findings remain | Consider adoption only with sufficient live evidence. The operator separately adopts twelve |
+| Result | Old limit resumes when delegation ends, unless delegated adoption saved the larger limit. Already saved findings remain | Consider adoption only with sufficient live evidence. The operator separately adopts twelve |
 
 For a batch, the live latency cutoff is the larger of one second and 1.5 times the baseline median seconds per exchange multiplied by the larger request's exchange count. For discussion, [follow-up](../obo/followup.py) compares affected requests. With at least three per side, mean time or tokens above 150% can flag overhead. Time must also rise by more than 0.1 seconds. A recommendation to adopt needs complete timing and tokens, at least three fully rated requests per side, a baseline miss, all longer goals met and no regression. Unequal workloads and related questions still limit causal inference.
 
@@ -748,7 +770,7 @@ A useful documentation review begins with the reader's location and existing kno
 | Follow-up | An inconclusive result stays open, a successful observation resolves a linked fix and a recurrence returns it to investigation | [Window](../tests/test_window.py), [manual behaviour](../tests/test_documentation.py), [metrics](../tests/test_metrics.py) |
 | Automation | Verify trigger order, daily allowance, pause, reserve, project scope and resumption | [Scheduling](../tests/test_automatic.py), [subscription](../tests/test_subscription.py), [evaluation watch](../tests/test_evaluation_watch.py) |
 | Improvement | Recompute priorities without increasing authority, retain cases, respect cooling periods and separate ratings from audit labels | [Evolution](../tests/test_evolution.py), [problem reviews](../tests/test_problem_review.py), [investigations](../tests/test_investigations.py), [live audits](../tests/test_live_audit.py) |
-| Experiment decisions | Check changed inputs, protected scoring, held-out failures, inactive configurations and rollback on regressions. Reject guidance edits that reach other operations, alter includes or fit only the reference cases. Admit practice cases only with an agreed key, a reproduced weakness and a passing control | [Benchmark](../tests/test_benchmark.py), [Self-Improvement](../tests/test_self_improvement.py), [guidance experiments](../tests/test_guidance_experiments.py), [audit experiments](../tests/test_audit_experiments.py), [practice cases](../tests/test_practice.py), [batch pilot](../tests/test_pilot.py), [discussion trial](../tests/test_discussion_trial.py), [follow-up](../tests/test_followup.py) |
+| Experiment decisions | Check changed inputs, protected scoring, held-out failures, inactive configurations and rollback on regressions. Reject guidance edits that reach other operations, alter includes or fit only the reference cases. Admit practice cases only with an agreed key, a reproduced weakness and a passing control. Adopt only supported studies of the current configuration, one at a time, and restore on a live regression | [Benchmark](../tests/test_benchmark.py), [integration](../tests/test_integration.py), [Self-Improvement](../tests/test_self_improvement.py), [guidance experiments](../tests/test_guidance_experiments.py), [audit experiments](../tests/test_audit_experiments.py), [practice cases](../tests/test_practice.py), [batch pilot](../tests/test_pilot.py), [discussion trial](../tests/test_discussion_trial.py), [follow-up](../tests/test_followup.py) |
 | Desktop and delivery | Build the typed UI, load the installed package, exercise the real bridge, check navigation, terminal and reload behaviour | [Desktop CI](../.github/workflows/desktop.yml), [native smoke](../tests/native_smoke.py), [development smoke](../tests/dev_smoke.py), [terminal](../tests/test_terminal.py) |
 
 ### Reproducing the checks

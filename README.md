@@ -85,7 +85,7 @@ the local check without using a model.
 | --- | --- |
 | Direction | Current objectives, evidence, next steps, success criteria and the latest assessment of the improvement process. |
 | Progress | Sampled audits, live comparisons for individual changes, four weeks of outcomes and 30 days of experiment spending by priority. |
-| Experiments | Self-Improvement studies, practice cases, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
+| Experiments | Self-Improvement studies, adopted changes, practice cases, current operation scores, pending replays, settings comparisons and batch trials. Inspect or restore a rollout here. |
 | History | Objective transitions, mandate revisions, settings changes, experiments, rollouts and assessments. Retirement means the signal no longer applies. It does not prove a fix worked. |
 | Edit priorities | Reorder or pause the five standing priorities, then **Save priorities**. Keep at least one active. Each revision applies to this project and history folder. |
 
@@ -205,9 +205,10 @@ ratings. The reviewer and workload can change between samples.
 **History → Live changes** keeps a snapshot when the status, phase,
 recommended action or linked study evidence changes. Ratings can change
 later results. Only the existing
-[trial safeguards](#try-a-scheduled-scan-improvement) can restore
-a delegated limit automatically. A review flag leaves manually adopted
-settings in place.
+[trial safeguards](#try-a-scheduled-scan-improvement) and the probation of
+[automatically adopted changes](#let-self-improvement-adopt-supported-changes)
+can restore a configuration automatically. A review flag leaves manually
+adopted settings in place.
 
 ### Let Self-Improvement test a change
 
@@ -224,6 +225,7 @@ Choose **Settings → Discovery experiments** with a model connected, then
 | Local checks only (default) | Measure how many earlier turns or matching hints fit at different limits and estimate calls for different batch sizes. No provider requests. |
 | Compare with model | Review problems, [write practice cases](#let-self-improvement-write-practice-cases) for observed weaknesses and test one bounded setting or one [discussion guidance edit](#let-the-planner-edit-discussion-guidance) at a time on synthetic cases. Review a supported setting in the Discovery editor, a supported edit with **Review edit** or a passing batch comparison in Direction → Experiments. |
 | Compare and delegate batch trials | With Automatic discovery enabled, start a [reversible scheduled scan trial](#try-a-scheduled-scan-improvement) at the exact batch size that passed. Other changes still need approval. |
+| Compare and adopt supported changes | [Adopt each supported change itself](#let-self-improvement-adopt-supported-changes), watch it on live requests and restore the earlier configuration if it regresses. Includes batch trials when Automatic discovery is enabled. |
 
 Both model modes allow advisory **problem reviews** for repeated next-step
 edits or reopenings, failed requests, scan slowdowns and missed discussion
@@ -260,8 +262,9 @@ General live audits use separate permission.
 A missed synthetic correction with a passing control can trigger a study.
 A human-rated miss can trigger a broader recall comparison if both checks
 passed. Obo tries at most two comparisons per investigation and stops on
-a declined or repeated proposal. A supported setting requires approval.
-Only adoption of that exact candidate starts monitoring for three later
+a declined or repeated proposal. A supported setting requires approval
+unless you delegated adoption. Only adoption of that exact candidate,
+by you or by Obo, starts monitoring for three later
 scans rated Goal met without failures or linked corrections. The scheduler
 uses the same daily limit and one request per available check. Pausing
 the priority suspends the investigation. Configuration changes can block
@@ -346,7 +349,8 @@ Only text that reaches the discussion request alone is editable, currently
 Shared instructions also shape scans, assessments and diagnoses, which a
 discussion study does not test. An edit cannot add, remove or move an
 include or the response format. Obo renders the edited prompt in memory
-for the study. Live requests keep the installed guidance.
+for the study. Live requests keep the installed guidance unless Obo
+[adopts the edit](#let-self-improvement-adopt-supported-changes).
 
 The planner has seen the reference answers, so a reference gain alone
 cannot support an edit. Obo then asks four
@@ -370,8 +374,10 @@ The fixed audit cases test one checksum policy, which may not resemble the
 weakness an audit or a missed goal revealed. With **Write practice cases** on
 under **Settings → Discovery experiments**, the default for model comparisons,
 Obo writes its own synthetic case for that weakness before planning a quality
-study. This is what makes Obo [L3](docs/recursive-self-improvement.md). Cost,
-speed and failed-request objectives skip this step.
+study. Practice cases improve Obo's own evaluation data. They are part of what
+the [L3 definition](docs/recursive-self-improvement.md) requires, but adoption
+is the step that makes Obo L3. Cost, speed and failed-request objectives skip
+this step.
 
 The writer receives the operation, defect type, counts, any matching problem
 review and earlier practice outcomes. Conversation text, fixed and held-out
@@ -396,6 +402,43 @@ operation. A case two comparisons cannot solve retires.
 its results by study and why it was kept or rejected. **Retire** stops later
 comparisons from replaying it. History keeps the record.
 
+### Let Self-Improvement adopt supported changes
+
+With **Compare and adopt supported changes** under **Settings → Discovery
+experiments**, Obo applies each supported change itself instead of waiting for
+**Review edit** or the Discovery editor. This makes Obo a
+[fully L3](docs/recursive-self-improvement.md) system. The planner, the
+practice case writer and check, the scoring and these rules stay fixed.
+Adoption sends no requests.
+
+| Change | What Obo saves |
+| --- | --- |
+| Supported setting | The tested value, within Obo's allowed range |
+| Supported discussion guidance edit | The edited passage, in Obo's saved settings for this project. The checkout is unchanged |
+| Batch trial | The larger limit, after three larger scheduled batches pass. Requires Automatic discovery |
+
+Obo adopts a study only if it was supported under the exact configuration now
+in use, including studies supported before you chose the option. It adopts
+one change at a time and waits while a batch or discussion trial runs. Later
+studies start from the adopted configuration. A configuration holds at most
+four adopted guidance edits. A further supported edit waits for **Review edit**.
+
+Each adopted change is on probation until three later live requests of its
+operation complete. A missed goal, a failed request, a correction or
+recurrence, or a rise of more than half in time or tokens restores the
+earlier configuration. Obo checks on every scheduler check and when you open
+Evolution, even after the daily request limit is reached. Unrated requests
+count toward the three. A raised limit can send more conversation excerpts
+or earlier turns.
+
+**Direction → Experiments → Adopted changes** lists each change, its probation
+progress and why it was kept or restored. **Restore earlier configuration**
+undoes one change and keeps later changes to other settings. Restoring a
+guidance edit also removes the edits tested on top of it. A restored or
+reverted study is not adopted again. If the installed guidance changes, for
+example after an update, Obo drops saved edits that no longer apply when it
+starts and records this in History.
+
 ### How Obo validates a discussion change
 
 A gain on the reference cases keeps the study in **Testing**. Obo then
@@ -412,7 +455,8 @@ answer all ten validation requests correctly. Both sides must report token
 use for every validation request. An increase above 50% in tokens or time
 per request blocks support. The time increase must also exceed 0.1 seconds.
 Validation shares the daily budget and resumes after a restart. An error
-pauses scheduling. Adoption still requires your approval.
+pauses scheduling. Adoption still requires your approval unless you chose
+**Compare and adopt supported changes**.
 
 A guidance edit uses a separate held-out set instead. Four discussions ask
 the reference question about new examples. Two contain repeated
@@ -487,7 +531,7 @@ establish that the original problem is fixed.
 A supported candidate must change the target request, turn its **Fail**
 into **Pass**, pass the control and avoid regressions on the other measures.
 A gain in another score alone is inconclusive. Adoption still requires
-your approval.
+your approval unless you delegated it.
 
 When you adopt the exact tested settings from the same baseline with the
 supporting audit evidence still present, **Progress → Live changes** shows

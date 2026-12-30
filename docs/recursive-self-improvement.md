@@ -2,52 +2,70 @@
 
 Definition and assessment · 30 December 2026
 
-Obo uses the five autonomy levels from [Zhou and colleagues, *The Last AI Built by Humans: Toward Genuine Recursive Self-Improvement*](https://arxiv.org/abs/2609.11873). A level names which decisions about improvement the system makes for itself. Each level adds one decision to the level below. Other papers use the same labels for different scales. [RSI4S-Bench](https://arxiv.org/abs/2612.10785) uses L3 for a meta-agent that revises a task agent without changing itself. [FrontierRSI](https://www.abundant.ai/research/frontier-rsi) uses L3 for a model improving itself. In this repository, **L3** always means the definition below.
+Obo uses the five-level grading standard from Liu and colleagues, [*The Path to Recursive Self-Improving Agents: Foundation, Framework, and Future Directions*](https://www.preprints.org/manuscript/202608.0051). Yu and colleagues apply the same levels to agent harnesses in [*From Harness Optimization to Recursive Self-Improvement: A Survey of Language Model Agents*](https://www.preprints.org/manuscript/202610.2293). Both are preprints. Other papers use the same labels for different scales. For example, [Zhou and colleagues](https://arxiv.org/abs/2609.11873) use L3 for a system that chooses its own experience. In this repository, **L3** always means the definition below.
+
+## The system being graded
+
+Liu and colleagues describe an agent system at step *t* as five components, *x*<sub>*t*</sub> = (*M*, *H*, *D*, *T*, *Imp*). The improvement mechanism produces the next state, *x*<sub>*t*+1</sub> = *Imp*<sub>*t*</sub>(*x*<sub>*t*</sub>), in four stages: Diagnose, Propose, Evaluate and Integrate. The table maps Obo's Discovery onto those components.
+
+| Component | In Obo | Can Obo change it? |
+| --- | --- | --- |
+| Foundation model *M* | The provider model the operator connects | No |
+| Agent harness *H* | Discovery settings, guidance text that reaches one Discovery operation and the scheduled batch size | Yes, within fixed ranges |
+| Agent data system *D* | Synthetic reference cases, held-out suites, practice cases, ratings and live audits | Practice cases only |
+| Agent trainer *T* | None. Obo never changes model weights | Not applicable |
+| Improvement mechanism *Imp* | Self-Improvement: objectives, problem reviews, the planner, the practice case writer and check, comparisons, held-out validation, verdicts, adoption and rollback | No |
 
 ## The five levels
 
-| Level | The system decides | Fixed outside the system | Obo today |
-| --- | --- | --- | --- |
-| L1 · Improvement execution | How to carry out an update someone specified | What to improve, how, and what counts as success | Writes an approved review. Applies a delegated batch size |
-| L2 · Improvement strategy | Where the weakness is and how to address it | The objective, the task boundary and the evaluation criteria | Ranks objectives from evidence. The planner proposes one bounded setting, one discussion edit or a decline |
-| L3 · Experience acquisition | Also, what experience the next improvement round needs | The objective and the evaluation and release rules | Writes, checks, keeps and selects practice cases for each observed quality weakness |
-| L4 · Environment adaptation | Changes to persistent state, driven by deployment, under external acceptance rules | The acceptance and governance rules | Only the delegated batch trial. The operator adopts every other change |
-| L5 · Recursive inheritance | Changes to the mechanism that governs later improvement, such as the improver or verifier | Nothing below the operator | Not permitted. No editable target reaches the planner, writer, check or scoring |
+Liu and colleagues separate the levels by who proposes, applies and validates a change, whether *Imp* can change and whether the improvement transfers across domains. A capability counts only when it works "without per-update human intervention".
 
-The paper's definition of L3 is short. **The system also determines the experience needed for its next improvement round.** Its examples generate practice tasks aimed at observed weak skills, schedule a curriculum from measured performance and keep what they learn across rounds. The paper also warns that generated experience needs a reliable verifier before it is retained. Otherwise a system can learn to satisfy its own tests.
+| Level | Definition | Obo |
+| --- | --- | --- |
+| L1 · Manual improvement | Every change goes through an external development and deployment process | — |
+| L2 · Assisted improvement | The system proposes changes or provides diagnostic evidence. Humans validate and apply substantive changes | The default. Obo proposes and validates, and the operator adopts each change |
+| L3 · Programmatic self-improvement | The system proposes, applies and validates changes to its operational components. *Imp* remains fixed or externally maintained | With **Compare and adopt supported changes** |
+| L4 · Bounded recursive self-improvement | The system also rewrites its own improvement mechanism, and the changed mechanism produces later improvements | Not permitted |
+| L5 · General recursive self-improvement | L4 improvement that transfers across broad and changing domains | Not permitted |
+
+Yu and colleagues summarise L3 as "the loop runs autonomously under a prescribed improvement procedure." They treat a system whose humans approve each production promotion as assisted improvement. They also note that evolving tasks for an optimizer changes the experience it receives, not its level. Practice cases therefore improve Obo's data system, but they do not make Obo L3 alone.
+
+Before this change, Obo proposed and validated its own changes but the operator adopted almost every one. The delegated batch trial was the only exception, and it expired after 30 days. That is L2.
 
 ## What fully L3 means for Obo
 
-Obo is **fully L3** when every statement below holds for each Discovery operation that Self-Improvement studies for quality. Those are scan, assessment, diagnosis and discussion.
+Obo is **fully L3** when, under one delegation from the operator, all five statements hold for every kind of change Self-Improvement makes. Those are settings, discussion guidance edits, the scheduled batch size and practice cases.
 
-1. **It writes experience aimed at the weakness.** For a corroborated audit defect, repeated missed goals or a suspected missed correction in empty scans, Obo writes a synthetic case that should expose the problem. A contrasting control comes with it. Blanket reporting or blanket suppression then fails one of the two.
-2. **It verifies that experience before using it.** A pair enters a comparison only after it passes three checks. Deterministic rules come first. Then a blind check must reach the same decisions. Finally the current version must fail the case and pass the control.
-3. **It chooses what each comparison replays.** Obo reuses an open case for a weakness before writing a new one. It rotates one solved case through later comparisons as a regression guard. It stops writing for a weakness after two unsuccessful attempts under one configuration. Earlier outcomes reach the writer, so a case the current version already handles leads to a harder one.
-4. **It keeps that experience across rounds.** Cases survive restarts and later studies. A solved case becomes a regression guard. A case that two comparisons fail to solve retires. Four guards per operation are kept.
-5. **The L2 boundary still holds.** The operator sets the priorities, permissions, budget and adoption. The fixed reference cases, held-out suites and scoring rules stay outside the loop. A practice case can add a requirement to a comparison. It cannot replace a fixed or held-out check, relax a rule or approve a change.
+1. **It diagnoses without approval.** Obo ranks objectives from live evidence and requests advisory problem reviews within the operator's priorities and budget.
+2. **It proposes without approval.** The planner proposes one bounded setting or one guidance edit for each study. The practice case writer proposes evaluation data for an observed weakness.
+3. **It validates without approval.** Synthetic comparisons, practice cases, held-out decisions and batch replays decide whether a change is supported. Practice cases pass a deterministic screen, a blind check and a replay before they count.
+4. **It applies and keeps changes without per-change approval.** Obo saves each supported change to the configuration itself. Later studies start from that configuration, so the change carries into later improvement rounds. One change at a time is on probation. Obo restores the earlier configuration if live requests of the changed operation regress.
+5. **The improvement mechanism stays fixed.** No change Obo can apply reaches the planner, the practice case writer or check, the scoring, the held-out suites, or the probation and rollback rules.
 
-Cost, speed and request failures do not depend on whether a decision was correct. For those objectives the relevant experience is later live requests. Obo already chooses to wait for that evidence: three later requests after a failure and five later scans after a slowdown. Practice cases do not apply to them.
+Choosing **Compare and adopt supported changes** is the one delegation. It is not approval of each update. The operator still sets the priorities, the request budget and the allowed ranges, and can restore any adopted change. Yu and colleagues note that fixed outer constraints may remain. Any other experiment policy keeps Obo at L2 by design.
 
 ## How Obo meets each requirement
 
 | Requirement | Implementation | Tests |
 | --- | --- | --- |
-| Targeted experience | [Practice case writer](../obo/agent/system-prompts/practice-case.md), its [design rules](../obo/agent/instructions/practice-design.md) and the [scheduler step](../obo/practice.py) that runs before the planner | [Audit weakness](../tests/test_practice.py) and discussion guidance cases |
-| Verification | Deterministic screening, the blind [practice case check](../obo/agent/system-prompts/practice-check.md) and replay on the current version | Disputed key, unreproduced case and screening tests |
-| Every operation | Replay through each operation's own request and validator | One test per operation |
-| Selection | Reuse of open cases, guard rotation and bounded acquisition | Acquisition bounds and reuse |
-| Retention | Results per study, mastery, retirement and the guard limit | Retirement, rotation and adoption |
-| Fixed evaluation | The planner can never edit the writer or the check. A practice target adds controls to the existing verdict. Discussion edits still need held-out decisions | Protection test and the guidance edit case |
-| Operator control | **Write practice cases** in Settings and **Retire** in Experiments | Settings and Experiments window test |
+| Diagnose | [Objectives](../obo/evolution.py) and [problem reviews](../obo/problem_review.py) | [Problem review](../tests/test_problem_review.py) |
+| Propose | The [planner](../obo/agent/system-prompts/experiment.md) and the [practice case writer](../obo/agent/system-prompts/practice-case.md) | [Self-Improvement](../tests/test_self_improvement.py) and [practice cases](../tests/test_practice.py) |
+| Validate | [Comparisons](../obo/self_improvement.py), [held-out validation](../obo/discussion_validation.py), the [batch audit](../obo/assurance.py) and the [practice case check](../obo/practice.py) | [Guidance experiments](../tests/test_guidance_experiments.py), [audit experiments](../tests/test_audit_experiments.py) and practice cases |
+| Apply and keep | [Adoption and probation](../obo/integration.py). Live Discovery requests read adopted guidance from the saved configuration | [Integration](../tests/test_integration.py) |
+| Fixed mechanism | Guidance edits are limited to text that reaches one Discovery operation. The improvement prompts always use the installed text | Integration and practice cases |
+| Operator control | The experiment policy in Settings and **Restore earlier configuration** in Experiments | Integration and the Settings window |
 
 ## What this does not establish
 
-- **The writer, the check and the current version can share a model.** Agreement between them is weaker evidence than an independent label. A wrong key can stop a good change. As the target of a comparison it could also credit a wrong one. For discussion, held-out decisions still have to improve. For other operations, the operator still decides adoption, and live follow-up can reopen the case.
-- **A practice case is small and synthetic.** Passing one shows that a change handles that case. It cannot show how often the weakness occurs in real work or whether the change helped there.
-- **Nobody has yet measured the benefit of choosing experience.** The research proposal to [test the optimizer itself](autonomous-improvement-research.md#experiments-worth-running-in-obo) would compare practice-led studies with fixed-suite studies from the same starting point. Until then, L3 describes what Obo decides, not evidence that those decisions produce better changes.
+- **Probation is short.** Three live requests of one operation can miss a regression that appears later or only on other work. Obo restores only on a missed goal, a failure, a correction or a recurrence, or a jump of more than half in time or tokens. Unrated requests count as passing.
+- **Adopted settings can send more text.** A supported setting can raise a limit within Obo's allowed range. Requests can then include more conversation excerpts or earlier turns.
+- **The writer, the check and the version under test can share a model.** Their agreement is weaker evidence than an independent label. A wrong key can make a change look supported, and Obo then adopts it.
+- **Synthetic evidence is small.** Passing a study shows that a change handles those cases. It cannot show how often a weakness occurs in real work.
+- **Two components never change.** Obo cannot change the foundation model and has no trainer. L3 does not require every component to change.
+- **Nobody has measured the benefit.** The research proposal to [test the optimizer itself](autonomous-improvement-research.md#experiments-worth-running-in-obo) would compare autonomous adoption with operator adoption from the same starting point. Until then, L3 describes what Obo may decide, not evidence that those decisions produce better results.
 
 ## Why Obo stops at L3
 
-Under L4, deployment interaction could revise persistent settings without the operator. Obo does this only for the [delegated batch trial](../README.md#try-a-scheduled-scan-improvement), which has fixed bounds, a 30-day expiry and automatic rollback.
+L4 needs a modified improvement mechanism that produces later improvements. Obo excludes every part of *Imp* from what it can change. A guidance edit must reach exactly one Discovery operation, so it cannot reach the planner, the practice case writer, the check or the problem reviewer. Scoring, held-out data and the adoption rules are code. Practice cases change the experience the optimizer receives, not the optimizer. The prompts that judge a change always use the installed text, even while a candidate edit is under test.
 
-Under L5, Obo could revise the parts that judge its own improvements. Guidance edits are limited to text that reaches a single Discovery operation. That excludes the planner, the practice case writer, the check and every scoring rule. The writer and the check always use the installed text, even while a candidate edit is under test.
+A self-referential mechanism would also need an independent way to tell a better improver from a more lenient judge. Yu and colleagues make the same point about editable evaluation. Obo has no such check, so it stays at L3.
