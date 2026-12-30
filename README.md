@@ -3,10 +3,14 @@
 **[Obo user manual](docs/user-manual.md)** · Launch Obo, set up a project,
 review your first finding and test or undo a change.
 
-Obo opens **Codex** in the active project. Work in the interactive CLI and
-switch to **Evolution** to review what Obo has learned from your corrections.
-Switching tabs preserves the terminal session. The project selector and
-**Settings** are available from either tab.
+Obo opens **Evolution → Direction**. Read the weekly briefing to see which
+fixes worked, what needs your attention and what Obo plans to improve next.
+Open **? → Using Obo** to practice with sample data. Choose any chapter
+from the list or follow the example from start to finish.
+
+The optional **Codex** tab opens a terminal in the active project.
+Switching back to Evolution preserves the session. The project selector
+and **Settings** are available from either tab.
 
 ### Review improvements in Evolution
 
@@ -650,8 +654,9 @@ to return to the project session. If Obo itself is the active project,
 
 ## Use Codex inside Obo
 
-With `codex` on your PATH, Obo starts the CLI in the active project after
-setup and on launch. If the CLI is unavailable, you can still use Evolution.
+With `codex` on your PATH, select **Codex** to start the CLI in the active
+project. Obo opens Evolution after setup, on launch and when you switch
+projects. If the CLI is unavailable, you can still use Evolution.
 The interactive CLI starts with workspace write access and on-request
 approvals. It can edit project files independently of Obo’s review and undo
 workflow. Obo sends approval requests to you.
@@ -751,7 +756,7 @@ applying a change. Obo reports folders it could not check.
 
 ## Discover improvements
 
-**Codex** opens after setup. Choose **Settings → Model connection**,
+**Evolution** opens after setup. Choose **Settings → Model connection**,
 select **Codex subscription** or a **Chat Completions API**, then **Save and
 index**. With the model off, you can still search conversations and inspect
 saved discoveries. Only the model identifies patterns.

@@ -1,21 +1,26 @@
 # Obo user manual
 
-Work in **Codex**. Open **Evolution** when you keep correcting the same
-mistake or see a dot beside the tab. You can switch back to your terminal
-without losing the session.
+Start in **Evolution → Direction**. The weekly briefing shows what improved,
+what needs your attention and which objective Obo is pursuing next.
+Use **Progress** to compare outcomes and **History** to investigate a decision.
+Open **Codex** when you want an interactive terminal in the active project.
 
-**Try the built-in tutorials.** Select **?** beside Settings or choose
-**Start tutorial** during setup. You can switch lessons at the top.
+**Try the built-in guide.** Select **?** beside Settings or choose
+**Start tutorial** during setup. **Using Obo** has eight chapters.
 
-- **Getting started** walks through choosing conversations, reviewing
-  a proposed instruction and testing the result.
-- **Using Evolution** opens first when you select **?** in Evolution.
-  Practice setting priorities, rating a request and interpreting results.
+1. **Understand Evolution** introduces the weekly briefing.
+2. **Set your priorities** lets you reorder goals for Discovery.
+3. **Discover opportunities** walks through a scan of selected conversations.
+4. **Review improvements** shows how to check and apply a proposed edit.
+5. **Verify results** asks you to evaluate a fresh test.
+6. **Measure progress** shows how ratings and test results affect outcomes.
+7. **Manage autonomy** explains which requests Obo can send automatically.
+8. **Use Codex** introduces the optional terminal.
 
-Both lessons use fictional data and work without a model connection.
-Practice decisions stay in the tutorial. Use **Back** to retry a step or
-**Esc** to return to your work. Switching lessons or reopening the tutorial
-starts the lesson from the beginning.
+Follow the example in order or select any chapter. The tutorial works
+offline with fictional data. Your practice decisions stay in the guide.
+Use **Back** to retry a step or **Esc** to return to your work. Reopening
+the guide starts a fresh example.
 
 | I want to… | Where to go |
 | --- | --- |
@@ -65,13 +70,14 @@ that the executable runs.
 3. Set **Model connection** to **Off · local only** to explore saved
    conversations first. You can still use the interactive Codex terminal,
    which has its own sign-in and model connection.
-4. Choose **Save and index**. Obo reads the history locally. Check the
-   project name at the top of the window before entering a task.
+4. Choose **Save and index**. Obo reads the history locally and opens
+   **Evolution → Direction**. Check the project name above the briefing.
 
-In **Codex**, enter a request as you normally would. Use **Ctrl+Shift+C**
-to copy selected text and **Ctrl+Shift+V** to paste. Switching projects
-keeps a separate terminal for each folder. To start a fresh session, exit
-the CLI and choose **Start Codex again**.
+Select **Codex** to open the CLI. Use **Ctrl+Shift+C** to copy selected
+text and **Ctrl+Shift+V** to paste. Switching projects returns you to
+Evolution and preserves each project's terminal. Select Codex again to
+resume it. To start a fresh session, exit the CLI and choose **Start Codex
+again**.
 
 ## Find a conversation
 
