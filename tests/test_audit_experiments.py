@@ -253,7 +253,9 @@ def test_discussion_requires_contrasting_evidence_even_when_the_target_improves(
         ctx = json.loads(data["messages"][1]["content"])
         assert "Private question" not in str(data) and "I checked the runner" not in str(data)
         if "objective" in ctx:
-            return {"field": "discussion_turns", "value": 2, "hypothesis": "Use more context."}
+            assert "editable_guidance" in ctx and "Private question" not in str(ctx)
+            reply = {"field": "discussion_turns", "value": 2, "hypothesis": "Use more context."}
+            return {**reply, "guidance": None}
         if "Which format" in ctx.get("question", ""):
             return planner(settings, data)
         if "checksum policy" in ctx["examples"][0]["request"]:

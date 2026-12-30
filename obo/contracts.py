@@ -58,7 +58,11 @@ set both "cause" and "fix" to null.""",
 relevant exchange or example in the original input, counting from 1. Do not quote the evidence.""",
     "system-prompts/experiment.md": """Return only a JSON object with exactly these fields.
 {"field":"allowed setting name","value":1,"hypothesis":"prediction or reason to decline"}
-Use a different integer from the current value. To decline set both field and value to null.""",
+Use a different integer from the current value. To decline set both field and value to null.
+When the request includes `editable_guidance`, also return "guidance". Use null for a setting
+change or a decline. For a guidance edit set field and value to null and give
+{"file":"supplied file name","old":"exact passage that occurs once","new":"replacement"}.
+An empty "new" deletes the passage. Neither string can contain braces.""",
     "system-prompts/integrity-review.md": """Return only a JSON object with "limits" (a nonempty string)
 and "findings" (up to eight objects, empty if none). Each finding must contain exactly
 "asset" (supplied id such as A1), "quote" (exact contiguous text from that asset),

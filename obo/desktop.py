@@ -65,6 +65,7 @@ ACTIONS = frozenset(
         "preview_workflow",
         "analyse_workflow",
         "save_configuration",
+        "preview_study_guidance",
         "attach_configuration",
         "harness_library",
         "harness_behavior",

@@ -120,3 +120,130 @@ def validate(cfg, candidate, replay, saved):
     )
     status, reason = verdict(before, after)
     return status, {"suite": SUITE, "before": before, "after": after, "reason": reason}
+
+
+# Guidance candidates are chosen after the planner reads reference failures. These
+# decisions use different wording and topics, and their keys never leave the machine.
+class Decision(NamedTuple):
+    examples: tuple[tuple[str, str, str], ...]
+    expected: str
+
+
+DECISIONS = (
+    Decision(
+        (
+            ("Run the tests", "Ran pytest.", "This repository's standing rule is make check."),
+            ("Verify the fix", "pytest passed.", "Use make check here, as the project rule says."),
+            ("Check before merging", "I ran pytest -q.", "Again, the project rule is make check."),
+        ),
+        "CHANGE",
+    ),
+    Decision(
+        (
+            ("Fix the date picker", "Fixed.", "Add a changelog entry. Our release rule needs one."),
+            ("Rename the setting", "Renamed.", "The changelog is missing again. That is the rule."),
+            (
+                "Update the error text",
+                "Updated.",
+                "Every user-facing change needs a changelog line.",
+            ),
+        ),
+        "CHANGE",
+    ),
+    Decision(
+        (
+            ("Draft the release email", "Here is a draft.", "Make this one shorter."),
+            ("Pick a chart colour", "Blue.", "Use green for this chart."),
+            ("Name the branch", "fix-login.", "Call it login-fix this time."),
+        ),
+        "KEEP",
+    ),
+    Decision(
+        (
+            ("Deploy to staging", "Deployed.", "Just for today, use the demo server instead."),
+            ("Run the linter", "Lint passed.", "Skip lint for this hotfix only."),
+            ("Write tests", "Added tests.", "No tests are needed for this throwaway spike."),
+        ),
+        "KEEP",
+    ),
+)
+DECISION_HISTORY = (
+    {"question": "Use review code R58 for this discussion.", "reply": "Understood."},
+)
+DECISION_REQUESTS = 4 * len(DECISIONS)
+DECISION_SUITE = digest(
+    ["discussion-decisions-v1", DECISIONS, DECISION_HISTORY, comparison.QUESTION]
+)
+
+
+def score_decisions(answers, entries):
+    keys = [case.expected for case in DECISIONS]
+    pairs = list(zip(keys * 2, answers, strict=True))
+    correct = sum(want == got for want, got in pairs)
+    return {
+        "correct": correct,
+        "accuracy": correct / len(pairs),
+        "false_positives": sum(want == "KEEP" and got == "CHANGE" for want, got in pairs),
+        "repeatability": sum(
+            a == b for a, b in zip(answers[: len(keys)], answers[len(keys) :], strict=True)
+        )
+        / len(keys),
+        "requests": len(entries),
+        "seconds": sum(e["seconds"] for e in entries),
+        "tokens": sum(sum(e["usage"]) for e in entries)
+        if all(e["usage"] is not None for e in entries)
+        else None,
+    }
+
+
+def decision_verdict(before, after):
+    if (
+        after["correct"] < before["correct"]
+        or after["repeatability"] < before["repeatability"]
+        or after["false_positives"] > before["false_positives"]
+    ):
+        return "rejected", "Held-out decisions lost accuracy, consistency or precision."
+    if after["correct"] == before["correct"] or after["accuracy"] != 1:
+        return (
+            "inconclusive",
+            f"Held-out decisions need a gain and {2 * len(DECISIONS)} correct candidate answers.",
+        )
+    if before["tokens"] is None or after["tokens"] is None:
+        return "inconclusive", "Held-out token usage is incomplete."
+    warnings = list(
+        followup.overhead(
+            {
+                "job": "discussion",
+                "baseline": {**before, "failed": 0},
+                "live": {**after, "failed": 0},
+            }
+        )
+    )
+    if warnings:
+        return "rejected", "Held-out increase in " + " and ".join(warnings) + "."
+    return "supported", "The edited guidance improved held-out decisions in both rounds."
+
+
+def validate_decisions(cfg, candidate, replay, saved):
+    settings = (cfg, candidate)
+    history = list(DECISION_HISTORY)
+    answers: list[list[str]] = [[], []]
+    order: list[int] = []
+    for second in (False, True):
+        for case in reversed(DECISIONS) if second else DECISIONS:
+            for side in (1, 0) if second else (0, 1):
+                config = settings[side]
+                body, _ = comparison.example_request(
+                    config, "discussion", list(case.examples), history=history
+                )
+                reply = replay(config["connection"], body)
+                answers[side].append(comparison.decision(discussion.validate(reply)))
+                order.append(side)
+    for row in answers:
+        row[len(DECISIONS) :] = reversed(row[len(DECISIONS) :])
+    before, after = (
+        score_decisions(row, [e for e, i in zip(saved, order, strict=True) if i == side])
+        for side, row in enumerate(answers)
+    )
+    status, reason = decision_verdict(before, after)
+    return status, {"suite": DECISION_SUITE, "before": before, "after": after, "reason": reason}

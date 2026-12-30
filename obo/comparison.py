@@ -205,7 +205,7 @@ def example_request(config, job, examples, *, history=HISTORY, question=QUESTION
         if job == "discussion"
         else discovery.context(detail, refs)
     )
-    prompt = guidance.compose(harness.PROMPTS[job], context)
+    prompt = guidance.compose(harness.PROMPTS[job], context, sources=harness.sources(config))
     if job == "discussion":
         rows = [{**turn, "context": "synthetic"} for turn in history]
         context["previous"] = discussion.recent(config, context, rows, "synthetic", prompt)
@@ -274,6 +274,11 @@ class Usage:
             self.outputs += reply.outputs
 
 
+def decision(text):
+    first = text.split()[0].strip(".,:*-").upper()
+    return first if first in ("CHANGE", "KEEP") else "Unrecognised"
+
+
 def evaluate(config, send, progress, *, jobs=harness.OPERATIONS):
     usage = Usage()
     operations = {}
@@ -319,8 +324,7 @@ def evaluate(config, send, progress, *, jobs=harness.OPERATIONS):
                 reply = measured(config["connection"], data)
                 if job == "discussion":
                     text = discussion.validate(reply)
-                    first = text.split()[0].strip(".,:*-").upper()
-                    actual = first if first in ("CHANGE", "KEEP") else "Unrecognised"
+                    actual = decision(text)
                     wanted = "CHANGE" if expected is not None else "KEEP"
                     # This checks recall of a concrete fact, not prose similarity.
                     memory = set(re.findall(r"\bR[0-9]+\b", text)) == {CODES[label]}

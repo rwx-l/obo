@@ -792,6 +792,12 @@ type Results = {
   preview_workflow: Preview;
   analyse_workflow: WorkflowResult;
   save_configuration: void;
+  preview_study_guidance: {
+    token: string;
+    diff: string;
+    workflow: WorkflowReport | null;
+    file: string;
+  };
   attach_configuration: string;
   evolution: import("./evolution").EvolutionReport;
   discussion_trial: import("./evolution").EvolutionReport;

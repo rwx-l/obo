@@ -2,6 +2,7 @@
 
 import re
 import tomllib
+from functools import lru_cache
 from pathlib import Path
 
 from . import contracts
@@ -47,7 +48,7 @@ LABELS = {
         "Experiment design",
         "Limits proposals to testable changes.",
         "When choosing a candidate.",
-        "The runtime enforces allowable settings.",
+        "The runtime enforces allowable settings and editable guidance.",
     ),
     "specs/problem-review.md": (
         "Problem review format",
@@ -419,7 +420,56 @@ def read(name):
 
 
 SOURCES = {name: read(name) for name in LABELS}
-TEXTS, _ = render(SOURCES)
+TEXTS, INCLUDES = render(SOURCES)
+EDIT_LIMIT = 600
+
+
+def consumers(name):
+    """Response prompts whose assembled text contains this file."""
+    found = set()
+    for prompt in contracts.FORMATS:
+        pending, seen = [prompt], set()
+        while pending:
+            current = pending.pop()
+            if current not in seen:
+                seen.add(current)
+                pending.extend(INCLUDES.get(current, ()))
+        if name in seen:
+            found.add(prompt)
+    return found
+
+
+@lru_cache(maxsize=16)
+def _variant(name, old, new):
+    source = SOURCES[name]
+    require(source.count(old) == 1, f"The passage must occur exactly once in {name}.")
+    sources = {**SOURCES, name: source.replace(old, new, 1)}
+    texts, _ = render(sources)
+    return sources, texts
+
+
+def variant(edit):
+    """Render one replaced passage in memory. Includes and the response format stay fixed."""
+    error = "Invalid guidance edit. Replace one exact passage without template references."
+    require(isinstance(edit, dict) and edit.keys() == {"file", "old", "new"}, error)
+    name, old, new = edit["file"], edit["old"], edit["new"]
+    require(isinstance(name, str) and name in SOURCES, error)
+    for text, low in ((old, 8), (new, 0)):
+        require(
+            isinstance(text, str)
+            and low <= len(text) <= EDIT_LIMIT
+            and "{" not in text
+            and "}" not in text
+            and "\r" not in text
+            and all(c.isprintable() or c == "\n" for c in text),
+            error,
+        )
+    require(old != new, error)
+    return _variant(name, old, new)
+
+
+def sources(edit=None):
+    return SOURCES if edit is None else variant(edit)[0]
 
 
 def _input(context, key, *, required=False):

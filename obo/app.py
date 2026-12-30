@@ -1217,6 +1217,36 @@ class App:
         self.configuration = None
         self.discard()
 
+    def preview_study_guidance(self, study):
+        """Prepare the Library edit for a supported guidance study. Saving stays manual."""
+        require(self.config, "Choose a project.")
+        name, after = self_improvement.adoption(self.db, self.config, study)
+        self.configuration = configuration.Configuration(self)
+        matches = [
+            item
+            for item in self.configuration.items.values()
+            if item["origin"] == "Project"
+            and not item["symbol"]
+            and Path(item["absolute"]).as_posix().endswith("/obo/agent/" + name)
+        ]
+        require(
+            matches,
+            "Installed Obo guidance is read-only. Open an Obo checkout as the project to apply "
+            "this edit.",
+        )
+        require(len(matches) == 1, "Several Obo checkouts contain this file. Narrow the project.")
+        (item,) = matches
+        before, _ = self.configuration.current(self, item["id"])
+        require(
+            before == guidance.SOURCES[name],
+            "This checkout's copy differs from the guidance Obo tested. Run Obo from this "
+            "checkout or apply the edit manually.",
+        )
+        return {
+            **self.configuration.preview(self, item["id"], item["sha256"], after),
+            "file": name,
+        }
+
     def attach_configuration(self, key, version, asset):
         if self.configuration is None:
             raise Problem("Refresh the Library.")

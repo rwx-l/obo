@@ -71,16 +71,43 @@ def effective(config):
     return config.get("discovery", DEFAULTS)
 
 
+def editable(job):
+    """Guidance that reaches only this operation's request. Shared text needs other tests."""
+    target = PROMPTS[job]
+    return [name for name in guidance.SOURCES if guidance.consumers(name) == {target}]
+
+
+def check_edit(job, edit):
+    require(
+        isinstance(edit, dict) and edit.get("file") in editable(job),
+        f"A {job} guidance edit can change only text used by that operation alone.",
+    )
+    guidance.variant(edit)
+    return {k: edit[k] for k in ("file", "old", "new")}
+
+
+def sources(config):
+    # A candidate edit exists only in memory. Live requests keep the installed guidance.
+    return guidance.sources(config.get("guidance"))
+
+
+def prompt_versions(config):
+    edit = config.get("guidance")
+    if edit is None:
+        return PROMPT_VERSIONS
+    texts = guidance.variant(edit)[1]
+    return {job: digest(texts[name]) for job, name in PROMPTS.items()}
+
+
 def snapshot(config, setup):
     values = effective(config)
-    dependencies = digest(
-        [SOURCE, IMPLEMENTATION, PROMPTS, PROMPT_VERSIONS, guidance.REQUESTS, setup]
-    )
+    prompts = prompt_versions(config)
+    dependencies = digest([SOURCE, IMPLEMENTATION, PROMPTS, prompts, guidance.REQUESTS, setup])
     return {
         "version": digest([dependencies, values]),
         "dependencies": dependencies,
         "settings": values,
-        "prompts": PROMPT_VERSIONS,
+        "prompts": prompts,
     }
 
 

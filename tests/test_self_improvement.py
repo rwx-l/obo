@@ -3,6 +3,7 @@ import json
 import pytest
 
 from obo import discovery_harness as harness
+from obo import problem_review
 from obo.common import MeteredReply, Problem
 
 from .support import CONNECTION, conversation, seed_long_discussion
@@ -10,6 +11,7 @@ from .test_automatic import check, restart
 from .test_discovery_harness import proposal, synthetic
 from .test_evolution import read, save
 from .test_pilot import baseline
+from .test_problem_review import REVIEW
 
 
 def test_local_search_is_automatic_durable_and_never_edits_discovery(workspace):
@@ -53,12 +55,17 @@ def planner(settings, data):
         else:
             answer = "JSON"
         return MeteredReply({"reply": answer}, 100 + len(ctx["previous"]), 5)
+    if data["messages"][0]["content"] == problem_review.PROMPT:
+        return REVIEW
     if "Self-Improvement" in data["messages"][0]["content"]:
-        return {
+        reply = {
             "field": "discussion_turns",
             "value": 12 if ctx["current"]["discussion_turns"] >= 2 else 2,
             "hypothesis": "Earlier evidence improves recall.",
         }
+        if "editable_guidance" in ctx:
+            reply["guidance"] = None
+        return reply
     return synthetic(settings, data)
 
 
@@ -267,13 +274,28 @@ def test_prior_measurements_prevent_repeat_and_exclude_free_text(workspace):
     for _ in range(2):
         with outcomes.execution(app.db, app.config, now(), "discussion", f.calls[1], 1) as record:
             record["verdict"] = "missed"
+    # The objective's advisory review comes first, then the baseline the planner reads.
     assert check(f)["remaining"] == 5
+    assert f.calls[-1]["messages"][0]["content"] == problem_review.PROMPT
+    for n in range(4):
+        assert check(f)["remaining"] == 4 - n
+        assert read(f)["studies"][0]["state"] == "ready"
+    assert check(f)["remaining"] == 0
     context = json.loads(f.calls[-1]["messages"][1]["content"])
     assert context["prior_results"][0]["after"]["memory"] == 0.5
+    assert context["advisory_review"] == {k: REVIEW[k] for k in ("cause", "fix", "check")}
+    assert {c["case"] for c in context["reference_results"]["cases"]} == {
+        "Citation rule",
+        "One-off requests",
+    }
+    assert list(context["editable_guidance"]) == ["system-prompts/discovery-discussion.md"]
     assert "Earlier evidence" not in str(context)
     assert "Latest examples" not in str(context)
-    assert read(f)["studies"][0]["state"] == "skipped"
-    assert check(f)["remaining"] == 5
+    assert "Linden" not in str(context) and "make check" not in str(context)
+    study = read(f)["studies"][0]
+    assert study["key"] == "discussion-missed goals" and study["review"] == REVIEW
+    assert study["state"] == "skipped" and study["done"] == study["total"] == 5
+    assert check(f)["remaining"] == 0 and len(f.calls) == 35
 
 
 def test_failed_held_out_trial_is_retained_without_deployment(workspace):

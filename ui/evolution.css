@@ -193,6 +193,24 @@
   background: #eff5ff;
   border-radius: 5px;
 }
+.evEdit {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.evEdit del,
+.evEdit ins {
+  padding: 6px 9px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+}
+.evEdit del {
+  background: #fdeeee;
+}
+.evEdit ins {
+  background: #eaf7ee;
+  text-decoration: none;
+}
 .detailBar,
 .next {
   display: flex;

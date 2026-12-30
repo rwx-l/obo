@@ -25,12 +25,15 @@ from .common import Problem, digest, require
 
 PROMPT = guidance.text(guidance.EXPERIMENT)
 TARGETS = {"discussion_turns": "memory", "previous_pattern_limit": "split_recall"}
+# The planner can edit guidance only where a separate held-out suite checks the result.
+GUIDANCE_JOBS = ("discussion",)
 POLICY = digest(
     [
-        "experiment-v1",
+        "experiment-v2",
         PROMPT,
         comparison.SUITE,
         discussion_validation.SUITE,
+        discussion_validation.DECISION_SUITE,
         assurance.SUITE,
         pilot.POLICY,
     ]
@@ -241,13 +244,54 @@ def experience(db, cfg, study):
     result = []
     for state, raw in rows:
         data = json.loads(raw)
-        result.append(
-            {"outcome": state, **{k: data[k] for k in ("field", "value", "before", "after")}}
-        )
+        item = {"outcome": state, **{k: data.get(k) for k in ("field", "value", "before", "after")}}
+        if data.get("guidance"):
+            item["guidance"] = data["guidance"]
+        result.append(item)
     return result
 
 
-def propose(cfg, study, replay, prior):
+def offers_guidance(study):
+    """A probe measures one limit. Other discussion objectives can test a guidance edit."""
+    return study["job"] in GUIDANCE_JOBS and study["key"] != "batch" and not study["probe"]
+
+
+def candidate_config(cfg, study):
+    candidate = {**cfg, "discovery": study["settings"]}
+    if study.get("guidance"):
+        candidate["guidance"] = study["guidance"]
+    return candidate
+
+
+def traces(run):
+    """Synthetic reference results that explain a failure. Held-out keys stay local."""
+    cases = []
+    for label, (examples, _) in comparison.CASES.items():
+        rows = [r for r in run["details"] if r["case"] == label]
+        cases.append(
+            {
+                "case": label,
+                "examples": [
+                    {"request": q, "reply": a, "follow_up": c}
+                    for q, a, c in examples[: rows[0]["examples"]]
+                ],
+                "expected": rows[0]["expected"],
+                "answers": [
+                    {
+                        "trial": r["trial"],
+                        "decision": r["actual"],
+                        "correct": r["correct"],
+                        "recalled_code": r["memory"],
+                        "reply": r["answer"][:600],
+                    }
+                    for r in rows
+                ],
+            }
+        )
+    return {"question": comparison.QUESTION, "cases": cases, "scores": run["scores"]}
+
+
+def propose(cfg, study, replay, prior, evidence=None):
     options = allowed(cfg, study)
     settings = harness.effective(cfg)
     context = {
@@ -262,16 +306,26 @@ def propose(cfg, study, replay, prior):
         "target": "Reduce calls with exact grouping"
         if study["key"] == "batch"
         else f"Improve {study['target'] or 'synthetic quality'} without regressions",
+        **(evidence or {}),
     }
     reply = replay(cfg["connection"], model.request(cfg["connection"], context, PROMPT))
     error = "Invalid experiment proposal. Check the planner response format and limits."
-    require(isinstance(reply, dict) and reply.keys() == {"field", "value", "hypothesis"}, error)
+    keys = {"field", "value", "hypothesis"} | ({"guidance"} if evidence else set())
+    require(isinstance(reply, dict) and reply.keys() == keys, error)
     field, value, reason = reply["field"], reply["value"], reply["hypothesis"]
+    edit = reply.get("guidance")
     require(
         isinstance(reason, str) and reason.isprintable() and 0 < len(reason.strip()) <= 400, error
     )
-    if field is None and value is None:
+    if field is None and value is None and edit is None:
         return {"hypothesis": reason}
+    if edit is not None:
+        require(field is None and value is None, error)
+        try:
+            edit = harness.check_edit(study["job"], edit)
+        except Problem as exc:
+            raise Problem(f"{error} {exc}") from exc
+        return {"guidance": edit, "hypothesis": reason, "settings": dict(settings)}
     require(
         isinstance(field, str)
         and field in options
@@ -347,8 +401,8 @@ def meter(items):
     }
 
 
-def persist(db, cfg, stamp, data, status, saved, audit=None):
-    running = status == "testing"
+def persist(db, cfg, stamp, data, status, saved, audit=None, *, started=False):
+    running = status in ("ready", "testing")
     with db:
         if audit:
             plan = pilot.proposal(db, cfg, stamp, data["value"])
@@ -382,58 +436,100 @@ def persist(db, cfg, stamp, data, status, saved, audit=None):
                 revision=data["revision"],
                 trial=data.get("trial"),
                 hypothesis=data["hypothesis"],
-                settings={data["field"]: data["value"]} if "field" in data else {},
+                settings={data["field"]: data["value"]} if data.get("field") else {},
+                guidance=data.get("guidance"),
                 reason=data["reason"],
                 before=data.get("before"),
                 after=data.get("after"),
                 validation=data.get("validation"),
                 failed=status == "rejected",
             )
-        elif data["done"] == 1:
+        elif started:
             journal.record(
                 db, cfg, stamp, "study", "Study " + status, {"study": data["id"], **data}
             )
         automatic.pause(db, cfg["project"], None)
 
 
-def start(db, cfg, data, replay, saved):
+def start(db, cfg, data, replay, saved, review=None):
+    extra = 2 if data.get("issue") else 0
+    evidence = None
+    if offers_guidance(data):
+        # Run the baseline first so the planner can read why reference cases failed.
+        # The same replies later serve as the measured baseline.
+        data["total"] = 1 + 2 * (evaluation_watch.total(cfg, data["job"]) + extra)
+        try:
+            run = comparison.evaluate(cfg, replay, lambda: None, jobs=(data["job"],))
+            evidence = {
+                "reference_results": traces(run["operations"][data["job"]]),
+                "editable_guidance": {
+                    name: guidance.SOURCES[name] for name in harness.editable(data["job"])
+                },
+            }
+            if review:
+                evidence["advisory_review"] = {k: review[k] for k in ("cause", "fix", "check")}
+            change = propose(cfg, data, replay, experience(db, cfg, data), evidence)
+        except evaluation_watch.NextCheck:
+            data["done"] = len(saved)
+            return "ready"
+        planning = saved.pop()
+        data.update(change, planning=meter([planning]), done=1 + len(saved))
+        if review:
+            data["review"] = review
+    else:
+        change = propose(cfg, data, replay, experience(db, cfg, data))
+        data.update(change, planning=meter(saved), done=1)
+        saved.clear()
     prior = experience(db, cfg, data)
-    change = propose(cfg, data, replay, prior)
-    data.update(change, planning=meter(saved), done=1)
-    saved.clear()
     if "settings" not in change:
         data["reason"] = "The planner declined to propose a change."
+        data["total"] = data["done"]
         return "declined"
 
-    candidate = {**cfg, "discovery": data["settings"]}
-    data["candidate"] = comparison.snapshot(candidate)["version"]
-    if any((r["field"], r["value"]) == (data["field"], data["value"]) for r in prior):
+    data["candidate"] = comparison.snapshot(candidate_config(cfg, data))["version"]
+    tried = (data.get("field"), data.get("value"), data.get("guidance"))
+    if any((r["field"], r["value"], r.get("guidance")) == tried for r in prior):
         data["reason"] = "This change was already tested on the same configuration."
+        data["total"] = data["done"]
         return "skipped"
 
     if data["key"] == "batch":
         data["total"] = 1 + assurance.requests(harness.effective(cfg)["scan_batch"], data["value"])
         data["delegated"] = cfg["schedule"]["experiments"] == "trial"
     else:
-        extra = 2 if data.get("issue") else 0
         data["total"] = 1 + 2 * (evaluation_watch.total(cfg, data["job"]) + extra)
     return "testing"
 
 
 def advance(cfg, data, replay, saved):
-    candidate = {**cfg, "discovery": data["settings"]}
+    candidate = candidate_config(cfg, data)
     if "validation" in data:
-        status, result = discussion_validation.validate(cfg, candidate, replay, saved)
+        check = (
+            discussion_validation.validate_decisions
+            if data["validation"]["suite"] == discussion_validation.DECISION_SUITE
+            else discussion_validation.validate
+        )
+        status, result = check(cfg, candidate, replay, saved)
         data.update(validation=result, reason=result["reason"])
         return status, None
     if data["key"] != "batch":
         status, details = measure(cfg, candidate, data, replay, saved)
         data.update(details)
         if status == "supported" and data["job"] == "discussion":
-            data["validation"] = {"suite": discussion_validation.SUITE}
+            # An edit is confirmed on unseen decisions. A longer window is confirmed
+            # on policies placed at the edge of that window.
+            if data.get("guidance"):
+                suite, requests = (
+                    discussion_validation.DECISION_SUITE,
+                    discussion_validation.DECISION_REQUESTS,
+                )
+                data["reason"] = "Checking the edited guidance on held-out decisions."
+            else:
+                suite, requests = discussion_validation.SUITE, discussion_validation.REQUESTS
+                data["reason"] = "Checking the gain on held-out discussions."
+            data["validation"] = {"suite": suite}
             data["reference_usage"] = meter(saved)
-            data["total"] += discussion_validation.REQUESTS
-            data["reason"] = "Checking the gain on held-out discussions."
+            data["total"] += requests
             saved.clear()
             return "testing", None
         return status, None
@@ -452,7 +548,17 @@ def run_one(app, state, send, now):
         if any("task" in case for case in state["investigations"]):
             return investigations.run_one(app, state, send, now)
         return problem_review.run_one(app, state, send, now)
-    item = min(pending, key=lambda s: s["state"] != "testing")
+    # Finish a started baseline before opening another study.
+    item = min(pending, key=lambda s: (s["state"] != "testing", not s["done"]))
+    objective = next((i for i in state["plan"] if i["key"] == item["key"]), {})
+    if (
+        item["state"] == "ready"
+        and not item["done"]
+        and offers_guidance(item)
+        and objective.get("review_pending")
+    ):
+        # Let the advisory review reach the planner before it chooses a change.
+        return problem_review.run_one(app, state, send, now)
     data = dict(item)
     status = data.pop("state")
     saved = json.loads(
@@ -479,15 +585,19 @@ def run_one(app, state, send, now):
             data["approval_scope"] = plan["signature"]
         if status == "ready":
             data["revision"] = state["mandate"]["revision"]
-            status = start(db, cfg, data, replay, saved)
+            status = start(db, cfg, data, replay, saved, objective.get("review"))
         else:
             try:
                 status, audit = advance(cfg, data, replay, saved)
             except evaluation_watch.NextCheck:
                 pass
             data["done"] = 1 + data.get("reference_usage", {}).get("requests", 0) + len(saved)
-        require(status == "testing" or data["done"] == data["total"], "Incomplete experiment.")
-        persist(db, cfg, now(), data, status, saved, audit)
+        require(
+            status in ("ready", "testing") or data["done"] == data["total"],
+            "Incomplete experiment.",
+        )
+        started = item["state"] == "ready" and status == "testing"
+        persist(db, cfg, now(), data, status, saved, audit, started=started)
         if (
             audit
             and status == "supported"
@@ -503,3 +613,20 @@ def run_one(app, state, send, now):
         raise Problem(f"Self-Improvement paused. {exc}") from exc
     finally:
         app.active_scan = None
+
+
+def adoption(db, cfg, key):
+    """Return the tested file text for a supported edit under the current configuration."""
+    row = db.execute(
+        "SELECT state,data FROM improvement_studies WHERE id=? AND project=? AND source=?",
+        (key, *outcomes.location(cfg)),
+    ).fetchone()
+    data = json.loads(row[1]) if row else {}
+    edit = data.get("guidance")
+    if not (row and row[0] == "supported" and edit):
+        raise Problem("Only a supported guidance edit can be applied.")
+    require(
+        data["scope"] == outcomes.identity(cfg),
+        "The configuration changed after this study. Run a new comparison.",
+    )
+    return edit["file"], guidance.variant(edit)[0][edit["file"]]

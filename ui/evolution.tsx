@@ -6,7 +6,15 @@ import {
   Compass,
   RefreshCw,
 } from "lucide-react";
-import { call, label, type Info, type HarnessSettings } from "./api";
+import {
+  call,
+  label,
+  type Info,
+  type HarnessSettings,
+  type WorkflowReport,
+} from "./api";
+import { Diff } from "./diff";
+import { useWorkflow } from "./review";
 import { DiscoveryHarness } from "./discoveryHarness";
 import type { LocalReport, Watch } from "./evaluations";
 import { LiveAudits, issues, type Audit } from "./liveAudits";
@@ -104,10 +112,12 @@ type FollowUp = {
   live: Sample;
 };
 type Scores = Record<string, number | null>;
+type GuidanceEdit = { file: string; old: string; new: string };
 type Evidence = {
   issue?: keyof typeof issues | null;
   reopens?: number | null;
   hypothesis?: string;
+  guidance?: GuidanceEdit | null;
   validation?: { before?: Scores; after?: Scores };
   before?: Scores;
   after?: Scores;
@@ -691,7 +701,7 @@ function Findings({ data }: { data: Evidence }) {
         [
           ["Synthetic measure", before, after],
           [
-            "Held-out discussions",
+            data.guidance ? "Held-out decisions" : "Held-out discussions",
             data.validation?.before,
             data.validation?.after,
           ],
@@ -721,6 +731,113 @@ function Findings({ data }: { data: Evidence }) {
           ),
       )}
       {reason && <p>{reason}</p>}
+    </>
+  );
+}
+
+function ProposedEdit({ edit }: { edit: GuidanceEdit }) {
+  return (
+    <div className="evEdit">
+      <small>
+        {edit.new ? "Proposed edit" : "Proposed deletion"} · {edit.file}
+      </small>
+      <del>{edit.old}</del>
+      {edit.new && <ins>{edit.new}</ins>}
+    </div>
+  );
+}
+
+function ApplyEdit({ study, file }: { study: number; file: string }) {
+  const [preview, display] = useState<{
+    token: string;
+    diff: string;
+    workflow: WorkflowReport | null;
+  }>();
+  const workflow = useWorkflow(
+    "manual",
+    preview?.token || "",
+    preview?.workflow,
+  );
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  const [saved, done] = useState(false);
+  async function open() {
+    wait(true);
+    warn("");
+    try {
+      display(await call("preview_study_guidance", study));
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Could not prepare the edit.");
+    } finally {
+      wait(false);
+    }
+  }
+  async function save() {
+    if (!preview || busy) return;
+    wait(true);
+    try {
+      await call("save_configuration", preview.token, workflow.acknowledgment);
+      display(undefined);
+      done(true);
+    } catch (e) {
+      display(undefined);
+      warn(e instanceof Error ? e.message : "Could not save the file.");
+    } finally {
+      wait(false);
+    }
+  }
+  if (saved)
+    return (
+      <p>
+        Saved to {file} in this checkout. Live discussions use it once Obo loads
+        this copy. Development mode reloads on save. An installed app needs a
+        rebuild and reinstall. Undo is in the Library until the file changes
+        again.
+      </p>
+    );
+  return (
+    <>
+      <div className="actions">
+        <button disabled={busy} onClick={open}>
+          Review edit
+        </button>
+      </div>
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      {preview && (
+        <Dialog
+          title="Apply guidance edit"
+          className="configEditor"
+          close={busy ? undefined : () => display(undefined)}
+        >
+          <div className="pad scroll">
+            <small>
+              Writes the tested text to this checkout. Live requests keep the
+              current guidance until Obo loads this copy.
+            </small>
+            {workflow.panel}
+            <Diff text={preview.diff} left="Current" right="Edited" />
+          </div>
+          <footer>
+            <span>Saves locally</span>
+            <div className="actions">
+              <button disabled={busy} onClick={() => display(undefined)}>
+                Cancel
+              </button>
+              <button
+                className="primary"
+                disabled={busy || workflow.blocked}
+                onClick={save}
+              >
+                Save
+              </button>
+            </div>
+          </footer>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -955,21 +1072,40 @@ function Studies({
               ))}
             </div>
           )}
+          {s.state === "ready" && s.done > 0 && (
+            <small>
+              Measuring the current guidance so the planner can see which cases
+              fail.
+            </small>
+          )}
           {s.field && (
             <p>
               Proposed {label(s.field).toLowerCase()} · {s.value}
             </p>
           )}
-          {s.validation && (
-            <small>
-              Held-out discussions · Five project policies, each tested twice
-              per setting. Support requires a gain, ten correct answers and time
-              and token use within limits.
-            </small>
-          )}
+          {s.guidance && <ProposedEdit edit={s.guidance} />}
+          {s.validation &&
+            (s.guidance ? (
+              <small>
+                Held-out decisions · Four discussions with examples the planner
+                never saw, each tested twice per version. Support requires a
+                gain, eight correct answers, no new false positives and time and
+                token use within limits.
+              </small>
+            ) : (
+              <small>
+                Held-out discussions · Five project policies, each tested twice
+                per setting. Support requires a gain, ten correct answers and
+                time and token use within limits.
+              </small>
+            ))}
           <Findings data={s} />
+          {s.state === "supported" && s.guidance && (
+            <ApplyEdit study={s.id} file={s.guidance.file} />
+          )}
           {s.state === "supported" &&
             s.settings &&
+            !s.guidance &&
             s.field !== "scan_batch" &&
             !view.followups.some((c) => c.study === s.id) && (
               <DiscoveryHarness

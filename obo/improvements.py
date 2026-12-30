@@ -145,6 +145,13 @@ def live_checks(db, cfg, stamp):
                         "failed_units": sum(r["units"] for r in rows if r["state"] == "failed"),
                         "total_units": sum(r["units"] for r in rows),
                     }
+                elif job == "discussion":
+                    # A review can suggest a guidance edit for the planner to test.
+                    item["diagnostics"] = {
+                        "operation": job,
+                        "missed_goals": len(ids),
+                        "total_requests": len(rows),
+                    }
                 yield item
 
 
