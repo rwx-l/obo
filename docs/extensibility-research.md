@@ -152,3 +152,5 @@ If Obo is refactored for extensibility, this order keeps the L3 guarantees intac
 2. Move the suites and detector thresholds into versioned data with digests. Count held-out use and plan rotation.
 3. Bundle each kind of change into one registry entry with its search space, checks and adoption checks. Load every improvement plugin from the installed package only, and keep all of them outside `MUTABLE`.
 4. Run the [optimizer evaluation](../harnesses/optimizer-evaluation.md) before widening the search space. A bigger space is worth building only once the current loop is shown to help.
+
+The [extension architecture specification](extensibility-specification.md) turns the first three steps into interfaces, invariants and delivery phases.
